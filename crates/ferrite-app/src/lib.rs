@@ -1915,6 +1915,7 @@ impl App {
         self.send_vox();
         self.send_tx_tones();
         self.send_si_opts();
+        self.out.push(RadioCmd::VoiceAudio { tx_full: self.set.tx_full, rx_full: self.set.rx_full });
     }
 
     /// BCR-32, HF-35 (decision 292): the SI4732's receive settings to the Radio task: FM's AGC (0 2 6 2) and

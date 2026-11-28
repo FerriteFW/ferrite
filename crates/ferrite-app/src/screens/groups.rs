@@ -149,7 +149,7 @@ const G8: [Entry; 8] = [
     Entry(concat!("DTMF|100 ms|", txtc!("Dialer, memories, timing."))),
     Entry(concat!("Callsign and ID|Empty|", txtc!("Your callsign, and CW ID."))),
     Entry(concat!("Busy lockout default|Off|", txtc!("For new channels and the VFO."))),
-    Entry(concat!("Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX."))),
+    Entry(concat!("Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX, bass."))),
 ];
 const G9: [Entry; 9] = [
     Entry(concat!("Keys and lock|Manual lock|", txtc!("Auto lock, key test, shortcuts."))),
@@ -279,6 +279,8 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 22] = [
         Entry(concat!("Phase|55 Hz|", txtc!("55 Hz or a phase shift."))),
         Entry(concat!("Extend TX|Off|", txtc!("Transmit beyond the amateur bands."))),
         Entry(concat!("Dry TX|Off|", txtc!("Key with no RF out: bench tests."))),
+        Entry(concat!("TX bass|Normal|", txtc!("Full: voice bass below 300 Hz. Not with CTCSS/DCS."))),
+        Entry(concat!("RX bass|Normal|", txtc!("Full: voice bass below 300 Hz. Not with RX tone, tail."))),
     ]),
     ((9, 1), &[
         Entry(concat!("Auto lock|Off|", txtc!("Lock the keys after a time."))),
@@ -386,6 +388,7 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         [5, 6, 1] if app.set.kiss_on() => app.kiss_holds_aprs(), // KISS-10 (0 5 3 stays open: it turns KISS off)
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
+        [8, 8, 6] if !app.radio.tx_built => Some("not in this build"), // TX bass: nothing transmits here
         _ => None,
     }
 }
@@ -406,6 +409,8 @@ enum Tell {
     AprsMute,
     /// BCR-32, HF-35: the SI4732's receive settings.
     SiOpts,
+    /// 0 8 8 6, 0 8 8 7: TX bass and RX bass, Normal or Full.
+    VoiceAudio,
 }
 
 /// How a setting in [`SETTINGS`] shows, steps and resets.
@@ -479,7 +484,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 99 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 101 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -583,6 +588,8 @@ static SETTINGS: [Setting; 99 + cfg!(feature = "bench") as usize] = [
     field!([8, 8, 1], special),
     field!([8, 8, 2], tail_mode: u8, Kind::Pick(&TAIL_MODES), SlotTones),
     field!([8, 8, 3], tail_phase: u8, Kind::Pick(&TAIL_PHASES), TxTones),
+    field!([8, 8, 6], tx_full: bool, Kind::Flip(&["Normal", "Full"]), VoiceAudio),
+    field!([8, 8, 7], rx_full: bool, Kind::Flip(&["Normal", "Full"]), VoiceAudio),
     field!([9, 1, 1], auto_lock: u8, Kind::Round(AUTO_LOCK_TIMES.len() as u8, auto_lock_text), Nothing), // KEY-20
     field!([9, 2, 1], bt: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([9, 2, 3], cable_port: u8, Kind::Pick(&CABLE_PORTS), Nothing),
@@ -633,6 +640,7 @@ fn tell(app: &mut App, t: Tell) {
         // APRS-6.2: the sound at its new volume, to hear it
         Tell::AprsMute => app.aprs_mute_sync(),
         Tell::SiOpts => app.send_si_opts(),
+        Tell::VoiceAudio => app.out.push(RadioCmd::VoiceAudio { tx_full: app.set.tx_full, rx_full: app.set.rx_full }),
         Tell::MsgVol => app.out.push(RadioCmd::Chime { sound: app.aprs_cfg().sound.max(1), level: app.set.msg_level() }),
     }
 }

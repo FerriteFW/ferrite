@@ -181,6 +181,11 @@ pub enum RadioCmd {
     /// phase (0 55 Hz, 1-3 120°/180°/240°), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey) and 0 8 5 4's
     /// DTMF sidetone. A slot's end tone and tail come with it ([`Param::EndTone`], [`Param::Tail`]).
     TxTones { phase: u8, cw: u8, sidetone: bool },
+    /// 0 8 8 6 and 0 8 8 7's FM voice audio (sent at start-up and when one changes): Full leaves the chip's 300 Hz
+    /// high-pass out on transmit (`tx`) or receive (`rx`), for the bass below it. Never with a sub-tone on that side:
+    /// the high-pass keeps voice out of the CTCSS/DCS band (talk-off), so there it stays in
+    /// (`ferrite_radio::chip`).
+    VoiceAudio { tx_full: bool, rx_full: bool },
     /// The callsign for CW ID, 5 bytes a chunk (chunk 0: bytes 0-4, 1: 5-9; 0 pads the end). Sent with
     /// [`RadioCmd::TxTones`].
     CwCall { chunk: u8, text: [u8; 5] },

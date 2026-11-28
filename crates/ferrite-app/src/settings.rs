@@ -374,6 +374,11 @@ pub struct Settings {
     /// (home). Set only as the radio turns off, so it costs no write of its own. Stored at the record's end: an
     /// older record reads 0, home.
     pub resume_tool: u8,
+    /// 0 8 8 6 and 0 8 8 7: FM voice audio Normal (false) or Full (true), transmit and receive: Full leaves the
+    /// chip's 300 Hz high-pass out, for the bass below it, on a side with no sub-tone ([`RadioCmd::VoiceAudio`]).
+    /// Stored at the record's end: an older record reads Normal.
+    pub tx_full: bool,
+    pub rx_full: bool,
 }
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
@@ -626,6 +631,8 @@ impl Settings {
         tracker: false,
         kiss_via: 2,
         resume_tool: 0,
+        tx_full: false,
+        rx_full: false,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

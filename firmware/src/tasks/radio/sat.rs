@@ -174,6 +174,9 @@ impl Radio {
         #[cfg(feature = "tx")]
         if let (Some(n), true) = (self.tx.chip, changed && self.tx.slot == SAT_SLOT && self.path.keyed().is_some()) {
             self.chip(n).ctcss_tx(tone);
+            if tone != 0 {
+                radio_chip::tx_hpf(&mut self.chip(n), true); // 0 8 8 6: never Full with a sub-tone
+            }
         }
         let _ = changed;
     }

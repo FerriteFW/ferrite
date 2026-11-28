@@ -101,6 +101,29 @@ impl Radio {
             RadioCmd::SlotOff(m) => self.user_off = m,
             RadioCmd::ScanTx(on) => self.scan_tx = on,
             RadioCmd::ToneLevel(l) => self.tone_level = l.min(2),
+            RadioCmd::VoiceAudio { tx_full, rx_full } => {
+                self.tx_full = tx_full; // the next key-up's
+                if self.rx_full != rx_full {
+                    self.rx_full = rx_full;
+                    // each chip receiving now: only the high-pass bit, where it changes (no retune: no click, no
+                    // packet cut); a chip asleep or keyed has no receive set-up and takes it at its next tune
+                    // (a bench override of REG_2B, TERM-42, keeps the register: noted, written at the next tune)
+                    #[cfg(feature = "bench")]
+                    let bench_af = self.rxaf.is_some() || self.holds.iter().any(|h| h.0 == bk4829::reg::AF_FILTERS);
+                    #[cfg(not(feature = "bench"))]
+                    let bench_af = false;
+                    for n in 0..2u8 {
+                        if let (Some(was), Some((s, _))) = (self.rx_set[n as usize], self.tuned[n as usize]) {
+                            let full = self.voice_rx_full(s);
+                            self.rx_set[n as usize] = Some(if bench_af {
+                                radio_chip::RxSetup { full, ..was }
+                            } else {
+                                radio_chip::rx_full_switch(&mut self.chip(n), &was, full)
+                            });
+                        }
+                    }
+                }
+            }
             RadioCmd::BeepVol(v) => {
                 // SND-3: Low, Mid, High. The DAC beep at levels 5, 7, 9 (a quiet Low; 11 would be full scale); the DTMF sidetone (on the
                 // BK4829, it goes on air) at the matching points of the generator's old 1-5 scale.

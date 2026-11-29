@@ -265,6 +265,14 @@ enum Stream {
 }
 
 impl Stream {
+    /// Changed in place, in a frame of its own (ferrite#73, as `Decoder::set`): built by value in the task's poll,
+    /// the stream's queue (about 1.6 KB) sat in that frame on every block of audio.
+    #[inline(never)]
+    fn set(&mut self, mode: u8) {
+        *self = Stream::Off;
+        *self = Stream::new(mode);
+    }
+
     fn new(mode: u8) -> Self {
         match mode {
             0 => Stream::Off,
@@ -340,35 +348,12 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
     slot.push(x, |f| match f {
-        Found::Frame(b) => {
-            FRAMES.fetch_add(1, Relaxed);
-            let mut fr = Frame { len: b.len().min(FRAME_MAX) as u16, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] };
-            fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
-            if APRS_RX.try_send(Heard::Frame(fr)).is_err() {
-                DROPPED.fetch_add(1, Relaxed);
-            }
-        }
-        Found::Fx25(b) => {
-            if APRS_RX.try_send(Heard::Fx25(*b)).is_err() {
-                DROPPED.fetch_add(1, Relaxed);
-            }
-        }
-        Found::Miss(m) => {
-            // APRS-56.1: an AX.25 address field, a packet missed; none, a packet whose start was lost (or chance
-            // flags in noise): counted apart, both logged (0 5 9 8; rare, Alex, Nov 4)
-            if m.addresses { &MISSED } else { &NOISE }.fetch_add(1, Relaxed);
-            let _ = APRS_RX.try_send(Heard::Miss(*m, level)); // only for the log: a full queue skips it
-        }
+        Found::Frame(b) => frame_found(b),
+        Found::Fx25(b) => fx25_found(b),
+        Found::Miss(m) => miss_found(m, level),
         Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
-        Found::Acars(b) => {
-            FRAMES.fetch_add(1, Relaxed);
-            let mut fr = AcarsFrame { len: b.len().min(ferrite_core::acarsrx::FRAME_MAX) as u8, b: [0; ferrite_core::acarsrx::FRAME_MAX] };
-            fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
-            if ACARS_RX.try_send(fr).is_err() {
-                DROPPED.fetch_add(1, Relaxed);
-            }
-        }
+        Found::Acars(b) => acars_found(b),
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
@@ -384,8 +369,48 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
     }
     *heard = busy;
 }
+
+/// What the decoder found, to the task that takes it, each in a frame of its own (ferrite#73): built inline, the
+/// frames' copies for the queues (a frame, a block, ACARS's) all sat in `feed`'s frame on every block of audio, on
+/// the stack the DSP task's interrupt adds to whatever it preempts.
+#[inline(never)]
+fn frame_found(b: &[u8]) {
+    FRAMES.fetch_add(1, Relaxed);
+    let mut fr = Frame { len: b.len().min(FRAME_MAX) as u16, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] };
+    fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
+    if APRS_RX.try_send(Heard::Frame(fr)).is_err() {
+        DROPPED.fetch_add(1, Relaxed);
+    }
+}
+
+#[inline(never)]
+fn fx25_found(b: &uafsk::Fx25Block) {
+    if APRS_RX.try_send(Heard::Fx25(*b)).is_err() {
+        DROPPED.fetch_add(1, Relaxed);
+    }
+}
+
+#[inline(never)]
+fn miss_found(m: &uafsk::Miss, level: u16) {
+    // APRS-56.1: an AX.25 address field, a packet missed; none, a packet whose start was lost (or chance flags in
+    // noise): counted apart, both logged (0 5 9 8; rare, Alex, Nov 4)
+    if m.addresses { &MISSED } else { &NOISE }.fetch_add(1, Relaxed);
+    let _ = APRS_RX.try_send(Heard::Miss(*m, level)); // only for the log: a full queue skips it
+}
+
+#[inline(never)]
+fn acars_found(b: &[u8]) {
+    FRAMES.fetch_add(1, Relaxed);
+    let mut fr = AcarsFrame { len: b.len().min(ferrite_core::acarsrx::FRAME_MAX) as u8, b: [0; ferrite_core::acarsrx::FRAME_MAX] };
+    fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
+    if ACARS_RX.try_send(fr).is_err() {
+        DROPPED.fetch_add(1, Relaxed);
+    }
+}
+
 /// SSTV-2: the decoder's news to the UI task; a row into the ring first. A full queue drops it (the picture keeps
 /// a gap).
+#[inline(never)]
 fn sstv_found(f: Found) {
     use ferrite_core::sstv::Event;
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -451,7 +476,7 @@ pub async fn task() {
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
                         if mode != listen {
-                            stream = Stream::new(mode);
+                            stream.set(mode);
                             dec = decim(mode); // the raw stream takes the data path (decision 316)
                         }
                         listen = mode;

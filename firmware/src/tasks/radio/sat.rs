@@ -2,7 +2,8 @@
 //! downlink retuned as the UI sends it (once a second, Doppler-corrected, SAT-8), and in the `tx` build the uplink
 //! keyed on the other chip in full duplex (the downlink left receiving, `Path::key_up_fd`) or on a plain key-up in
 //! half duplex (SAT-11), with the access tone (the arming tone first, as the UI sends it, SAT-10). The relay never
-//! moves: both ends are on 2 m and 70 cm (SAT-13, refused by the UI and here by `Cause::Auto`).
+//! moves: a transponder that transmits is on 2 m and 70 cm (SAT-13), a receive-only downlink above HF (SAT-28),
+//! refused at load and here by `Cause::Auto`.
 
 use super::*;
 

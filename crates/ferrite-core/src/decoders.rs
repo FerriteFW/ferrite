@@ -97,12 +97,14 @@ impl Decoder {
     pub fn set(&mut self, claim: Claim, kind: crate::msg::DecoderKind) {
         use crate::msg::DecoderKind;
         *self = Decoder::Off; // the old one dropped first (nothing of it is kept)
+        // ferrite#73: each kind built in a frame of its own, as large as that decoder: one frame for all held SSTV's
+        // 11 KB for any change, APRS's on or off too, on top of whatever the DSP task's interrupt preempted.
         match (claim, kind) {
-            (Claim::Sstv, _) => *self = Decoder::sstv(),
-            (Claim::Acars, _) => *self = Decoder::Acars(crate::acarsrx::Demod::new(RATE_HZ)),
+            (Claim::Sstv, _) => set_sstv(self),
+            (Claim::Acars, _) => set_acars(self),
             (Claim::None, DecoderKind::Off) => {}
-            (Claim::None, DecoderKind::Afsk) => *self = Decoder::afsk(),
-            (Claim::None, DecoderKind::Dsc) => *self = Decoder::dsc(),
+            (Claim::None, DecoderKind::Afsk) => set_afsk(self),
+            (Claim::None, DecoderKind::Dsc) => set_dsc(self),
         }
     }
 
@@ -122,27 +124,68 @@ impl Decoder {
         matches!(self, Decoder::Afsk(d) if d.busy())
     }
 
-    /// One block of audio.
+    /// One block of audio. Each decoder in a frame of its own (ferrite#73): inline, the AFSK path that runs on
+    /// every block while APRS listens carried SSTV's and ACARS's locals too, on the stack the DSP task's interrupt
+    /// adds to whatever it preempts.
+    #[inline]
     pub fn push(&mut self, block: &[i16], mut found: impl FnMut(Found)) {
         match self {
             Decoder::Off => {}
-            Decoder::Afsk(d) => {
-                block.iter().for_each(|&x| d.push(x, |f| found(Found::Frame(f))));
-                // The demodulator's one block buffer: handed over (the DSP task copies it into APRS_RX's slot,
-                // which a plain frame's size already sets), then freed for the next tag.
-                if let Some(b) = d.pending_fx25() {
-                    found(Found::Fx25(b));
-                    d.release_fx25();
-                }
-                if let Some(m) = d.take_miss() {
-                    found(Found::Miss(&m)); // a miss's window (32 bits) is longer than a block: one at most
-                }
-            }
-            Decoder::Dsc(d) => block.iter().for_each(|&x| d.push(x, |c| found(Found::Call(c)))),
-            Decoder::Sstv(d) => d.feed(block, &mut SstvOut(&mut found)),
-            Decoder::Acars(d) => d.feed(block, |f| found(Found::Acars(f))),
+            Decoder::Afsk(d) => push_afsk(d, block, &mut found),
+            Decoder::Dsc(d) => push_dsc(d, block, &mut found),
+            Decoder::Sstv(d) => push_sstv(d, block, &mut found),
+            Decoder::Acars(d) => push_acars(d, block, &mut found),
         }
     }
+}
+
+#[inline(never)]
+fn set_sstv(d: &mut Decoder) {
+    *d = Decoder::sstv();
+}
+
+#[inline(never)]
+fn set_acars(d: &mut Decoder) {
+    *d = Decoder::Acars(crate::acarsrx::Demod::new(RATE_HZ));
+}
+
+#[inline(never)]
+fn set_afsk(d: &mut Decoder) {
+    *d = Decoder::afsk();
+}
+
+#[inline(never)]
+fn set_dsc(d: &mut Decoder) {
+    *d = Decoder::dsc();
+}
+
+#[inline(never)]
+fn push_afsk<F: FnMut(Found)>(d: &mut Afsk, block: &[i16], found: &mut F) {
+    block.iter().for_each(|&x| d.push(x, |f| found(Found::Frame(f))));
+    // The demodulator's one block buffer: handed over (the DSP task copies it into APRS_RX's slot, which a plain
+    // frame's size already sets), then freed for the next tag.
+    if let Some(b) = d.pending_fx25() {
+        found(Found::Fx25(b));
+        d.release_fx25();
+    }
+    if let Some(m) = d.take_miss() {
+        found(Found::Miss(&m)); // a miss's window (32 bits) is longer than a block: one at most
+    }
+}
+
+#[inline(never)]
+fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
+    block.iter().for_each(|&x| d.push(x, |c| found(Found::Call(c))));
+}
+
+#[inline(never)]
+fn push_sstv<F: FnMut(Found)>(d: &mut usstv::Decoder, block: &[i16], found: &mut F) {
+    d.feed(block, &mut SstvOut(found));
+}
+
+#[inline(never)]
+fn push_acars<F: FnMut(Found)>(d: &mut crate::acarsrx::Demod, block: &[i16], found: &mut F) {
+    d.feed(block, |f| found(Found::Acars(f)));
 }
 
 const _: () = assert!(core::mem::size_of::<Decoder>() <= BUDGET);

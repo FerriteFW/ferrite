@@ -223,6 +223,8 @@ struct Radio {
     /// a receive tune), and whether this tune may be the light one: `Some(same_slot)`.
     rx_set: [Option<radio_chip::RxSetup>; 2],
     light: [Option<bool>; 2],
+    /// SQL-18.10 (decision 494): each chip (bit n) was still receiving its last set-up when its tune started.
+    receiving: u8,
     /// BCR-23.1: the chips the watch let go of beside a broadcast, kept receiving (muted) instead of sleeping, so
     /// the hop back is a light retune with no power step; and whether the broadcast holds both band selects on.
     rx_kept: u8,
@@ -830,6 +832,7 @@ pub async fn task() {
         sq_regs: [None; 2],
         rx_set: [None; 2],
         light: [None; 2],
+        receiving: 0,
         rx_kept: 0,
         bcast_both: false,
         soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],

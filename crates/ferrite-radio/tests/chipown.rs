@@ -154,12 +154,12 @@ fn ok(s: &mut Sim, evs: &[Ev]) {
 }
 
 fn home(slot: u8, wx: bool) -> [Ev; 1] {
-    [Ev::Tune { chip: 0, slot: Some(slot), wx }]
+    [Ev::Tune { chip: 0, slot: Some(slot), wx, kind: 0 }]
 }
 
 fn tuned_both() -> Sim {
     let mut s = Sim::new();
-    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false }, Ev::Tune { chip: 1, slot: Some(1), wx: false }]);
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: false, kind: 0 }]);
     s.settle().unwrap();
     s
 }
@@ -263,7 +263,7 @@ fn tx_49_3_dtmf_off_never_wipes_the_pager() {
 #[test]
 fn dec_6_dtmf_gives_same_its_chip() {
     let mut s = tuned_both();
-    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: true }, Ev::Tick, Ev::Tick]);
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: true, kind: 0 }, Ev::Tick, Ev::Tick]);
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Same), Some(Use::Dtmf)));
 }
 
@@ -287,7 +287,7 @@ fn dec_19_same_listens_again_after_a_burst() {
 #[test]
 fn snd_11_1_beep_leaves_the_decoders() {
     let mut s = Sim::new();
-    ok(&mut s, &[Ev::Pager(1200), Ev::Tune { chip: 0, slot: Some(C), wx: false }, Ev::Tune { chip: 1, slot: Some(1), wx: true }]);
+    ok(&mut s, &[Ev::Pager(1200), Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: true, kind: 0 }]);
     s.settle().unwrap();
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Pager), Some(Use::Same)));
     let before = [s.regs(0).clone(), s.regs(1).clone()];
@@ -321,7 +321,7 @@ fn snd_11_no_beep_while_keyed() {
 #[test]
 fn tx_49_4_battery_save() {
     let mut s = Sim::new();
-    ok(&mut s, &[Ev::Pager(1200), Ev::Tune { chip: 0, slot: Some(C), wx: false }, Ev::Tune { chip: 1, slot: Some(1), wx: false }, Ev::Aprs(false)]);
+    ok(&mut s, &[Ev::Pager(1200), Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: false, kind: 0 }, Ev::Aprs(false)]);
     s.settle().unwrap();
     // DTMF is off with Pager mode on (DEC-6.3); turn Pager mode off for the DTMF half after
     ok(&mut s, &[Ev::Sleep, Ev::Tick, Ev::Tick]);
@@ -336,7 +336,7 @@ fn tx_49_4_battery_save() {
 #[test]
 fn term_43_bench_test_and_back() {
     let mut s = tuned_both();
-    ok(&mut s, &[Ev::Tune { chip: 1, slot: Some(1), wx: true }]);
+    ok(&mut s, &[Ev::Tune { chip: 1, slot: Some(1), wx: true, kind: 0 }]);
     s.settle().unwrap();
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Dtmf), Some(Use::Same)));
     ok(&mut s, &[Ev::Active(0), Ev::FskRx(true), Ev::Tick]);
@@ -387,7 +387,8 @@ fn random_run(rng: &mut Rng, len: usize) -> Result<Sim, (usize, Ev, SimBroken, V
     Ok(s)
 }
 
-/// TX-49.2 to TX-49.5, SND-11.1: thousands of random event sequences (key-ups of every kind, keyed tones, unkeys,
+/// TX-49.2 to TX-49.5, SND-11.1, SQL-18.10 (no REG_30 = 0 on a receive retune of a chip whose audio is open):
+/// thousands of random event sequences (key-ups of every kind, keyed tones, unkeys,
 /// beeps, retunes, the decoders on and off, Battery Save, the exclusive modes, the bench test), every invariant
 /// after every event, and each decoder set up within a tick of its chip coming free.
 #[test]
@@ -421,6 +422,7 @@ fn tx_49_random_sequences() {
         Reach::BeepPlayed,
         Reach::KeyedTone,
         Reach::DeafChecked,
+        Reach::OpenChanged,
     ] {
         let n = REACHED[r as usize].load(Relaxed);
         assert!(n >= 20, "{r:?} reached only {n} times");
@@ -492,4 +494,126 @@ fn fuzz_chip_owner() {
         },
         run_bytes,
     );
+}
+
+// ----- SQL-18.10 (decision 494): the DAC guard -----
+
+fn rx(narrow: bool, am: bool, rx_tone: u16, data: bool) -> chip::RxSetup {
+    chip::RxSetup { freq: 14_652_000, narrow, am, rx_tone, rx_tail: false, data }
+}
+
+/// SQL-18.10 (decision 494): the order of a receive tune, every case: light when only the frequency moved, receive
+/// kept on for a set-up change with the audio open (also with `tuned` reset, the light retune not allowed), the
+/// full order otherwise.
+#[test]
+fn sql_18_10_rx_order() {
+    use chip::RxOrder::*;
+    let (fm, am, dcs, data) = (rx(false, false, 0, false), rx(false, true, 0, false), rx(false, false, 0x8000 | 23, false), rx(false, false, 0, true));
+    let moved = chip::RxSetup { freq: 14_660_000, ..fm };
+    for open in [false, true] {
+        assert_eq!(chip::rx_order(Some(true), true, Some(&fm), &moved, open), Light { mute: false });
+        assert_eq!(chip::rx_order(Some(false), true, Some(&fm), &moved, open), Light { mute: true });
+        assert_eq!(chip::rx_order(None, false, None, &fm, open), Full, "not receiving");
+        assert_eq!(chip::rx_order(Some(true), false, Some(&fm), &moved, open), Full, "asleep");
+        for next in [am, dcs, data] {
+            let want = if open { Changed } else { Full };
+            assert_eq!(chip::rx_order(Some(false), true, Some(&fm), &next, open), want, "{next:?} open {open}");
+            assert_eq!(chip::rx_order(None, true, Some(&fm), &next, open), want, "reset tuned, {next:?} open {open}");
+        }
+    }
+    assert!(chip::audio_open(true, false, false) && chip::audio_open(false, true, false) && chip::audio_open(false, false, true));
+    assert!(!chip::audio_open(false, false, false));
+}
+
+/// SQL-18.10, BCR-23.2 (decision 494): the click. A chip whose audio is open (its route open; the speaker on; a
+/// broadcast beside it) retuned to a slot set up otherwise (AM against FM, a DCS tone, the APRS data set-up, NFM)
+/// keeps receive on: no REG_30 = 0. With the audio closed the full order, as before (REG_30 through 0).
+#[test]
+fn sql_18_10_open_chip_retuned_to_a_slot_set_up_otherwise_doesnt_click() {
+    for how in 0..4 {
+        for kind in [1u8, 2, 4] {
+            let mut s = Sim::new();
+            ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }]);
+            s.settle().unwrap();
+            match how {
+                0 => ok(&mut s, &[Ev::Audio { chip: 0, open: true }]),
+                1 => ok(&mut s, &[Ev::Speaker(true)]),
+                2 => ok(&mut s, &[Ev::Bcast(true)]),
+                _ => {} // closed
+            }
+            let offs = s.regs(0).dac_offs;
+            ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(1), wx: false, kind }, Ev::Tick]);
+            assert_eq!(s.regs(0).mode(), ChipMode::Rx);
+            if how < 3 {
+                assert_eq!(s.regs(0).dac_offs, offs, "audio open ({how}), kind {kind}: no REG_30 = 0");
+            } else {
+                assert_eq!(s.regs(0).dac_offs, offs + 1, "audio closed, kind {kind}: the full order");
+            }
+        }
+    }
+    // the APRS data set-up: slot C held by APRS mode, a turn from FM voice to C's data set-up with audio open
+    let mut s = Sim::new();
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }, Ev::Aprs(true)]);
+    s.settle().unwrap();
+    ok(&mut s, &[Ev::Audio { chip: 0, open: true }]);
+    let offs = s.regs(0).dac_offs;
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tick]);
+    assert_eq!(s.regs(0).dac_offs, offs);
+    assert_eq!(s.regs(0).read(reg::AF_FILTERS), chip::DATA_RX_AF);
+}
+
+/// SQL-18.10 (decision 494): the APRS slot's chip, kept receiving through a key-up on the other chip, retuned after
+/// the unkey (which resets `tuned`) with the speaker on: receive kept on, no click.
+#[test]
+fn sql_18_10_kept_chip_after_the_other_chips_key_up() {
+    let mut s = Sim::new();
+    ok(&mut s, &[Ev::Aprs(true), Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: false, kind: 0 }]);
+    s.settle().unwrap();
+    ok(&mut s, &[Ev::KeyUp(Key::Ptt, 1), Ev::Speaker(true)]);
+    assert_eq!(s.regs(0).mode(), ChipMode::Rx, "kept");
+    let offs = s.regs(0).dac_offs;
+    ok(&mut s, &[Ev::Unkey, Ev::Tick]);
+    assert_eq!(s.regs(0).dac_offs, offs);
+}
+
+/// A recording bus of REG_30's writes alone.
+struct R30(Vec<u16>, [u16; 128]);
+
+impl Default for R30 {
+    fn default() -> Self {
+        R30(Vec::new(), [0; 128])
+    }
+}
+
+impl bk4829::Bus for R30 {
+    fn write(&mut self, r: u8, v: u16) {
+        if r == reg::POWER {
+            self.0.push(v);
+        }
+        self.1[r as usize & 0x7F] = v;
+    }
+    fn read(&mut self, r: u8) -> u16 {
+        self.1[r as usize & 0x7F]
+    }
+}
+
+/// TX-46, decision 494: transmit is out of the DAC guard and keeps its REG_30 steps exactly: the set-up's 0, the
+/// keying's wide step 0x0200 (0 narrow) then 0xC1FE, a tone through the step to 0xC3FA and back to 0xC1FE, the end
+/// tone's lead-in to 0xC3FA, the unkey's 0.
+#[test]
+fn tx_46_key_up_and_unkey_reg30_unchanged() {
+    for narrow in [false, true] {
+        let step = if narrow { 0 } else { 0x0200 };
+        let mut b = R30::default();
+        let mut bk = Bk4829::new(&mut b);
+        chip::tx_setup(&mut bk, &TxSetup { narrow, ..SETUP });
+        let reg3b = bk.read(0x3B);
+        assert_eq!(chip::key_mic(&mut bk, false, &TxExpect { freq: SETUP.freq, reg3b, narrow }), Ok(()));
+        chip::keyed_tone(&mut bk, Some(1750), None, true, narrow);
+        chip::keyed_tone(&mut bk, None, None, true, narrow);
+        chip::tones_begin(&mut bk, narrow);
+        chip::tones_end(&mut bk);
+        bk.tx_off();
+        assert_eq!(b.0, [0, step, 0xC1FE, step, 0xC3FA, step, 0xC1FE, step, 0xC3FA, 0], "narrow {narrow}");
+    }
 }

@@ -306,6 +306,8 @@ pub const R30_TX_TONES: u16 = 0xC3FA;
 pub const R30_BEEP: u16 = 0x0302;
 /// REG_70 with DTMF detection on: both generators on at 0x45 (stock's).
 pub const R70_DTMF: u16 = 0xC5C5;
+/// REG_30 bit 9: the AF DAC (decision 494: clearing it clicks in the shared amplifier).
+pub const R30_AF_DAC: u16 = 1 << 9;
 
 /// The register groups [`Regs`] tracks the writer of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,6 +362,13 @@ pub struct Regs {
     pub rx_starts: u32,
     /// Each group's [`Regs::rx_starts`] at its last write.
     pub at: [u32; 4],
+    /// SQL-18.10 (decision 494): the receive path holds this chip's audio open for the writes now being made (its
+    /// caller sets it at the start of a receive retune, from [`Regs::audio_open`]): none may clear REG_30 bit 9.
+    pub guard: bool,
+    /// The first REG_30 write that cleared bit 9 under [`Regs::guard`] (the click).
+    pub click: Option<u16>,
+    /// The receive path's REG_30 writes that cleared bit 9, guarded or not (the full order's, a sleep's).
+    pub dac_offs: u32,
 }
 
 impl Default for Regs {
@@ -370,7 +379,7 @@ impl Default for Regs {
 
 impl Regs {
     pub const fn new() -> Self {
-        Regs { r: [0; 128], by: [Writer::Reset; 4], writer: Writer::Rx, owner: Use::None, foul: None, writes: 0, rx_starts: 0, at: [0; 4] }
+        Regs { r: [0; 128], by: [Writer::Reset; 4], writer: Writer::Rx, owner: Use::None, foul: None, writes: 0, rx_starts: 0, at: [0; 4], guard: false, click: None, dac_offs: 0 }
     }
 
     /// Who may write `g` now: REG_30 the mode's holder ([`Owners::mode`]); the tone generators, the modem and
@@ -390,6 +399,12 @@ impl Regs {
         if let Some(g) = Group::of(reg) {
             if self.foul.is_none() && !self.may(g) {
                 self.foul = Some(Foul { reg, value: v, by: self.writer, owner: self.owner });
+            }
+            if g == Group::Mode && self.writer == Writer::Rx && v & R30_AF_DAC == 0 {
+                self.dac_offs += 1;
+                if self.guard && self.click.is_none() {
+                    self.click = Some(v);
+                }
             }
             if g == Group::Mode && v == R30_RX && self.writer == Writer::Rx {
                 self.rx_starts += 1;
@@ -423,6 +438,22 @@ impl Regs {
             R30_BEEP => ChipMode::Beep,
             v => ChipMode::Other(v),
         }
+    }
+
+    /// The AF DAC on (REG_30 bit 9): receiving, the AF stage alone, transmitting.
+    pub fn dac(&self) -> bool {
+        self.r[0x30] & R30_AF_DAC != 0
+    }
+
+    /// REG_47's route open (bits 11:8 not 0, muted): the chip's own audio is heard.
+    pub fn route_open(&self) -> bool {
+        self.r[0x47] >> 8 & 15 != 0
+    }
+
+    /// SQL-18.10 (decision 494): the chip's audio is open: it receives (REG_30 receive) and its own route is open or
+    /// the shared stage carries something (`shared`: the speaker amp on, or the broadcast beside it).
+    pub fn audio_open(&self, shared: bool) -> bool {
+        self.mode() == ChipMode::Rx && (self.route_open() || shared)
     }
 
     /// Transmitting (with the mic or the tones).
@@ -470,16 +501,21 @@ pub enum Broken {
     /// TX-49.2: a set-up left on a chip by someone who doesn't own it (two users' set-ups at once, or a user's
     /// left behind).
     NotOwners { chip: u8, by: Writer },
+    /// SQL-18.10 (decision 494): a receive retune of a chip whose audio was open cleared REG_30 bit 9 (the click).
+    Click { chip: u8, value: u16 },
 }
 
-/// The invariants that hold after every step, whatever happened before (TX-49.2 to TX-49.5). `keyed`: the chip
-/// keyed now.
+/// The invariants that hold after every step, whatever happened before (TX-49.2 to TX-49.5, SQL-18.10). `keyed`:
+/// the chip keyed now.
 #[inline(never)]
 pub fn check(own: &Owners, regs: &[Regs; 2], keyed: Option<u8>) -> Result<(), Broken> {
     for n in 0..2u8 {
         let r = &regs[n as usize];
         if let Some(foul) = r.foul {
             return Err(Broken::Foul { chip: n, foul });
+        }
+        if let Some(value) = r.click {
+            return Err(Broken::Click { chip: n, value });
         }
         let owner = own.owner(n);
         if keyed == Some(n) {

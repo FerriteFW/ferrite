@@ -8,7 +8,7 @@
 //! What it leaves out: the frames' contents (a decoder's reads), the path plan's pins and waits (`run`'s own tests
 //! cover them), timing. Each step here names the firmware function it stands for; keep the two in step.
 
-use crate::chip::{self, TxExpect, TxSetup};
+use crate::chip::{self, RxSetup, TxExpect, TxSetup};
 use bk4829::{Bk4829, Bus, Fsk};
 use ferrite_core::chipown::{self, Act, Broken, Owners, Regs, Use, Writer};
 
@@ -65,9 +65,15 @@ pub enum Tone {
 pub enum Ev {
     /// The Radio task's tick.
     Tick,
-    /// The watch hop or the user moves chip `chip` to a home slot (a new frequency, a weather channel or not), or
-    /// sleeps it.
-    Tune { chip: u8, slot: Option<u8>, wx: bool },
+    /// The watch hop or the user moves chip `chip` to a home slot (a new frequency, a weather channel or not, set
+    /// up as `kind` says: bit 0 narrow, bit 1 AM, bit 2 a CTCSS tone), or sleeps it.
+    Tune { chip: u8, slot: Option<u8>, wx: bool, kind: u8 },
+    /// The audio decision: chip `chip`'s route open (heard) or muted (SQL-18.10's "audio open").
+    Audio { chip: u8, open: bool },
+    /// The speaker amp on (`SPEAKER_ON`: something plays) or off.
+    Speaker(bool),
+    /// The FM broadcast beside the chips (BCR-23.1) or not.
+    Bcast(bool),
     Dtmf(bool),
     Same(bool),
     /// Pager mode's speed (0: off).
@@ -100,6 +106,7 @@ pub enum SimBroken {
     Check(Broken),
     /// TX-49.4: a decoder wanted on a tuned chip nobody else held wasn't set up by the end of the tick.
     Deaf { who: Use, chip: u8 },
+    /// SQL-18.10 (decision 494): the model's click: see `chipown::Broken::Click` (reported through `Check`).
     /// SND-11.1: a beep changed a chip's register other than REG_47.
     BeepWrote { chip: u8, reg: u8 },
     /// DEC-6: DTMF detection kept the chip SAME wants past the tick (its interrupt flags are SAME's).
@@ -125,6 +132,12 @@ pub struct Sim {
     /// What the hop wants on each chip at home, and what each is tuned to.
     target: [Tuned; 2],
     tuned: [Tuned; 2],
+    /// Each target's set-up kind (`Ev::Tune`), and each chip's last receive set-up (`rx_set`; None after a sleep or
+    /// a key-up).
+    kind: [u8; 2],
+    rx_set: [Option<RxSetup>; 2],
+    pub speaker: bool,
+    pub bcast: bool,
     freq: u16,
     pub dtmf_on: bool,
     pub same_on: bool,
@@ -160,8 +173,10 @@ pub enum Reach {
     BeepPlayed,
     KeyedTone,
     DeafChecked,
+    /// A receive retune of a chip whose audio was open, to a slot set up otherwise (SQL-18.10).
+    OpenChanged,
 }
-pub const REACH: usize = 14;
+pub const REACH: usize = 15;
 
 impl Default for Sim {
     fn default() -> Self {
@@ -176,6 +191,10 @@ impl Sim {
             chips: [ModelBus::default(), ModelBus::default()],
             target: [None; 2],
             tuned: [None; 2],
+            kind: [0; 2],
+            rx_set: [None; 2],
+            speaker: false,
+            bcast: false,
             freq: 0,
             dtmf_on: true, // 0 4 3's default
             same_on: true,
@@ -414,22 +433,49 @@ impl Sim {
         }
     }
 
-    /// `tune_start`: chip `n` to `want`, when it changes; the owner sets up again (`Owners::retuned`).
+    /// The receive set-up for chip `n` on `t` (`tune_finish`'s `RxSetup`).
+    fn setup_for(&self, n: u8, t: (u8, u16, bool)) -> RxSetup {
+        let kind = if t.0 < SLOTS { self.kind[n as usize] } else { t.1 as u8 };
+        let am = kind & 2 != 0;
+        let data = t.0 == C && self.held() && !am;
+        RxSetup { freq: 14_600_000 + t.1 as u32 * 1250, narrow: kind & 1 != 0, am, rx_tone: if kind & 4 != 0 { 885 } else { 0 }, rx_tail: false, data }
+    }
+
+    /// `tune_start` and `tune_finish`: chip `n` to `want`, when it changes; the owner sets up again
+    /// (`Owners::retuned`). Receive in the order `chip::rx_order` chooses (SQL-18.10, decision 494): the model
+    /// guards the chip's REG_30 bit 9 for the retune when its audio was open at the start.
     fn tune(&mut self, n: u8, want: Tuned) {
         if self.tuned[n as usize] == want {
             return;
         }
+        let old = self.tuned[n as usize];
         self.tuned[n as usize] = want;
         self.own.retuned(n);
-        let mut bk = self.bk(n, Writer::Rx);
-        match want {
-            None => chip::sleep_begin(&mut bk),
-            Some((_, f, _)) => {
-                bk.wake();
-                bk.set_freq(146_000_000 + f as u32 * 12_500);
-                bk.rx_on();
-            }
+        let Some(t) = want else {
+            // a sleep, not a retune (PWR-21, BCR-23.1 beside a broadcast): unguarded
+            self.rx_set[n as usize] = None;
+            chip::sleep_begin(&mut self.bk(n, Writer::Rx));
+            return;
+        };
+        let light = (old.is_some() && self.rx_set[n as usize].is_some()).then(|| old.map(|o| o.0) == Some(t.0));
+        let setup = self.setup_for(n, t);
+        let was = self.rx_set[n as usize];
+        let (speaker, bcast) = (self.speaker, self.bcast);
+        let open = chip::audio_open(self.chips[n as usize].0.route_open(), speaker, bcast);
+        let receiving = self.rx_set[n as usize].is_some();
+        let order = chip::rx_order(light, receiving, was.as_ref(), &setup, open);
+        if order == chip::RxOrder::Changed {
+            self.reach(Reach::OpenChanged);
         }
+        self.chips[n as usize].0.guard = self.chips[n as usize].0.audio_open(speaker || bcast);
+        let mut bk = self.bk(n, Writer::Rx);
+        if old.is_none() {
+            bk.wake();
+        }
+        chip::rx_retune(&mut bk, order, was.as_ref(), &setup, None);
+        chip::rx_data(&mut bk, setup.data);
+        self.chips[n as usize].0.guard = false;
+        self.rx_set[n as usize] = Some(setup);
     }
 
     /// The APRS slot's chip (C held) stays awake through Battery Save and a key-up on the other chip (PWR-4).
@@ -453,6 +499,7 @@ impl Sim {
         }
         self.bk(n, Writer::Rx).wake(); // `ldo_on`
         self.tuned[n as usize] = Some((AWAY, 0, false));
+        self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one
         // TX-49.2: the key-up takes the chip; what was there is turned off first
         let off = self.own.take_tx(n);
         if let Some(o) = off {
@@ -594,16 +641,11 @@ impl Sim {
         }
         if let Some(m) = self.excl {
             self.pager_park();
-            // the mode's own tune (sat downlink, HF, the repeater's sides, the scope): not `tune_start`
+            // the mode's own tune (sat downlink, HF, the repeater's sides, the scope), through `tune_chip` too
             for n in 0..2u8 {
                 // the repeater listens on its sides' slots, as home does (`xb_tick`): back home, nothing retunes
                 let want = if m == Excl::Crossband && self.target[n as usize].is_some() { self.target[n as usize] } else { Some((AWAY, m as u16, false)) };
-                if self.tuned[n as usize] != want {
-                    self.tuned[n as usize] = want;
-                    let mut bk = self.bk(n, Writer::Rx);
-                    bk.wake();
-                    bk.rx_on();
-                }
+                self.tune(n, want);
             }
             return Ok(());
         }
@@ -677,11 +719,20 @@ impl Sim {
     pub fn step(&mut self, ev: Ev) -> Result<(), SimBroken> {
         match ev {
             Ev::Tick => self.tick()?,
-            Ev::Tune { chip, slot, wx } => {
+            Ev::Tune { chip, slot, wx, kind } => {
                 self.freq = self.freq.wrapping_add(1) % 1000;
                 let n = chip & 1;
                 self.target[n as usize] = slot.map(|s| (s % SLOTS, self.freq, wx));
+                self.kind[n as usize] = kind & 7;
             }
+            Ev::Audio { chip, open } => {
+                let n = chip & 1;
+                if self.keyed.is_none() && self.tuned[n as usize].is_some() {
+                    self.bk(n, Writer::Rx).af_out(if open { bk4829::AfOut::Normal } else { bk4829::AfOut::Mute });
+                }
+            }
+            Ev::Speaker(on) => self.speaker = on,
+            Ev::Bcast(on) => self.bcast = on,
             Ev::Dtmf(on) => self.dtmf_on = on,
             Ev::Same(on) => self.same_on = on,
             Ev::Pager(b) => self.pager_baud = b,
@@ -771,7 +822,7 @@ pub fn event(b: u8, arg: u8) -> Ev {
     let chip = arg & 1;
     match b % 32 {
         0..=7 => Ev::Tick,
-        8..=10 => Ev::Tune { chip, slot: if arg & 6 == 6 { None } else { Some((arg >> 1) % SLOTS) }, wx: arg & 8 != 0 },
+        8..=10 => Ev::Tune { chip, slot: if arg & 6 == 6 { None } else { Some((arg >> 1) % SLOTS) }, wx: arg & 8 != 0, kind: arg >> 4 },
         11 => Ev::Dtmf(arg & 1 != 0),
         12 => Ev::Same(arg & 1 != 0),
         13 => Ev::Pager([0, 1200, 2400, 0][(arg & 3) as usize]),
@@ -788,7 +839,8 @@ pub fn event(b: u8, arg: u8) -> Ev {
         27 => Ev::SameBurst,
         28 => Ev::PagerOver,
         29 => Ev::Active(arg),
-        _ => Ev::Tick,
+        30 => Ev::Audio { chip, open: arg & 2 != 0 },
+        _ => [Ev::Speaker(false), Ev::Speaker(true), Ev::Bcast(false), Ev::Bcast(true)][(arg & 3) as usize],
     }
 }
 

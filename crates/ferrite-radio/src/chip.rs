@@ -78,11 +78,12 @@ pub fn retune_light<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
     bk.rx_on();
 }
 
-/// BCR-23.2 (ferrite#179): beside a broadcast, a receiving chip's watch turn to a slot set up otherwise (another
-/// bandwidth, AM against NAM, a sub-tone, tail elimination, the APRS data set-up): muted, the frequency, then only
+/// SQL-18.10 (decision 494; BCR-23.2, ferrite#179): a receiving chip whose audio is open (the broadcast beside it,
+/// the speaker on, its own route open) retuned to a slot set up otherwise (another bandwidth, AM against NAM, a
+/// sub-tone, tail elimination, the APRS data set-up): muted, the frequency, then only
 /// the set-up that differs from `was` (REG_43, the demodulator and REG_2B), the thresholds `sq` when they changed,
 /// the sub-tone detector and receive on (0x0200, then 0xBFF1), as [`retune_light`]: never REG_30 = 0 nor REG_37,
-/// so the chip's AF DAC stays on under the broadcast. Receive on last restarts the receive DSP on the new set-up.
+/// so the chip's AF DAC stays on under what plays. Receive on last restarts the receive DSP on the new set-up.
 pub fn retune_changed<B: Bus>(bk: &mut Bk4829<B>, was: &RxSetup, s: &RxSetup, sq: Option<(u16, u16)>) {
     bk.af_out(AfOut::Mute);
     bk.set_freq(s.freq * 10);
@@ -100,6 +101,48 @@ pub fn retune_changed<B: Bus>(bk: &mut Bk4829<B>, was: &RxSetup, s: &RxSetup, sq
     }
     subtone(bk, s.rx_tone, s.rx_tail);
     bk.rx_on();
+}
+
+/// SQL-18.10 (decisions 433, 470, 494): the order of a receiving chip's retune.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RxOrder {
+    /// Only the frequency moved: [`retune_light`] (`mute` for a turn to another slot).
+    Light { mute: bool },
+    /// The set-up changed with the chip's audio open: [`retune_changed`], receive kept on.
+    Changed,
+    /// SQL-18.9's full order, [`tune_rest_sq`]: REG_30 through 0.
+    Full,
+}
+
+/// SQL-18.10 (decision 494): which order a receive tune takes. `receiving`: the chip is awake and still receiving
+/// its last receive set-up `was`; `light`: it may take the light retune (it was tuned for a slot or kept beside the
+/// broadcast, not reset since), and whether it stays on the same slot; `audio_open`: the chip's audio is open
+/// ([`audio_open`]). Only the frequency moved: light. The chip receiving with its audio open: receive kept on, only
+/// what differs from `was` written (another bandwidth, AM against FM, a sub-tone, tail elimination, the APRS data
+/// set-up), so REG_30 never goes to 0 (its bit 9 is the AF DAC: clearing it clicks in the shared amplifier, even
+/// through a muted chip). Anything else (the audio closed, or the chip not receiving), the full order.
+pub fn rx_order(light: Option<bool>, receiving: bool, was: Option<&RxSetup>, next: &RxSetup, audio_open: bool) -> RxOrder {
+    match (light, was) {
+        (Some(same), Some(p)) if receiving && light_ok(p, next) => RxOrder::Light { mute: !same },
+        (_, Some(_)) if receiving && audio_open => RxOrder::Changed,
+        _ => RxOrder::Full,
+    }
+}
+
+/// SQL-18.10 (decision 494): a receiving chip's audio is open when its own route is open (REG_47 not muted: the
+/// audio decision has it heard) or the shared audio stage carries something (the speaker amp on, `SPEAKER_ON`; or
+/// the broadcast beside it, BCR-23.1).
+pub fn audio_open(route_open: bool, speaker_on: bool, beside_bcast: bool) -> bool {
+    route_open || speaker_on || beside_bcast
+}
+
+/// The receive tune in the order [`rx_order`] chose (`was`: the chip's last receive set-up).
+pub fn rx_retune<B: Bus>(bk: &mut Bk4829<B>, order: RxOrder, was: Option<&RxSetup>, s: &RxSetup, sq: Option<(u16, u16)>) {
+    match (order, was) {
+        (RxOrder::Light { mute }, _) => retune_light(bk, s, sq, mute),
+        (RxOrder::Changed, Some(p)) => retune_changed(bk, p, s, sq),
+        _ => tune_rest_sq(bk, s, sq),
+    }
 }
 
 /// SQL-18.10: whether a chip set up for `was` may take [`retune_light`] to `next`: everything but the frequency the

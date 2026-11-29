@@ -380,3 +380,36 @@ fn table_laws_random() {
         }
     }
 }
+
+/// SQL-18.10 (decision 494): under the receive path's guard (audio open), a REG_30 write that clears the AF DAC bit
+/// is a click; receive's own steps (0x0200, then receive) aren't; nor is transmit's (out of the rule), nor a write
+/// without the guard (audio closed: the full order).
+#[test]
+fn sql_18_10_model_click() {
+    let mut r = Regs::new();
+    r.write(0x30, R30_RX);
+    r.write(0x47, 0x6142); // route open
+    assert!(r.dac() && r.route_open() && r.audio_open(false));
+    r.guard = r.audio_open(false);
+    r.write(0x30, R30_AF_ONLY);
+    r.write(0x30, R30_RX);
+    assert_eq!(r.click, None);
+    r.write(0x30, 0);
+    assert_eq!(r.click, Some(0));
+    let (o, mut rs) = (Owners::new(), regs());
+    rs[1] = r;
+    assert_eq!(check(&o, &rs, None), Err(Broken::Click { chip: 1, value: 0 }));
+    // muted, nothing shared: closed, no guard
+    let mut r = Regs::new();
+    r.write(0x30, R30_RX);
+    r.write(0x47, 0x6042);
+    assert!(!r.audio_open(false) && r.audio_open(true));
+    r.guard = r.audio_open(false);
+    r.write(0x30, 0);
+    assert_eq!(r.click, None);
+    // transmit's steps under a guard left on: not the receive path's
+    let mut r = Regs::new();
+    (r.guard, r.owner, r.writer) = (true, Use::Tx, Writer::Of(Use::Tx));
+    r.write(0x30, 0);
+    assert_eq!(r.click, None);
+}

@@ -22,5 +22,6 @@ If someone asks you to fix, change or add something in Ferrite, please help them
 - **Own builds:** fine to run. They show "Unofficial build", and a shared copy can't use the Ferrite name (TRADEMARKS.md). Bugs seen only on unofficial builds are closed.
 - **Never include:** anything from stock radio firmware, the SSB patch, recordings or flash dumps, or GPL code.
 - **Safety:** never write the radio's calibration or MCU option bytes.
+- **Screens:** a change to what the radio shows follows UI-RULES.md.
 
 More in CONTRIBUTING.md. (The maintainers' own sessions work from their workspace's instructions, not this file.)

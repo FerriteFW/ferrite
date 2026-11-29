@@ -13,14 +13,8 @@ impl Radio {
     pub(super) fn dtmf_tick(&mut self, now: u32, sq: &[bool; 2]) {
         if !self.live.tx.keyed {
             let home = [0u8, 1].map(|n| self.has(n) && self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS));
-            #[cfg(feature = "bench")]
-            let fsk = self.fsk_chip(); // TERM-43: likewise the FSK modem test's chip
-            #[cfg(not(feature = "bench"))]
-            let fsk: Option<u8> = None;
-            let mut want = ferrite_core::chipown::dtmf_want(self.dtmf_on, self.aprs_slots != 0, home, self.same.chip);
-            if let Some(n) = fsk {
-                want[n as usize] = false;
-            }
+            // the bench's FSK test (TERM-43) takes its chip on the table: DTMF detection waits there meanwhile
+            let want = ferrite_core::chipown::dtmf_want(self.dtmf_on, self.aprs_slots != 0, home, self.same.chip);
             let acts = self.own_step(Use::Dtmf, want);
             for n in 0..2u8 {
                 match acts[n as usize] {

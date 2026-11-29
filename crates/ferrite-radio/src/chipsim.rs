@@ -365,6 +365,13 @@ impl Sim {
                 self.fsk_tx_end(n);
             }
         }
+        // SAME and the pager stood aside meanwhile, unread: set up again (`same` reset, `pager_after_fsk`)
+        self.same_chip = None;
+        for u in [Use::Same, Use::Pager] {
+            if let Some(n) = self.own.chip_of(u) {
+                self.own.again(n, u);
+            }
+        }
     }
 
     fn fsk_tick(&mut self) {

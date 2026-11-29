@@ -42,8 +42,9 @@ enum Tx {
     Idle,
     /// [`Aprs::frame`] (a `what`) waits for a clear moment (APRS-10, APRS-29).
     Clearing { what: &'static str },
-    /// Keyed for [`Aprs::frame`], waiting for the Radio task; whether it is a beacon (APRS-53's Sent page).
-    Keying { at_ms: u32, beacon: bool },
+    /// Keyed for [`Aprs::frame`] (a `what`: a beacon goes on APRS-53's Sent page, a KISS frame on the KISS
+    /// card's count), waiting for the Radio task; its refusal count when asked (TX-50: a new one is ours).
+    Keying { at_ms: u32, what: &'static str, refusals: u8 },
     Playing { at_ms: u32 },
 }
 
@@ -75,13 +76,10 @@ impl Aprs {
     /// A byte from the KISS port, the cable or Bluetooth (KISS-6; TERM-2's route on the cable).
     pub fn kiss_in(&mut self, b: u8) {
         let Some(r) = self.kiss.push(b) else { return };
-        if !r.for_single_port() {
-            return; // KISS-11: one port, port 0
-        }
-        // KISS-11: the shortest AX.25 frame is two addresses and a control byte (15). KISS-12: only data acts;
-        // settings change `params`, and hardware commands (PTT tests, a frequency set, a save) do nothing
-        if let kiss::Command::Data(d) = self.params.apply(&r) {
-            if self.kiss_q.is_none() && (15..=FRAME_MAX).contains(&d.len()) {
+        // KISS-11: port 0; the shortest AX.25 frame is two addresses and a control byte (15). KISS-12: only data
+        // acts; settings change `params`, and hardware commands (PTT tests, a frequency set, a save) do nothing
+        if let Some(d) = ferrite_app::aprs_live::kiss_frame(&r, &mut self.params) {
+            if self.kiss_q.is_none() {
                 let mut f = Frame { len: d.len() as u16, txdelay_10ms: self.params.tx_delay, fx25: 0, level: 1, b: [0; FRAME_MAX] };
                 f.b[..d.len()].copy_from_slice(d);
                 self.kiss_q = Some(f);
@@ -247,7 +245,7 @@ impl Aprs {
                 match self.clear.poll(now_ms, busy, r) {
                     Clear::Wait => {}
                     Clear::Send => {
-                        self.tx = if transmit::data_key(app, SLOT_C, extra.cfg().power, what.as_bytes()) { Tx::Keying { at_ms: now_ms, beacon: what == "Beacon" } } else { Tx::Idle };
+                        self.tx = if transmit::data_key(app, SLOT_C, extra.cfg().power, what.as_bytes()) { Tx::Keying { at_ms: now_ms, what, refusals: live.tx.refusals } } else { Tx::Idle };
                     }
                     Clear::GiveUp => {
                         let w = what.as_bytes();
@@ -257,14 +255,30 @@ impl Aprs {
                     }
                 }
             }
-            &Tx::Keying { at_ms, beacon } => {
+            &Tx::Keying { at_ms, what, refusals } => {
                 if live.tx.keyed && live.tx.slot == SLOT_C {
                     AFSK_TX.signal(self.frame);
-                    if beacon {
+                    if what == "Beacon" {
                         extra.aprs.beacon_sent(now_s); // APRS-53: on the Sent page
                         extra.changed();
                     }
+                    if what == "KISS" {
+                        extra.kiss_sent(); // APRS-17.2: a frame that goes out, not one only asked for
+                    }
                     self.tx = Tx::Playing { at_ms: now_ms };
+                } else if let Some(why) = transmit::data_refused(&live.tx, refusals) {
+                    // TX-50: the Radio task refused it (duty limit, battery, busy channel, calibration ...): said,
+                    // and our own frames logged, as a frame the channel kept busy is; never counted as sent
+                    transmit::data_unkey(app, SLOT_C);
+                    let why = transmit::short(why).as_bytes();
+                    transmit::not_sent(app, what.as_bytes(), why);
+                    if what != "KISS" {
+                        let mut t = Buf::<48>::new();
+                        t.push(b"not sent: ");
+                        t.push(why);
+                        store.log(&log_event(app.aprs_freq(), what.as_bytes(), t.as_bytes()));
+                    }
+                    self.tx = Tx::Idle;
                 } else if now_ms.wrapping_sub(at_ms) > KEY_WAIT_MS {
                     transmit::data_unkey(app, SLOT_C); // refused by the Radio task (its toast says why)
                     self.tx = Tx::Idle;
@@ -293,8 +307,7 @@ impl Aprs {
                 if self.access.may_send(&self.params, now_ms, busy, r) {
                     self.frame = self.kiss_q.take().unwrap();
                     if transmit::data_key(app, SLOT_C, extra.cfg().power, b"KISS") {
-                        extra.kiss_sent(); // APRS-17.2
-                        self.tx = Tx::Keying { at_ms: now_ms, beacon: false };
+                        self.tx = Tx::Keying { at_ms: now_ms, what: "KISS", refusals: live.tx.refusals };
                     }
                 }
             }

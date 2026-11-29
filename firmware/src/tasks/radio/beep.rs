@@ -8,7 +8,8 @@ impl Radio {
     /// receive tick: no chip's mode, tone register or modem is touched (SND-11.1), so no decoder needs setting up
     /// again after it. Never while keyed. The task waits through it (at most `tonegen::BEEP_MAX_MS`).
     pub(super) async fn beep(&mut self, hz: u16, ms: u16) {
-        if self.path.keyed().is_some() || hz == 0 {
+        let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
+        if !ferrite_core::audioout::beep_plays(self.path.keyed().is_some(), playing, hz, ferrite_app::ALERT_HZ) {
             return;
         }
         // As stock (V0.27, Oct 12, 2026 trace): key beeps come from the MCU's DAC1 (PA4) into the speaker amp, not
@@ -20,10 +21,6 @@ impl Radio {
         // muting the chip and switching the amp off cut the audio and sounded rough on the radio (Oct 13, 2026).
         // The alert tone still sounds: the radio audio (chips and SI4732) is muted under it and put back after,
         // the amp left on.
-        let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if playing && hz != ferrite_app::ALERT_HZ {
-            return;
-        }
         for n in 0..2u8 {
             if self.has(n) && self.tuned[n as usize].is_some() {
                 radio_chip::beep_mute(&mut self.chip(n));

@@ -15,6 +15,7 @@ pub mod acarsrx;
 pub mod acc;
 pub mod airlines;
 pub mod audio;
+pub mod audioout;
 pub mod battery;
 pub mod flashstats;
 pub mod chipid;

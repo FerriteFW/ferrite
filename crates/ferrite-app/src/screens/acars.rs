@@ -7,7 +7,6 @@
 use super::lists::*;
 use super::shared::*;
 use super::{Cx, Hints, View};
-use crate::acars::SLOT;
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -106,14 +105,9 @@ fn airline_text(st: &impl ChannelStore, rows: u16, m: &Msg, b: &mut Buf<32>) {
     }
 }
 
-/// The frequency picked (ACARS-3), as "131.550"; the active slot's (ACARS-3.1) after its name, "Slot A 131.125", so
-/// it's plain the screen follows the slot; while a scan runs (ACARS-12), the one it is on.
+/// The frequency picked (ACARS-3), as "131.550"; while a scan runs (ACARS-12), the one it is on.
 pub(crate) fn freq_text(app: &App, b: &mut Buf<16>) {
     let scan = app.radio.acars_scan.is_some();
-    if app.set.acars_freq == SLOT && !scan {
-        b.push(b"Slot ");
-        b.push(&[b'A' + app.active() % 3, b' ']);
-    }
     let mut f = Buf::<16>::new();
     match if scan { app.acars_freq() } else { app.acars_pick() } {
         0 => {} // ACARS-3.2: one of your own, the store not read yet (one turn)
@@ -195,10 +189,7 @@ impl Acars {
         freq_text(app, &mut f);
         let _ = uwrite!(l, "{} AM \u{b7} {} {}", Txt(f.as_bytes()), shown, if only { "with text" } else if shown == 1 { "msg" } else { "msgs" });
         // ACARS-3: what the radio does: listening on the frequency shown (a signal now: "receiving"), or not
-        // ACARS-3.1: on the slot's frequency outside the airband, a warning in its place (it still listens there)
-        let off_band = app.acars_slot_off_band() && app.radio.acars_scan.is_none();
         let state: &[u8] = match (radio_state(app, cx.live), app.radio.acars_scan.is_some()) {
-            _ if off_band => b"not airband",
             (2, _) => b"receiving",
             (_, true) => b"scanning", // ACARS-12: not "not listening" for each step's retune
             (1, false) => b"listening",
@@ -426,7 +417,7 @@ impl View for Acars {
         let keep = kept(st, app.set.acars_text);
         match (e.key, e.press, self.detail) {
             (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
-            // ACARS-3: ◀▶ step through the frequencies, your own (ACARS-3.2), then the active slot's (ACARS-3.1); the
+            // ACARS-3: ◀▶ step through the frequencies, then your own (ACARS-3.2); the
             // radio retunes (App::reconcile_mode). A scan stops first (ACARS-12).
             (Key::Left | Key::Right, Short | Repeat, false) => {
                 let d = if e.key == Key::Left { -1 } else { 1 };

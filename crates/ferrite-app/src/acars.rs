@@ -4,7 +4,7 @@
 //! (ACARS-8).
 //!
 //! ACARS-11: while the screen is open the Radio task's ACARS mode has the VHF chip on [`App::acars_pick`] (one of
-//! [`FREQS`], or the active slot's frequency, ACARS-3.1) in AM ([`crate::screens::activity::Mode::Acars`]); the DSP task's decoder (`ferrite_core::acarsrx`) runs once the
+//! [`FREQS`], or one of your own, ACARS-3.2) in AM ([`crate::screens::activity::Mode::Acars`]); the DSP task's decoder (`ferrite_core::acarsrx`) runs once the
 //! radio says it listens there ([`App::acars_decoding`]), and the UI task hands each frame to [`App::acars_heard`]
 //! and calls [`App::acars_tick`] each turn.
 
@@ -23,7 +23,8 @@ pub type AcarsLog = Log<KEEP, POOL>;
 /// keeps its frequency.
 pub const FREQS: [Freq10; 9] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000, 13_182_500, 13_152_500];
 
-/// ACARS-3.1: the setting's stop after [`FREQS`]: the active slot's frequency (a VFO or a channel), any frequency.
+/// The setting's index after [`FREQS`], held free: it was the active slot's frequency (ACARS-3.1, withdrawn, decision
+/// 501: your own frequencies cover any frequency); one stored there reads as the list's first.
 pub const SLOT: u8 = FREQS.len() as u8;
 
 /// ACARS-3.2 (decision 490): how many of your own frequencies the settings keep ([`crate::settings::Settings::acars_own`]);
@@ -82,11 +83,10 @@ pub struct Scan {
     mark: u32,
 }
 
-/// ACARS-3, ACARS-3.1, ACARS-3.2: the setting's stops in ◀▶'s order: the fixed list, your own set, then the slot's.
+/// ACARS-3, ACARS-3.2: the setting's stops in ◀▶'s order: the fixed list, then your own set.
 fn stops(own: &[u32; OWN], f: &mut dyn FnMut(u8)) {
     (0..SLOT).for_each(&mut *f);
     (0..OWN as u8).filter(|&i| own[i as usize] != 0).for_each(|i| f(OWN_BASE + i));
-    f(SLOT);
 }
 
 /// ACARS-12: the scan's frequency `k` (None past the end): your own when two or more are set, else the fixed list.
@@ -194,22 +194,16 @@ impl crate::App {
         }
     }
 
-    /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`], the active slot's ([`SLOT`], ACARS-3.1), or one of
+    /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`] or one of
     /// your own (ACARS-3.2: as last read from the store, [`App::acars_own_load`]; 0 until then, so the radio waits;
     /// one since unset reads the default).
     pub fn acars_pick(&self) -> Freq10 {
         let i = self.set.acars_freq;
         match FREQS.get(i as usize) {
             Some(&f) => f,
-            None if i == SLOT => self.slot(self.active).freq(),
+            None if i == SLOT => FREQS[0], // decision 501: the slot's stop withdrawn
             None => self.radio.acars_own_f,
         }
-    }
-
-    /// ACARS-3.1: picked on the active slot's frequency while that is outside the airband ([`OWN_RANGE`]): the radio
-    /// still listens there (the owner's choice), and the screen warns "not airband".
-    pub fn acars_slot_off_band(&self) -> bool {
-        self.set.acars_freq == SLOT && !OWN_RANGE.contains(&self.slot(self.active).freq())
     }
 
     /// ACARS-3.2: the store's list `own` seen (read when the ACARS screen needs it, or just written): the frequency

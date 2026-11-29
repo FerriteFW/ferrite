@@ -98,6 +98,16 @@ impl Radio {
         if !self.has(n) || self.tuned[n as usize] == want && (want.is_some() || asleep || kept) {
             return None;
         }
+        // TX-49.2: REG_30 is transmit's while it owns the chip; owned with nothing keyed, an unkey path missed its
+        // release: let go now (logged), so the chip receives again
+        #[cfg(feature = "tx")]
+        if self.own.mode(n) == ferrite_core::chipown::Mode::Tx {
+            if self.path.keyed().is_some() {
+                return None;
+            }
+            log(b"tx owner left on chip ", n as u32);
+            self.tx_release();
+        }
         // A probe on the slot this chip had, or gets, ends: tuning sets the slot's own detector (TSRCH-12).
         for (s, _) in [self.tuned[n as usize], want].into_iter().flatten() {
             if let Some(h) = self.hints.get_mut(s as usize) {

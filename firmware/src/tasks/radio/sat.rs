@@ -229,9 +229,7 @@ impl Radio {
         }
         self.ldo_on(n);
         self.tuned[n as usize] = Some((SAT_SLOT, f));
-        if let Some(off) = self.own.release(n, Use::Dtmf, true) {
-            radio_chip::own_off(&mut self.chip(n), off);
-        }
+        self.tx_take(n); // TX-49.2: DTMF detection, SAME or the pager on the uplink's chip off
         let setup = self.tx_chip_setup(f, false, r.tone, false);
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one

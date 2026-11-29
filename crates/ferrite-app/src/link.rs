@@ -1436,7 +1436,7 @@ impl Source for Rd<'_> {
 
 /// The settings record as the link reads it, into `w`: the PIN reads as zeros (LINK-7). Its whole length.
 fn settings_record(app: &App, w: &mut Window) -> usize {
-    let m = Settings { pin: 0, spare_pin: 0, spare_wait: 0, ..*app.set };
+    let m = Settings { pin: 0, pin_misses: 0, pin_wait: 0, ..*app.set };
     m.save(w);
     w.n
 }
@@ -1480,14 +1480,13 @@ fn keep_protected(new: &mut Settings, old: &Settings) {
     new.set_callsign(call.as_bytes());
     new.region = old.region;
     (new.extend_tx, new.extend_warned) = (old.extend_tx, old.extend_warned);
-    (new.pin_mode, new.pin, new.pin_len) = (old.pin_mode, old.pin, old.pin_len);
+    (new.pin_mode, new.pin, new.pin_len, new.pin_misses, new.pin_wait) = (old.pin_mode, old.pin, old.pin_len, old.pin_misses, old.pin_wait);
     new.setup_done = old.setup_done;
     new.cable_port = old.cable_port;
     new.kiss_port = old.kiss_port; // KISS-7: turning KISS on is the owner's consent, made on the radio
     new.spare_tokens = [0; 30];
     new.spare_temp = 0;
     new.spare_lock = 0;
-    (new.spare_pin, new.spare_wait) = (0, 0);
 }
 
 fn channel_save(c: &Channel, s: &mut dyn PSink) {

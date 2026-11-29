@@ -19,7 +19,7 @@ use ufmt::uwrite;
 
 /// Misses before the wait, and the wait (PIN-3).
 const TRIES: u8 = 3;
-const WAIT_MS: u32 = 30_000;
+const WAIT_S: u16 = 30;
 /// PIN length (0 9 3 1: 4-6 digits).
 const MIN: u8 = 4;
 const MAX: u8 = 6;
@@ -103,7 +103,7 @@ impl Pin {
             return (line, true);
         }
         if !self.new_pin() {
-            let left = TRIES - app.pin_misses;
+            let left = TRIES.saturating_sub(app.set.pin_misses);
             let _ = uwrite!(line, "{} attempt{} left", left, if left == 1 { "" } else { "s" });
             return (line, left < TRIES);
         }
@@ -122,13 +122,15 @@ impl Pin {
         (head, self.n, self.note(app).0)
     }
 
-    /// Seconds still to wait (PIN-3), rounded up.
+    /// Seconds still to wait (PIN-3), rounded up: the wait owed, less what has run since it began counting in
+    /// this power-on (not yet: all of it).
     fn waiting(self, app: &App) -> u16 {
-        if app.pin_wait == 0 {
+        let owed = app.pin_owed_ms();
+        if owed == 0 {
             return 0;
         }
-        let gone = (app.now.wrapping_sub(app.pin_wait) as i32).max(0) as u32; // started at 1 ms when the clock read 0
-        WAIT_MS.saturating_sub(gone).div_ceil(1000) as u16
+        let gone = if app.pin_wait_at == 0 { 0 } else { (app.now.wrapping_sub(app.pin_wait_at) as i32).max(0) as u32 };
+        owed.saturating_sub(gone).div_ceil(1000) as u16
     }
 
     fn digit(self, i: usize) -> u8 {
@@ -172,7 +174,7 @@ impl Pin {
             return again.put(app);
         }
         if self.value() == app.set.pin && self.n == app.set.pin_len {
-            app.pin_misses = 0;
+            app.pin_right();
             match self.purpose {
                 UNLOCK => {
                     app.unlock();
@@ -251,7 +253,7 @@ impl App {
             && digits.iter().all(u8::is_ascii_digit)
             && digits.iter().fold(0u32, |v, &d| v * 10 + (d - b'0') as u32) == self.set.pin;
         if ok {
-            self.pin_misses = 0;
+            self.pin_right();
             return RemotePin::Ok;
         }
         if self.pin_miss() {
@@ -262,22 +264,41 @@ impl App {
         RemotePin::Wrong
     }
 
-    /// PIN-3: one more miss; the third starts the wait (true then). RAM only, never the settings: a saved wait
-    /// outlived the power cycle that resets it (0.9.9 to-do, the ~800 s lockout).
+    /// PIN-3: one more miss; the third starts the wait (true then). Both kept with the settings, so a power cycle
+    /// doesn't undo them (decision 498).
     fn pin_miss(&mut self) -> bool {
-        self.pin_misses += 1;
-        if self.pin_misses >= TRIES {
-            self.pin_misses = 0;
-            self.pin_wait = self.now.max(1);
+        let s = &mut self.set;
+        s.pin_misses = s.pin_misses.saturating_add(1);
+        if s.pin_misses >= TRIES {
+            s.pin_misses = 0;
+            s.pin_wait = WAIT_S;
+            self.pin_wait_at = self.now.max(1);
             return true;
         }
         false
     }
 
-    /// PIN-3: the wait over, forgotten, so the clock wrapping round never brings it back.
+    /// PIN-3: the right PIN clears the count and any wait.
+    fn pin_right(&mut self) {
+        (self.set.pin_misses, self.set.pin_wait, self.pin_wait_at) = (0, 0, 0);
+    }
+
+    /// PIN-3: the wait owed in ms, never more than the rule's 30 s (an older record held an end time in seconds of
+    /// uptime: the 0.9.9 to-do's "~800 s lockout").
+    fn pin_owed_ms(&self) -> u32 {
+        self.set.pin_wait.min(WAIT_S) as u32 * 1000
+    }
+
+    /// PIN-3: a wait owed starts counting at this power-on's first tick, and is cleared once it has run (one
+    /// settings write, not one a second); the clock wrapping round never brings it back.
     pub(crate) fn pin_wait_tick(&mut self) {
-        if self.pin_wait != 0 && self.now.wrapping_sub(self.pin_wait) as i32 >= WAIT_MS as i32 {
-            self.pin_wait = 0;
+        let owed = self.pin_owed_ms();
+        if owed == 0 {
+            self.pin_wait_at = 0;
+        } else if self.pin_wait_at == 0 {
+            self.pin_wait_at = self.now.max(1);
+        } else if self.now.wrapping_sub(self.pin_wait_at) as i32 >= owed as i32 {
+            (self.set.pin_wait, self.pin_wait_at) = (0, 0);
         }
     }
 }

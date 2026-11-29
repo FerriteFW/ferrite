@@ -360,14 +360,14 @@ fn bluetooth_pin_only() {
     assert_eq!(bt.read(what::CHANNEL, c.num), Err(Status::NotAuthorised as u8), "not even reads");
     assert_eq!(bt.ask(msg::INFO, &[]).0, Status::NotAuthorised as u8);
     assert_eq!(bt.ask(msg::AUTH, b"0000").0, Status::Refused as u8, "wrong");
-    assert_eq!(bt.app.pin_misses, 1, "the radio's own counter");
+    assert_eq!(bt.app.set.pin_misses, 1, "the radio's own counter");
     assert_eq!(bt.ask(msg::AUTH, b"01234").0, Status::Refused as u8, "length counts");
     assert_eq!(bt.ask(msg::AUTH, b"9999").0, Status::Refused as u8, "third miss");
-    assert!(bt.app.pin_wait != 0, "the radio's 30 s wait started");
+    assert!(bt.app.set.pin_wait != 0, "the radio's 30 s wait started");
     assert_eq!(bt.ask(msg::AUTH, b"1234").0, Status::Busy as u8, "even the right PIN waits");
-    bt.app.pin_wait = 0;
+    bt.app.set.pin_wait = 0;
     assert_eq!(bt.ask(msg::AUTH, b"1234").0, 0);
-    assert_eq!(bt.app.pin_misses, 0, "a right PIN clears the count");
+    assert_eq!(bt.app.set.pin_misses, 0, "a right PIN clears the count");
     assert_eq!(bt.ask(msg::HELLO, &[PROTOCOL]).1[2], 1);
     assert_eq!(bt.write(what::CHANNEL, c.num, &rec, 240).0, 0, "writes after AUTH, no prompt");
     // a new connection asks again

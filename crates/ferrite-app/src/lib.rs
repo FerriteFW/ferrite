@@ -392,10 +392,9 @@ pub struct App {
     recent: [Option<Item>; 3],
     keys: KeyTracker,
     now: u32,
-    /// PIN-3: wrong PINs so far, and when the 30 s wait began (app ms, never 0; 0 none). RAM only: a power cycle
-    /// resets both.
-    pub(crate) pin_misses: u8,
-    pub(crate) pin_wait: u32,
+    /// PIN-3: when the wait owed ([`Settings::pin_wait`]) began counting in this power-on (app ms, never 0; 0 not
+    /// yet).
+    pub(crate) pin_wait_at: u32,
     last_input: u32,
     /// HOME-13: the last knob step, while home holds its heavier redraws ([`App::knob_busy`]).
     pub(crate) knob_at: Option<u32>,
@@ -570,8 +569,7 @@ impl App {
             recent: [None; 3],
             keys: KeyTracker::new(),
             now: 0,
-            pin_misses: 0,
-            pin_wait: 0,
+            pin_wait_at: 0,
             last_input: 0,
             knob_at: None,
             paused_until: None,

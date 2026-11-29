@@ -161,10 +161,13 @@ pub struct Settings {
     pub pin_mode: u8,
     pub pin: u32,
     pub pin_len: u8,
-    /// Spare, kept zero: before 0.9.9 the PIN's miss count and wait were saved here, so a wait outlived a power
-    /// cycle (PIN-3: they are the App's, in RAM, now). A record from then may still hold them; nothing reads them.
-    pub spare_pin: u8,
-    pub spare_wait: u16,
+    /// Not settings, but kept with them so a power cycle doesn't undo them (PIN-3, decision 498): wrong PINs so
+    /// far, and the wait owed in seconds (0 none; at most the rule's 30 s, so an older record's end time in
+    /// seconds of uptime reads as a full wait, never more). Set at the third miss and cleared once the wait has
+    /// run with the radio on: never written while it counts down (flash wear), so a power cycle meanwhile owes
+    /// the whole wait again.
+    pub pin_misses: u8,
+    pub pin_wait: u16,
     /// 0 9 2 1.
     pub bt: bool,
     /// 0 9 2 3: what the cable carries, an index into [`CABLE_PORTS`] (TERM-2).
@@ -524,8 +527,8 @@ impl Settings {
         pin_mode: 0,
         pin: 0,
         pin_len: 0,
-        spare_pin: 0,
-        spare_wait: 0,
+        pin_misses: 0,
+        pin_wait: 0,
         bt: false,
         cable_port: 0,
         kiss_port: 0,

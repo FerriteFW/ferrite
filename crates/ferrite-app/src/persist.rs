@@ -171,7 +171,7 @@ impl Persist for SlotCfg {
 }
 persist!(Settings {
     callsign, owner, boot_card, region, extend_tx, extend_warned, tz, clock, clock_gps, units, layout, theme,
-    pin_mode, pin, pin_len, spare_pin, spare_wait, bt, same, fm_freq, fm_step, fm_agc, fm_monitor, setup_done,
+    pin_mode, pin, pin_len, pin_misses, pin_wait, bt, same, fm_freq, fm_step, fm_agc, fm_monitor, setup_done,
     home_ch, xb, hf, cable_port, coord_fmt, fixed_on, fixed, fixed_alt, same_codes, scope_bars, scope_step,
     scope_dwell, scope_trig, scope_line, scope_wf, scope_mode, term_colour,
     aprs_mode, predictive,

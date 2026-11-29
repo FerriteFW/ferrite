@@ -1501,3 +1501,17 @@ fn tx_setup_turns_the_tone_generators_and_the_modem_off() {
     assert_eq!(bus.last(reg::TONE), Some(0), "REG_70 off");
     assert_eq!(bus.last(reg::FSK_MODE), Some(0), "the modem off");
 }
+
+/// HF-36 (ferrite#313): an HF retune keeps the speaker amplifier on only on the SI4732, from the SI4732, already up
+/// in the mode wanted; any change of receiver, a power-up or a change of mode goes quiet first.
+#[test]
+fn hf_36_same_mode_retune_keeps_the_speaker() {
+    use chip::{hf_keeps_speaker as keep, SiUp};
+    assert!(keep(true, true, SiUp::Am, false), "AM to AM on the SI4732: no click");
+    assert!(keep(true, true, SiUp::Ssb, true), "SSB/CW to SSB/CW with the patch up: no click");
+    assert!(!keep(true, true, SiUp::Am, true), "AM to SSB: the patch loads, quiet first");
+    assert!(!keep(true, true, SiUp::Ssb, false), "SSB to AM: quiet first");
+    assert!(!keep(true, true, SiUp::Other, false), "the SI4732 powering up (or in FM): quiet first");
+    assert!(!keep(true, false, SiUp::Am, false), "from a BK4829 onto the SI4732: quiet first");
+    assert!(!keep(false, true, SiUp::Am, false), "onto a BK4829 (18 MHz and up in AM): quiet first");
+}

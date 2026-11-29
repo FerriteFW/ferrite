@@ -137,6 +137,10 @@ pub struct RadioUi {
     /// ACARS-11: the frequency last sent to the Radio task (0: none), and ACARS-11.1's bench override (0: none).
     pub acars_sent: Freq10,
     pub acars_test: Freq10,
+    /// ACARS-12: the scan SIDE2 started on the ACARS screen.
+    pub acars_scan: Option<crate::acars::Scan>,
+    /// ACARS-3.2: the frequency picked when it is one of your own, as read from the store (0: not read yet).
+    pub acars_own_f: Freq10,
     pub lease_drops: u8,
     /// BCR-22: the slot playing broadcast FM, and the slots in the broadcast band as last seen (one coming in
     /// takes the broadcast).
@@ -179,6 +183,8 @@ impl RadioUi {
             lease_at: 0,
             acars_sent: 0,
             acars_test: 0,
+            acars_scan: None,
+            acars_own_f: 0,
             lease_drops: 0,
             zones: 0,
             act: [0; SLOTS],
@@ -386,7 +392,7 @@ impl App {
         // ACARS-3, ACARS-11: ◀▶ picked another frequency: retuned (it renews the lease too)
         if self.radio.mode == Mode::Acars {
             let f = self.acars_freq();
-            if f != self.radio.acars_sent {
+            if f != 0 && f != self.radio.acars_sent {
                 self.radio.acars_sent = f;
                 self.out.push(RadioCmd::AcarsRx(f));
                 self.radio.lease_at = self.now;
@@ -439,9 +445,12 @@ impl App {
                 }
             }
             Mode::Acars => {
+                // ACARS-3.2: one of your own isn't known until the store is read (the next turn); it goes then
                 let f = self.acars_freq();
                 self.radio.acars_sent = f;
-                self.out.push(RadioCmd::AcarsRx(f));
+                if f != 0 {
+                    self.out.push(RadioCmd::AcarsRx(f));
+                }
             }
             Mode::Xb => {
                 super::xb::send_start(self);
@@ -478,6 +487,8 @@ impl App {
             }
             Mode::Acars => {
                 self.radio.acars_sent = 0;
+                self.radio.acars_scan = None; // ACARS-12: a scan ends with the screen
+                self.radio.acars_own_f = 0; // ACARS-3.2: read again next time
                 self.out.push(RadioCmd::AcarsRx(0));
             }
             Mode::Xb => {

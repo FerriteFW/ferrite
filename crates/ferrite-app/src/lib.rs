@@ -1543,6 +1543,7 @@ impl App {
             self.knob_at = None; // HOME-13: rested; home draws what it held
         }
         screens::qmenu::expire(self); // HOME-17: 5 s idle, dark, locked or away from home
+        self.acars_scan_tick(live, store); // ACARS-12
         self.reconcile_mode(); // MODE-2: however the screen or a setting changed
     }
 

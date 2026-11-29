@@ -26,6 +26,90 @@ pub const FREQS: [Freq10; 9] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 
 /// ACARS-3.1: the setting's stop after [`FREQS`]: the active slot's frequency (a VFO or a channel), any frequency.
 pub const SLOT: u8 = FREQS.len() as u8;
 
+/// ACARS-3.2 (decision 490): how many of your own frequencies the settings keep ([`crate::settings::Settings::acars_own`]);
+/// the setting's index for the first, after [`SLOT`] (so the indices stored before stay), and for the last.
+pub const OWN: usize = 8;
+pub const OWN_BASE: u8 = SLOT + 1;
+pub const OWN_END: u8 = OWN_BASE + OWN as u8 - 1;
+/// ACARS-3.2: where your own may be: the VHF airband, 118.000 to 137.000 MHz (10 Hz units).
+pub const OWN_RANGE: core::ops::RangeInclusive<Freq10> = 11_800_000..=13_700_000;
+
+/// ACARS-3.2: one of your own as typed (Ferrite Console's Radio Settings › ACARS frequencies): MHz ("131.125"), or
+/// empty for none (0); else why not.
+pub fn own_parse(text: &[u8]) -> Result<Freq10, &'static str> {
+    if text.trim_ascii().is_empty() {
+        return Ok(0);
+    }
+    match crate::chfield::parse_mhz(text.trim_ascii()) {
+        Some(f) if OWN_RANGE.contains(&f) => Ok(f),
+        Some(_) => Err("in the airband: 118.000 to 137.000 MHz"),
+        None => Err("a frequency in MHz, as 131.125"),
+    }
+}
+
+/// ACARS-3.2: one of your own as the radio shows it ("131.125"; empty for none), for Ferrite Console.
+pub fn own_text(f: Freq10) -> ferrite_ui::text::Buf<16> {
+    let mut b = ferrite_ui::text::Buf::new();
+    if f != 0 {
+        crate::screens::lists::mhz_text(f, &mut b);
+    }
+    b
+}
+
+/// ACARS-12 (decision 490): a scan waits this long on a frequency once the radio listens there, ...
+pub const SCAN_DWELL_MS: u32 = 2500;
+/// ... this long after a frame heard there, ...
+pub const SCAN_HOLD_MS: u32 = 4000;
+/// ... and while its squelch is open, but not past this long without a frame (a carrier that never ends).
+pub const SCAN_OPEN_MAX_MS: u32 = 15_000;
+/// A frequency the radio never says it listens on (no VHF receiver) is left after this long.
+pub const SCAN_TUNE_MAX_MS: u32 = 5000;
+
+/// ACARS-12: a scan running (RAM only: the frequency picked, the setting, never moves).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Scan {
+    /// The place in the scan's set ([`scan_set`]) and its frequency.
+    pub pos: u8,
+    pub freq: Freq10,
+    /// A frame heard on this frequency: the wait after the mark is [`SCAN_HOLD_MS`], else [`SCAN_DWELL_MS`].
+    held: bool,
+    /// The log's frames counted as last seen (a new frame moves it).
+    frames: u16,
+    /// When the scan moved here; when the radio first listened here or the last frame came (0: not yet); the last
+    /// moment something kept it here.
+    at: u32,
+    base: u32,
+    mark: u32,
+}
+
+/// ACARS-3, ACARS-3.1, ACARS-3.2: the setting's stops in ◀▶'s order: the fixed list, your own set, then the slot's.
+fn stops(own: &[u32; OWN], f: &mut dyn FnMut(u8)) {
+    (0..SLOT).for_each(&mut *f);
+    (0..OWN as u8).filter(|&i| own[i as usize] != 0).for_each(|i| f(OWN_BASE + i));
+    f(SLOT);
+}
+
+/// ACARS-12: the scan's frequency `k` (None past the end): your own when two or more are set, else the fixed list.
+pub fn scan_set(own: &[Freq10; OWN], k: usize) -> Option<Freq10> {
+    if own.iter().filter(|&&f| f != 0).count() >= 2 {
+        own.iter().copied().filter(|&f| f != 0).nth(k)
+    } else {
+        FREQS.get(k).copied()
+    }
+}
+
+/// ACARS-3: the setting after `cur` (`d` 1) or before it (-1), wrapping; an unset own frequency counts as the first.
+#[inline(never)]
+pub fn step(own: &[u32; OWN], cur: u8, d: i32) -> u8 {
+    let (mut list, mut n) = ([0u8; SLOT as usize + 1 + OWN], 0);
+    stops(own, &mut |i| {
+        list[n] = i;
+        n += 1;
+    });
+    let at = list[..n].iter().position(|&i| i == cur).unwrap_or(0) as i32;
+    list[(at + d).rem_euclid(n as i32) as usize]
+}
+
 /// The messages heard since power-on.
 pub struct AcarsLive {
     log: RefCell<AcarsLog>,
@@ -96,23 +180,97 @@ impl crate::App {
     /// ACARS-11: the decoder wanted: the ACARS mode running and the radio listening on the frequency picked.
     pub fn acars_decoding(&self, live: &ferrite_core::msg::LiveAll) -> bool {
         let want = self.acars_freq();
-        self.radio.mode == crate::screens::activity::Mode::Acars && matches!(live.mode, ferrite_core::msg::ModeLive::Acars { freq, .. } if freq == want)
+        let on = self.radio.mode == crate::screens::activity::Mode::Acars;
+        want != 0 && on && matches!(live.mode, ferrite_core::msg::ModeLive::Acars { freq, .. } if freq == want)
     }
 
-    /// ACARS-11: the frequency the radio is to listen on: the one picked, or ACARS-11.1's bench override.
+    /// ACARS-11: the frequency the radio is to listen on: ACARS-11.1's bench override, the scan's (ACARS-12), or
+    /// the one picked.
     pub fn acars_freq(&self) -> Freq10 {
-        match self.radio.acars_test {
-            0 => self.acars_pick(),
-            f => f,
+        match (self.radio.acars_test, self.radio.acars_scan) {
+            (0, Some(s)) => s.freq,
+            (0, None) => self.acars_pick(),
+            (f, _) => f,
         }
     }
 
-    /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`], or (ACARS-3.1, [`SLOT`]) the active slot's.
+    /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`], the active slot's ([`SLOT`], ACARS-3.1), or one of
+    /// your own (ACARS-3.2: as last read from the store, [`App::acars_own_load`]; 0 until then, so the radio waits;
+    /// one since unset reads the default).
     pub fn acars_pick(&self) -> Freq10 {
-        match FREQS.get(self.set.acars_freq as usize) {
+        let i = self.set.acars_freq;
+        match FREQS.get(i as usize) {
             Some(&f) => f,
-            None => self.slot(self.active).freq(),
+            None if i == SLOT => self.slot(self.active).freq(),
+            None => self.radio.acars_own_f,
         }
+    }
+
+    /// ACARS-3.2: the store's list `own` seen (read when the ACARS screen needs it, or just written): the frequency
+    /// picked, when it is one of them, kept (4 bytes; the list itself stays in flash).
+    pub fn acars_own_load(&mut self, own: &[Freq10; OWN]) {
+        let i = self.set.acars_freq.wrapping_sub(OWN_BASE) as usize;
+        self.radio.acars_own_f = match own.get(i) {
+            Some(&f) if f != 0 => f,
+            Some(_) => FREQS[0],
+            None => 0,
+        };
+    }
+
+    /// ACARS-12: SIDE2 on the ACARS screen starts a scan (the store's list read once), or stops it (back on the
+    /// frequency picked).
+    pub fn acars_scan_toggle(&mut self, st: &impl crate::chan::ChannelStore) {
+        self.radio.acars_scan = match self.radio.acars_scan {
+            Some(_) => None,
+            None => {
+                let freq = scan_set(&st.data().acars_own(), 0).unwrap_or(FREQS[0]);
+                Some(Scan { pos: 0, freq, held: false, frames: u16::MAX, at: self.now, base: 0, mark: 0 })
+            }
+        };
+    }
+
+    /// ACARS-12: one turn of a scan: it waits on a frequency [`SCAN_DWELL_MS`] once the radio listens there, while
+    /// the squelch is open (up to [`SCAN_OPEN_MAX_MS`] without a frame), and [`SCAN_HOLD_MS`] after each frame
+    /// heard; then on to the next, round the set. It ends with the ACARS mode.
+    pub fn acars_scan_tick(&mut self, live: &ferrite_core::msg::LiveAll, st: &impl crate::chan::ChannelStore) {
+        let on = self.radio.mode == crate::screens::activity::Mode::Acars;
+        if on && self.set.acars_freq >= OWN_BASE && self.radio.acars_own_f == 0 {
+            self.acars_own_load(&st.data().acars_own()); // ACARS-3.2: read as the screen opens
+        }
+        let Some(mut s) = self.radio.acars_scan else { return };
+        if !on || self.radio.acars_test != 0 {
+            self.radio.acars_scan = None;
+            return;
+        }
+        let now = self.now;
+        let frames = st.data().acars().map_or(0, |l| l.counts().0);
+        let listening = self.acars_decoding(live);
+        if s.frames == u16::MAX {
+            s.frames = frames;
+        }
+        let next = if !listening {
+            s.base == 0 && now.wrapping_sub(s.at) >= SCAN_TUNE_MAX_MS
+        } else {
+            if s.base == 0 {
+                (s.base, s.mark) = (now | 1, now);
+            }
+            if frames != s.frames {
+                (s.frames, s.base, s.mark, s.held) = (frames, now | 1, now, true);
+            }
+            if matches!(live.mode, ferrite_core::msg::ModeLive::Acars { open: true, .. }) && now.wrapping_sub(s.base) < SCAN_OPEN_MAX_MS {
+                s.mark = now;
+            }
+            now.wrapping_sub(s.mark) >= if s.held { SCAN_HOLD_MS } else { SCAN_DWELL_MS }
+        };
+        if next {
+            let own = st.data().acars_own();
+            let (pos, freq) = match scan_set(&own, s.pos as usize + 1) {
+                Some(f) => (s.pos + 1, f),
+                None => (0, scan_set(&own, 0).unwrap_or(FREQS[0])),
+            };
+            s = Scan { pos, freq, held: false, frames, at: now, base: 0, mark: 0 };
+        }
+        self.radio.acars_scan = Some(s);
     }
 
     /// ACARS-11: a frame heard (its bytes after SOH, to the CRC), into the list as heard now on the frequency the

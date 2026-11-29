@@ -438,6 +438,8 @@ pub enum Op {
     Dtmf(u8, Option<Dtmf>),
     /// DTMF memory i's name, up to 10 characters (DTMF-12); empty clears it.
     DtmfName(u8, Buf<10>),
+    /// ACARS-3.2: your own ACARS frequencies, the whole list (0 for none; each in [`crate::acars::OWN_RANGE`]).
+    AcarsOwn([Freq10; crate::acars::OWN]),
     /// A waypoint typed as a grid square, at its centre, named with it (GPS-21).
     AddWaypoint(Pos, Buf<16>),
     /// From the link (LINK-58): range preset i's skipped frequencies `at`.. (up to [`SKIP_CHUNK`] of `f`, those
@@ -681,6 +683,10 @@ pub trait Data {
     /// DTMF memory i's name (DTMF-12), empty when it has none.
     fn dtmf_name(&self, _i: u8) -> Buf<10> {
         Buf::new()
+    }
+    /// ACARS-3.2: your own ACARS frequencies (0 for none), read from flash when asked: no RAM while unused.
+    fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
+        [0; crate::acars::OWN]
     }
 
     /// Satellite mode's records (SAT-2): which of the 32 places hold a satellite, a bit each.

@@ -41,6 +41,7 @@ impl Data for Tasks {
             msg_to: Default::default(),
             fx25: None,
             device: None,
+            mic_e: 0,
         })
     }
 }
@@ -635,6 +636,7 @@ fn st(call: &[u8], comment: &[u8], times: u16) -> Station {
         msg_to: Default::default(),
         fx25: Some(4),
         device: Some(31),
+        mic_e: 8,
     }
 }
 
@@ -893,4 +895,45 @@ fn heard_shows_every_message_the_log_only_ours() {
     // 57 minutes on: the clock time it came
     s.extra.aprs.receive(&[], 3_700, me, &cfg);
     assert_eq!(line(b"VA7FER-1").2, Some(600 - (3_700 - 280) / 60));
+}
+
+/// APRS-13.8: our message numbers go on across a power cycle from the newest stored with one of ours (kept in
+/// the message's own record, no write more), instead of starting again at 1, which a station that had our last
+/// power-on's message 1 would take as a copy and drop (ferrite#315). Wrapping after 99 to 1 as before.
+#[test]
+fn aprs_13_8_message_numbers_go_on_after_power_cycle() {
+    use ferrite_app::aprs_live::uaprs::ax25::Frame;
+    use ferrite_app::aprs_live::{Sending, FRAME_MAX};
+    use ferrite_app::radio_data::RadioData;
+    type S = FlashStore<SimFlash, RadioData>;
+    // What the firmware does at power-on (the UI task, after mounting the store).
+    let boot = |f: SimFlash| -> S {
+        let s = FlashStore::mount(f, RadioData::default());
+        if let Some(n) = s.last_sent_id() {
+            s.extra.aprs.after_id(n);
+        }
+        s
+    };
+    // Ours saved, then taken by the APRS task (as compose's Send and auto reply do): the frame's information field.
+    let send = |s: &S, text: &[u8], now: u32| -> std::vec::Vec<u8> {
+        assert!(s.message_in(false, b"VE3KPW-9", text, 0));
+        assert!(s.extra.aprs.send(b"VE3KPW-9", text));
+        let mut out = [0u8; FRAME_MAX];
+        let t = s.extra.aprs.tick(now, Sending::All, true, b"VA7FER-9", None, &AprsCfg::DEFAULT, &mut out);
+        s.extra.aprs.unqueue(b"VE3KPW-9", text);
+        Frame::parse(&out[..t.len]).unwrap().info.to_vec()
+    };
+    let s = boot(SimFlash::new());
+    assert_eq!(s.last_sent_id(), None);
+    assert_eq!(send(&s, b"one", 10), b":VE3KPW-9 :one{1");
+    assert_eq!(send(&s, b"two", 20), b":VE3KPW-9 :two{2");
+    s.message_in(true, b"VE3KPW-9", b"a message to us", 0); // newer, but not ours
+    let s = boot(s.into_parts().0);
+    assert_eq!(s.last_sent_id(), Some(2));
+    assert_eq!(send(&s, b"three", 10), b":VE3KPW-9 :three{3", "not 1 again");
+    // Near the top: 99 wraps to 1.
+    s.extra.aprs.after_id(98);
+    assert_eq!(send(&s, b"ninety-nine", 20), b":VE3KPW-9 :ninety-nine{99");
+    let s = boot(s.into_parts().0);
+    assert_eq!(send(&s, b"wrapped", 10), b":VE3KPW-9 :wrapped{1");
 }

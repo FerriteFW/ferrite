@@ -396,6 +396,10 @@ pub fn pre_gain_stock<B: Bus>(bk: &mut Bk4829<B>) {
 pub fn tx_setup<B: Bus>(bk: &mut Bk4829<B>, s: &TxSetup) {
     bk.wake(); // SQL-18.9: REG_37 0x9D1F first, as stock's transmit set-up (0x0801EB04); receive leaves 0x9F1F
     bk.tx_start();
+    // TX-49.1: REG_70 (the tone generators, also DTMF detection's and the FSK modem's) and the modem off, as stock's
+    // "tones off": a receive decoder left on this chip (the pager's modem, SAME's) went out as a steady tone under
+    // the voice. The end tone, a burst or DTMF switch the generator on again when they play.
+    bk.fsk_off();
     bk.af_out(AfOut::Normal);
     bk.set_freq(s.freq * 10);
     bk.bandwidth(if s.narrow { Bandwidth::Narrow } else { Bandwidth::Wide });

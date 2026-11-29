@@ -939,7 +939,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             let t = data.traffic();
             st.cur.rows(t.map_or(0, |t| t.len()), screens::lists::ROWS2C, &|_| true, |_, i| {
                 if let (Some(r), Some(l)) = (t.and_then(|t| t.get(i)), d.ln()) {
-                    let (title, sub, age) = aprs::traffic_row(&r, data);
+                    let (title, sub, age, _) = aprs::traffic_row(&r, data);
                     l.push(b"traffic ");
                     q(l, title.as_bytes());
                     l.push(b" ");

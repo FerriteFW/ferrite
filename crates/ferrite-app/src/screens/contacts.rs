@@ -307,7 +307,7 @@ pub(crate) fn sel(app: &mut App, s: Sel, store: &impl ChannelStore) {
             app.show_toast(c.as_bytes(), done, false);
         }
         (Sel::Station, _) => match heard_at(d, call.unwrap_or_default().as_bytes()) {
-            Some(i) => app.open_screen(Screen::Aprs(super::aprs::Aprs { cur: Cursor { sel: i, top: i }, station: true })),
+            Some(i) => app.open_screen(Screen::Aprs(super::aprs::Aprs::station_at(i, call.unwrap_or_default().as_bytes()))),
             None => app.show_toast(call.unwrap_or_default().as_bytes(), b"not in the heard list", false),
         },
         _ => {}

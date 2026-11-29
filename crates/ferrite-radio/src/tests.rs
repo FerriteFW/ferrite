@@ -1488,3 +1488,16 @@ fn fsk_bench_tx_registers() {
     let bus = b.release();
     assert_eq!((bus.last(reg::FSK_CTRL), bus.last(reg::TONE), bus.last(reg::FSK_MODE)), (Some(0x0078), Some(0), Some(0)));
 }
+
+/// TX-49.1: a receive decoder's set-up left on the keyed chip (the pager's FSK modem, with tone generator 2 on in
+/// REG_70) is turned off by the transmit set-up, as stock's "tones off": it went out as a steady tone under the voice.
+#[cfg(feature = "tx")]
+#[test]
+fn tx_setup_turns_the_tone_generators_and_the_modem_off() {
+    let mut b = bk();
+    chip::pager_arm(&mut b, 1200);
+    chip::tx_setup(&mut b, &setup(UHF, false, 0));
+    let bus = b.release();
+    assert_eq!(bus.last(reg::TONE), Some(0), "REG_70 off");
+    assert_eq!(bus.last(reg::FSK_MODE), Some(0), "the modem off");
+}

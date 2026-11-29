@@ -338,6 +338,10 @@ pub async fn task() {
         // APRS-4: the heard list from its stored rows (their times unknown until GPS time: the GPS task gives
         // them again then).
         store.heard_rows(ferrite_app::aprs::HEARD_MAX as usize, &mut |s, seq| store.extra.aprs.restore(&s, seq, now_ms() / 1000));
+        // APRS-13.8: our message numbers go on from the last one stored, not from 1 again.
+        if let Some(n) = store.last_sent_id() {
+            store.extra.aprs.after_id(n);
+        }
     }
     // The SPI parts (decision 335: the text pack, the logo, the terminal's templates): each checked once here (its
     // build ID and CRC, about 30 KB read), before the boot screen draws the logo.

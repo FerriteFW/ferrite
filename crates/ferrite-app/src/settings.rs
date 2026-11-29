@@ -338,8 +338,8 @@ pub struct Settings {
     /// VOX-15.1 (decision 436): the record was written by 0.9.6 or later. False after loading an older one, whose
     /// Mic gain at the old default (5) then goes to the new one (8): those radios were the quiet ones.
     pub mic_v2: bool,
-    /// ACARS-3 (on trial): the ACARS frequency, an index into [`crate::acars::FREQS`] (◀▶ on the ACARS screen).
-    /// Stored at the record's end: an older record reads the default, 131.550.
+    /// ACARS-3 (on trial): the ACARS frequency, an index into [`crate::acars::FREQS`] (◀▶ on the ACARS screen), or
+    /// [`crate::acars::SLOT`] for the active slot's frequency (ACARS-3.1). Stored at the record's end: an older record reads the default, 131.550.
     pub acars_freq: u8,
     /// ACARS-4.2 (on trial): the ACARS list shows only messages with text (* on the list). A bit of its own after
     /// scan_tx's: an older record reads all shown.
@@ -651,7 +651,7 @@ impl Settings {
         if self.scan_prio >= SCAN_PRIOS {
             self.scan_prio = Self::DEFAULT.scan_prio;
         }
-        if self.acars_freq as usize >= crate::acars::FREQS.len() {
+        if self.acars_freq > crate::acars::SLOT {
             self.acars_freq = Self::DEFAULT.acars_freq;
         }
         if self.fm_agc > AGC_MAX {

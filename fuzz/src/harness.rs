@@ -236,7 +236,7 @@ pub fn acars(data: &[u8]) {
             assert!(p.text().len() <= TEXT_MAX);
             let _ = (p.reg(), ferrite_core::acars::label(p.label), p.up());
         }
-        let _ = live.frame(f, (now % 7) as u8, now);
+        let _ = live.frame(f, ferrite_app::acars::FREQS[now as usize % 7], now);
         now += 7;
     }
     live.tick(now + 60);
@@ -451,7 +451,7 @@ pub fn acars_screen(data: &[u8]) {
             8 => u.dev.clock_min = (arg & 1 != 0).then_some(arg as u16 * 7 % 1440),
             9 => {
                 let now = u.t / 1000;
-                let _ = ferrite_app::acars::sample::feed(u.log(), arg as usize % 12, arg % 9, now);
+                let _ = ferrite_app::acars::sample::feed(u.log(), arg as usize % 12, ferrite_app::acars::FREQS[arg as usize % ferrite_app::acars::FREQS.len()], now);
             }
             _ => {}
         }

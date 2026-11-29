@@ -3,8 +3,8 @@
 //! the frequencies the screen offers, and the sample traffic the simulator and the bench builds' `acars feed` give
 //! (ACARS-8).
 //!
-//! ACARS-11: while the screen is open the Radio task's ACARS mode has the VHF chip on [`FREQS`]`[set.acars_freq]`
-//! in AM ([`crate::screens::activity::Mode::Acars`]); the DSP task's decoder (`ferrite_core::acarsrx`) runs once the
+//! ACARS-11: while the screen is open the Radio task's ACARS mode has the VHF chip on [`App::acars_pick`] (one of
+//! [`FREQS`], or the active slot's frequency, ACARS-3.1) in AM ([`crate::screens::activity::Mode::Acars`]); the DSP task's decoder (`ferrite_core::acarsrx`) runs once the
 //! radio says it listens there ([`App::acars_decoding`]), and the UI task hands each frame to [`App::acars_heard`]
 //! and calls [`App::acars_tick`] each turn.
 
@@ -19,8 +19,12 @@ pub const POOL: usize = 1536;
 pub type AcarsLog = Log<KEEP, POOL>;
 
 /// ACARS-3: the frequencies ◀▶ step through (10 Hz units), the first the default: 131.550 worldwide, then North
-/// America's others, Japan's and Europe's.
-pub const FREQS: [Freq10; 7] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000];
+/// America's others, Japan's and Europe's; Europe's 131.825 and 131.525 come last, so a stored choice (an index)
+/// keeps its frequency.
+pub const FREQS: [Freq10; 9] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000, 13_182_500, 13_152_500];
+
+/// ACARS-3.1: the setting's stop after [`FREQS`]: the active slot's frequency (a VFO or a channel), any frequency.
+pub const SLOT: u8 = FREQS.len() as u8;
 
 /// The messages heard since power-on.
 pub struct AcarsLive {
@@ -38,16 +42,16 @@ impl AcarsLive {
         AcarsLive { log: RefCell::new(Log::new()) }
     }
 
-    /// A frame's bytes after SOH, heard at `now_s` on [`FREQS`]`[freq]` (ACARS-2.1). A frame that doesn't parse is
+    /// A frame's bytes after SOH, heard at `now_s` on `freq` (ACARS-2.1). A frame that doesn't parse is
     /// dropped; a bad CRC is kept, marked.
-    pub fn frame(&self, bytes: &[u8], freq: u8, now_s: u32) -> Result<(), acars::Error> {
+    pub fn frame(&self, bytes: &[u8], freq: Freq10, now_s: u32) -> Result<(), acars::Error> {
         let f = acars::parse(bytes)?;
         self.push(&f, freq, now_s);
         Ok(())
     }
 
     #[inline(never)]
-    fn push(&self, f: &Frame, freq: u8, now_s: u32) {
+    fn push(&self, f: &Frame, freq: Freq10, now_s: u32) {
         self.log.borrow_mut().push(f, freq, now_s);
     }
 
@@ -98,15 +102,24 @@ impl crate::App {
     /// ACARS-11: the frequency the radio is to listen on: the one picked, or ACARS-11.1's bench override.
     pub fn acars_freq(&self) -> Freq10 {
         match self.radio.acars_test {
-            0 => FREQS[self.set.acars_freq as usize % FREQS.len()],
+            0 => self.acars_pick(),
             f => f,
         }
     }
 
-    /// ACARS-11: a frame heard (its bytes after SOH, to the CRC), into the list as heard now on the frequency picked.
+    /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`], or (ACARS-3.1, [`SLOT`]) the active slot's.
+    pub fn acars_pick(&self) -> Freq10 {
+        match FREQS.get(self.set.acars_freq as usize) {
+            Some(&f) => f,
+            None => self.slot(self.active).freq(),
+        }
+    }
+
+    /// ACARS-11: a frame heard (its bytes after SOH, to the CRC), into the list as heard now on the frequency the
+    /// radio listens on.
     pub fn acars_heard(&self, st: &impl crate::chan::ChannelStore, bytes: &[u8]) {
         if let Some(live) = st.data().acars() {
-            let _ = live.frame(bytes, self.set.acars_freq, self.now / 1000);
+            let _ = live.frame(bytes, self.acars_freq(), self.now / 1000);
         }
     }
 
@@ -153,7 +166,7 @@ pub mod sample {
     ];
 
     /// The first `n` sample frames, heard as if `now_s` was when the last came; the frames put in.
-    pub fn feed(live: &AcarsLive, n: usize, freq: u8, now_s: u32) -> usize {
+    pub fn feed(live: &AcarsLive, n: usize, freq: ferrite_core::freq::Freq10, now_s: u32) -> usize {
         let mut order: [usize; FRAMES.len()] = core::array::from_fn(|i| i);
         // oldest first, so the newest is at the top
         order.sort_unstable_by_key(|&i| core::cmp::Reverse(FRAMES[i].0));
@@ -182,7 +195,7 @@ mod tests {
     #[test]
     fn the_samples_make_ten_messages() {
         let live = AcarsLive::new();
-        assert_eq!(sample::feed(&live, 99, 0, 1000), 11);
+        assert_eq!(sample::feed(&live, 99, FREQS[0], 1000), 11);
         assert_eq!(live.len(), 10);
         let mut t = [0u8; 512];
         let all: std::vec::Vec<_> = (0..10).map(|i| live.get(i, &mut t).unwrap().0).collect();
@@ -195,7 +208,7 @@ mod tests {
         let mut b = [0u8; 64];
         let k = sample::FRAMES.len() - 1;
         let n = ferrite_core::acars::encode(&sample::FRAMES[k].1, &mut b);
-        live.frame(&b[..n], 0, 1001).unwrap();
+        live.frame(&b[..n], FREQS[0], 1001).unwrap();
         assert_eq!((live.len(), live.counts()), (10, (12, 1, 1)));
     }
 }

@@ -532,14 +532,14 @@ fn fuzz_acars_clock() {
                     1 => {
                         let i = e[2] as usize % f.len();
                         f[i] ^= e[1] | 1;
-                        let _ = live.frame(&f, e[2] % 7, now);
+                        let _ = live.frame(&f, ferrite_app::acars::FREQS[e[2] as usize % 7], now);
                     }
                     _ => {
                         let crc_ok = ferrite_core::acars::parse(&f).is_ok_and(|p| p.crc_ok);
-                        let _ = live.frame(&f, e[2] % 7, now);
+                        let _ = live.frame(&f, ferrite_app::acars::FREQS[e[2] as usize % 7], now);
                         let (len, dups) = (live.len(), live.counts().2);
                         if crc_ok && e[0] & 4 != 0 {
-                            let _ = live.frame(&f, e[2] % 7, now);
+                            let _ = live.frame(&f, ferrite_app::acars::FREQS[e[2] as usize % 7], now);
                             assert_eq!((live.len(), live.counts().2), (len, dups + 1), "a block heard twice in one second kept twice");
                         }
                     }

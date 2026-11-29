@@ -581,6 +581,10 @@ pub trait Data {
     fn kiss_counts(&self) -> (u16, u16) {
         (0, 0)
     }
+    /// APRS-59.10: APRS packets dropped as malformed since power-on, and the last one's reason. RAM only.
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        (0, "")
+    }
 
     /// APRS messages, newest first, inbox and sent together.
     fn messages(&self) -> u16 {

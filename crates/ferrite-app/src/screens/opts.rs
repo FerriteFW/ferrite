@@ -361,12 +361,16 @@ impl View for Options {
         }
     }
 
-    fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
+    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let all = rows(self.of);
         app.page(lcd, (self.of, self.confirm));
         let retries = retries_text(app.aprs_cfg().retries); // APRS-13.6: the row shows its value
+        // APRS-59.10: the APRS list's Traffic row counts the packets dropped as malformed, its help says the last
+        // one's reason
+        let bad = malformed(self.of, cx.store.data());
         let right = |a: &Act| -> &[u8] {
             match a {
+                Act::Open(Dest::AprsTraffic) if bad.0 > 0 => bad.1.as_bytes(),
                 Act::Open(_) => b">",
                 Act::Retries => retries.as_bytes(),
                 _ => b"",
@@ -385,7 +389,14 @@ impl View for Options {
             p.push(b" MENU");
             // under the rows and "0 Full menu": six or seven rows push it down
             let y = opts_help_y(all.len());
-            app.help_txt(lcd, y, 46, help, p.as_bytes());
+            match all[self.row as usize % all.len()].1 {
+                Act::Open(Dest::AprsTraffic) if bad.0 > 0 => {
+                    if app.dirty(crate::screens::shared::R_HELP, crate::screens::shared::Mix::new().h(&3u8).h(&bad.2).h(&p).get()) {
+                        ferrite_ui::widgets::help_box(lcd, y, 46, bad.2.as_bytes(), p.as_bytes());
+                    }
+                }
+                _ => app.help_txt(lcd, y, 46, help, p.as_bytes()),
+            }
         }
     }
 
@@ -396,6 +407,18 @@ impl View for Options {
             Hints::new(&[("OK", "Do it"), ("0", "Full menu"), ("BACK", "Back")])
         }
     }
+}
+
+/// APRS-59.10: on the APRS list, the packets dropped as malformed since power-on: the count, the Traffic row's
+/// value ("3 malformed") and its help ("3 malformed since power-on, the last: bad Mic-E"); a count of 0 elsewhere.
+pub(crate) fn malformed(of: Of, d: &dyn crate::data::Data) -> (u16, Buf<16>, Buf<64>) {
+    let (n, why) = if matches!(of, Of::Heard | Of::AprsCard) { d.aprs_malformed() } else { (0, "") };
+    let (mut row, mut help) = (Buf::<16>::new(), Buf::<64>::new());
+    if n > 0 {
+        let _ = ufmt::uwrite!(row, "{} malformed", n);
+        let _ = ufmt::uwrite!(help, "{} malformed since power-on, the last: {}", n, why);
+    }
+    (n, row, help)
 }
 
 /// APRS-13.6: message retries as shown: "off", or the count.

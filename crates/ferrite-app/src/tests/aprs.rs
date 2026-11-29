@@ -929,3 +929,32 @@ fn pager_slot_blocks_the_strip_like_aprs() {
     a.wait(700);
     assert!(!a.app.strip_blocked() && a.app.strip_pausable(), "A active: the strip sweeps, # can pause it");
 }
+
+/// KISS-2, KISS-3, TX-50 (the 0.9.9 report "KISS TX over Bluetooth": counted as sent, never heard): a client's
+/// frame over Bluetooth keys slot C on the APRS frequency as a data key-up, and the Radio task's refusal of it is
+/// told apart from one before it, so the APRS task says why and doesn't count it as sent.
+#[test]
+fn kiss_frame_keys_c_and_a_refusal_is_its_own() {
+    use crate::screens::transmit::{data_key, data_refused};
+    use ferrite_core::msg::TxLive;
+    use ferrite_core::txplan::Refusal;
+    let mut a = A::new();
+    a.app.radio.tx_built = true;
+    a.app.set_region(Some(Region::Us), false);
+    a.app.set.set_callsign(b"VE7XYZ");
+    a.app.set.bt = true;
+    a.app.set.kiss_port = 2;
+    a.tick();
+    a.cmds();
+    assert!(data_key(&mut a.app, APRS_SLOT, 0, b"KISS"), "asked for");
+    let c = a.cmds();
+    assert!(c.contains(&RadioCmd::TransmitData { slot: APRS_SLOT, power: 0, on: true }), "{c:?}");
+    assert!(c.iter().any(|c| matches!(c, RadioCmd::TxPlan { tx: 14_439_000, .. })), "on the APRS frequency: {c:?}");
+    // TX-50: an old refusal (count 5 when asked) isn't this key-up's; a new one is
+    let mut tx = TxLive { slot: APRS_SLOT, refused: Some(Refusal::Battery), refusals: 5, ..Default::default() };
+    assert_eq!(data_refused(&tx, 5), None, "the last key-up's refusal, not this one's");
+    (tx.refused, tx.refusals) = (Some(Refusal::Hot), 6);
+    assert_eq!(data_refused(&tx, 5), Some(Refusal::Hot));
+    tx = TxLive { keyed: true, slot: APRS_SLOT, refusals: 5, ..Default::default() };
+    assert_eq!(data_refused(&tx, 5), None, "keyed");
+}

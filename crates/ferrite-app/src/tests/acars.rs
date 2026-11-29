@@ -557,3 +557,31 @@ fn star_with_no_message_to_show() {
         assert!(!a.acars().detail, "nothing shown to open");
     }
 }
+
+/// ACARS-3.1: the slot's stop is plain on screen: "Slot A" before its frequency; outside the airband (the active
+/// slot on a UHF channel, as after a power-off with ACARS on the slot's stop) the radio still listens there, and the
+/// header's state says "not airband" instead of "listening". Back in the airband the warning goes.
+#[test]
+fn acars_3_1_slot_named_and_warned_outside_the_airband() {
+    use ferrite_core::msg::RadioCmd;
+    let mut a = A::new();
+    a.app.slots[0].vfo = 44_600_625;
+    a.app.set.acars_freq = crate::acars::SLOT;
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.wait(200);
+    assert_eq!(a.app.acars_freq(), 44_600_625, "not blocked: it listens on the slot's frequency");
+    let mut cmds = Vec::new();
+    while let Some(c) = a.app.pop_cmd() {
+        cmds.push(c);
+    }
+    assert!(cmds.contains(&RadioCmd::AcarsRx(44_600_625)), "{cmds:?}");
+    a.render();
+    assert!(a.line().contains("slot=\"A\" warn=\"not airband\""), "{}", a.line());
+    let mut f = ferrite_ui::text::Buf::<16>::new();
+    crate::screens::acars::freq_text(&a.app, &mut f);
+    assert!(f.as_bytes().starts_with(b"Slot A 446.0"), "{:?}", core::str::from_utf8(f.as_bytes()));
+    a.app.slots[0].vfo = 13_112_500;
+    a.wait(100);
+    a.render();
+    assert!(!a.line().contains("warn="), "in the airband: no warning: {}", a.line());
+}

@@ -174,6 +174,60 @@ fn kiss_beside_the_terminal() {
     assert_eq!(r.send(Port::Cable, &[0xC0]), [To::Kiss]);
 }
 
+/// KISS-5, KISS-6, KISS-7, KISS-11 (the 0.9.9 report "KISS TX over Bluetooth"): a client's frame over Bluetooth
+/// arrives as the BLE bridges write it, 20 bytes at a time with gaps, an escape split across two writes, a
+/// TXDELAY command ahead and a frame for port 1 after; with a PIN lock on, which KISS never asks for. Every byte
+/// reaches the KISS TNC and the frame to key is the client's AX.25 bytes exactly, as over the cable.
+#[test]
+fn kiss_over_bluetooth_in_ble_writes() {
+    use crate::aprs_live::{kiss_frame, uaprs::kiss};
+    // APRS-ish UI frame: dest, source, one digi, control, PID, and information with both bytes KISS escapes
+    let mut ax = Vec::new();
+    for (call, ssid, last) in [(&b"APRS  "[..], 0u8, false), (b"VE7XYZ", 9, false), (b"WIDE1 ", 1, true)] {
+        ax.extend(call.iter().map(|c| c << 1));
+        ax.push(0x60 | ssid << 1 | last as u8);
+    }
+    ax.extend([0x03, 0xF0]);
+    ax.extend(b">KISS over BLE ");
+    ax.extend([0xC0, 0xDB, 0xC0]);
+    ax.extend(b" end");
+    let mut wire = Vec::new();
+    kiss::encode(0, &[30], |b| wire.push(b)); // a frame for port 0 with command 0 is data: build TXDELAY by hand
+    wire[1] = 0x01; // type byte: port 0, command 1 (TXDELAY 300 ms)
+    kiss::encode(0, &ax, |b| wire.push(b));
+    kiss::encode(1, &ax, |b| wire.push(b)); // port 1: not ours (KISS-11)
+    let esc = wire.iter().position(|&b| b == kiss::FESC).unwrap();
+    for cable in [false, true] {
+        let mut r = Rig::new();
+        (r.app.set.pin, r.app.set.pin_len, r.app.set.pin_mode) = (1234, 4, 1); // KISS-7: never asked
+        r.app.set.bt = true;
+        r.app.set.kiss_port = if cable { 1 } else { 2 };
+        let port = if cable { Port::Cable } else { Port::Bt };
+        let (mut dec, mut params) = (kiss::Decoder::<330>::new(), kiss::Params { tx_delay: 50, ..Default::default() });
+        let mut frames = Vec::new();
+        // BLE writes of 20 bytes, one ending on the FESC so its escaped byte comes in the next write
+        let mut cuts: Vec<usize> = (20..wire.len()).step_by(20).collect();
+        cuts.push(esc + 1);
+        cuts.sort();
+        let mut at = 0;
+        for end in cuts.into_iter().chain([wire.len()]) {
+            let chunk = &wire[at..end.max(at)];
+            at = at.max(end);
+            for (b, to) in chunk.iter().zip(r.send(port, chunk)) {
+                assert_eq!(to, To::Kiss, "cable {cable}: every byte is KISS's");
+                if let Some(d) = dec.push(*b).and_then(|f| kiss_frame(&f, &mut params).map(<[u8]>::to_vec)) {
+                    frames.push(d);
+                }
+            }
+            r.now += 30; // the module's flush gap
+        }
+        assert_eq!(frames, [ax.clone()], "cable {cable}: one frame to key, byte for byte");
+        assert_eq!(params.tx_delay, 30, "the client's TXDELAY");
+        let back = if cable { &r.cable.0 } else { &r.bt.0 };
+        assert!(back.is_empty(), "cable {cable}: nothing written back into the client's KISS stream: {back:?}");
+    }
+}
+
 /// LINK-29: a Bluetooth connection quiet for BT_IDLE_MS is over: its terminal closes, its PIN ends, the cable has
 /// the terminal again, and turning Bluetooth off ends it at once; LINK-15.1: Bluetooth's `BAUD` takes only the
 /// module's two rates, 9600 (LINK-25) and the unlocked 115200, and never moves the cable.

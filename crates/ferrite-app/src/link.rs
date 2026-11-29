@@ -1375,6 +1375,11 @@ fn data_write<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, bool) 
         DataWrite::Stamp => false,
     };
     if !if pic { st.data().picture_write(w) } else { st.data().data_write(w) } {
+        // a write the chip failed is said so, not `busy`: Console would send it again for nothing
+        if st.data().write_failed() {
+            o.put(b"flash: a write failed");
+            return (Status::Invalid, false);
+        }
         return (Status::Busy, false);
     }
     (Status::Ok, w == DataWrite::Stamp)

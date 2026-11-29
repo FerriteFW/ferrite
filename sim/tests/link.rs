@@ -330,3 +330,25 @@ fn windowed_bulk_writes_answer_every_frame() {
         sim.term_take();
     }
 }
+
+/// LINK-60: a raw write the chip fails is answered `invalid` with the reason, not `busy` (Console would send it again
+/// for nothing); the next one too. The simulated chip has no dictionary sectors, so a write there fails.
+#[test]
+fn a_failed_raw_write_says_so() {
+    use ferrite_core::layout::DICTIONARY;
+    use ferrite_core::link::data::ERASE;
+    let mut sim = SimCore::new(1, false);
+    let mut t = 0;
+    while t < 6000 {
+        t += 20;
+        sim.step(t);
+    }
+    ask(&mut sim, &mut t, msg::HELLO, 1, &[PROTOCOL, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let mut e = vec![ERASE];
+    e.extend_from_slice(&DICTIONARY.start.to_le_bytes());
+    let a = ask(&mut sim, &mut t, msg::DATA_WRITE, 2, &e);
+    assert_eq!((a[0], &a[1..]), (wire::Status::Invalid as u8, &b"flash: a write failed"[..]));
+    let mut e = vec![ERASE];
+    e.extend_from_slice(&0x1_0000u32.to_le_bytes());
+    assert_eq!(ask(&mut sim, &mut t, msg::DATA_WRITE, 3, &e)[0], wire::Status::Invalid as u8, "failed since: said again");
+}

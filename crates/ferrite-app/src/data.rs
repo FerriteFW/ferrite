@@ -728,6 +728,13 @@ pub trait Data {
         false
     }
 
+    /// LINK-60: the flash failed a write the link asked for (the chip failed, or a raw or picture write since
+    /// power-on didn't take): a refused [`Data::data_write`] or [`Data::picture_write`] is then an error, not a full
+    /// queue to send again.
+    fn write_failed(&self) -> bool {
+        false
+    }
+
     /// HF-20: the SSB patch the store holds, verified (at boot, or by the write that stored it); None while a link
     /// write is under way, or with no flash here.
     fn ssb(&self) -> Option<ferrite_core::ssb::Patch> {

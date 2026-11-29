@@ -455,7 +455,7 @@ pub(crate) fn message(p: Page, dev: &Device, busy: bool, b: &mut Buf<40>) -> Opt
         // UPD-16: nothing is lost; the radio works, but saves nothing until Console has moved the data
         Page::FinishUpdate => (
             "Finish the update",
-            "Your channels and settings are waiting in the old layout. Connect the cable and open Ferrite Console to finish the update. Until then nothing is saved.",
+            "Your channels and settings are waiting in the old layout. Connect the cable and open the latest Ferrite Console (ferritefw.dev) to finish the update. Until then nothing is saved.",
             AMBER,
         ),
         Page::EmptyBattery => {

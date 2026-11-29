@@ -60,6 +60,7 @@ fn station(call: &[u8]) -> Station {
         alt_m: None,
         times: 1,
         device: None,
+        mic_e: 0,
         comment: Buf::from(b"QRV"),
         msg: Buf::new(),
         msg_min: None,

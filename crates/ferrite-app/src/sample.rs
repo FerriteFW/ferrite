@@ -592,7 +592,7 @@ impl Data for Sample {
         let Some(k) = i.checked_sub(self.aprs.stations()) else { return self.aprs.station(i) };
         let (call, sym, pos, ago_s, via, course, alt_m, times, comment) = STATIONS[k as usize];
         let ago_s = ago_s + self.aprs.now_s();
-        Some(Station { call: txt(call), sym, pos, ago_s, via: txt(via), course, alt_m, times, comment: txt(comment), msg: Buf::new(), msg_min: None, msg_to: Default::default(), fx25: None, device: None })
+        Some(Station { call: txt(call), sym, pos, ago_s, via: txt(via), course, alt_m, times, comment: txt(comment), msg: Buf::new(), msg_min: None, msg_to: Default::default(), fx25: None, device: None, mic_e: 0 })
     }
     fn callsign(&self) -> Option<Buf<10>> {
         self.call.get()

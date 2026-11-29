@@ -20,6 +20,9 @@ use crate::App;
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
+/// DEC-20.1: the small card's line width with no power at its right (home's `211 - 8`), in pixels.
+pub const PAGER_LINE_W: i32 = 203;
+
 /// One station row of the large card (APRS-17.2.2): call, age, and at the right the distance and bearing ("2.4 km
 /// NE") or "via digi" or nothing.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -274,7 +277,7 @@ impl App {
         }
         // APRS-17.2.3: our last beacon this power-on and who repeated it
         let mut fate = Buf::<40>::new();
-        let fate_warn = large && data.beacon_sent(0).filter(|_| data.beacons_sent() > 0).is_some_and(|b| fate_text(&b, &mut fate));
+        let mut fate_warn = large && data.beacon_sent(0).filter(|_| data.beacons_sent() > 0).is_some_and(|b| fate_text(&b, &mut fate));
         let mut bottom_warn = st.waiting;
         let mut fix_note = nofix;
         if holder == Holder::Kiss {
@@ -297,7 +300,12 @@ impl App {
                 }
             }
             (unread, unread_from) = (self.pages_unread as u16, Buf::new());
+            // DEC-20.1: the large card's third row counts the pages hidden (DEC-4.2, DEC-4.3)
             fate.clear();
+            fate_warn = false;
+            if self.pages_hidden > 0 {
+                let _ = uwrite!(fate, "{} hidden: empty or repeats", self.pages_hidden);
+            }
         }
         let next_timed = timed || next.as_bytes() == b"soon";
         Some(AprsCard {
@@ -326,16 +334,29 @@ impl App {
         })
     }
 
-    /// DEC-20.1: the pager card's line: the newest page's capcode and age, and on the large card its text.
+    /// DEC-20.1: the pager card's line: the newest page's capcode and age, and on the large card its text. The small
+    /// card adds the pages hidden (" · 12 hidden") where it fits; before any page shown, "Listening · 12 hidden".
     fn page_line(&self, data: &dyn Data, large: bool, line: &mut Buf<48>) {
+        let hidden = if large { 0 } else { self.pages_hidden };
         if self.pages_boot == 0 {
-            line.set(b"Listening for pages");
+            if hidden == 0 {
+                line.set(b"Listening for pages");
+            } else {
+                let _ = uwrite!(line, "Listening \u{b7} {} hidden", hidden);
+            }
             return;
         }
         let (cap, at) = self.last_page;
         let mut a = Buf::<12>::new();
         age_text(self.now.wrapping_sub(at) / 1000, &mut a);
         let _ = uwrite!(line, "{} \u{b7} {}", cap, Txt(a.as_bytes()));
+        if hidden > 0 {
+            let mut l = *line;
+            let _ = uwrite!(l, " \u{b7} {} hidden", hidden);
+            if ferrite_ui::gfx::text4_width(l.as_bytes(), &ferrite_ui::assets::UI_12) <= PAGER_LINE_W {
+                *line = l;
+            }
+        }
         if large {
             let n = data.events().min(64);
             if let Some(e) = (0..n).filter_map(|i| data.event(i)).find(|e| e.src == crate::data::Src::Pocsag && e.id == cap) {

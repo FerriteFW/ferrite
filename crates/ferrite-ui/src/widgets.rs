@@ -316,7 +316,10 @@ pub fn meter_peak(lcd: &mut impl Panel, x: i32, y: i32, old: Option<(u8, u8)>, n
             for i in 0..METER_SEGS {
                 let look = seg_look(i, now);
                 if look != seg_look(i, was) {
-                    peak_seg(lcd, x + i as i32 * 10, y, look, on);
+                    // DISP-25: off-screen, sent once: a lit segment becoming the peak showed its empty colour
+                    // under the peak's mark for a moment (ferrite#294's sim runs)
+                    let sx = x + i as i32 * 10;
+                    crate::canvas::banded(lcd, sx, y, 8, 8, bg, |band| peak_seg(band, sx, y, look, on));
                 }
             }
         }
@@ -1155,6 +1158,19 @@ fn sat_icon(lcd: &mut impl Panel, x: i32, y: i32, c: u16) {
 mod tests {
     use super::*;
     use crate::fb::FrameBuffer;
+
+    /// DISP-25, HOME-6.1: the signal falls back one segment under a peak just reached: that lit segment becomes the
+    /// peak's mark with no blank between (it was filled empty, then marked: 32 px of flicker in the sim's runs).
+    #[test]
+    fn meter_peak_mark_over_a_lit_segment_does_not_flicker() {
+        let mut fb = FrameBuffer::new();
+        meter_peak(&mut fb, 14, 100, None, (5, 5), GREEN, SURFACE);
+        fb.begin_pass();
+        meter_peak(&mut fb, 14, 100, Some((5, 5)), (4, 5), GREEN, SURFACE);
+        let r = fb.end_pass(false);
+        assert_eq!(r.flicker, 0, "{:?}", r.bbox);
+        assert_eq!(fb.at(14 + 4 * 10 + 3, 104), AMBER, "the peak's mark");
+    }
 
     /// APRS-5.1: a position in degrees and minutes breaks between latitude and longitude, never inside one (a
     /// lone "W" on the second line, found on the clear radio, Oct 22, 2026).

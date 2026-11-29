@@ -311,6 +311,11 @@ impl Watch {
                     self.since[n as usize] = now;
                 }
             }
+            // WATCH-17: the slot on this chip in its hold (closed within HOLD_MS, the latest to close), not muted;
+            // none beside a priority slot (APRS-21.1: the hold doesn't keep it from its turns).
+            let held = (0..SLOTS as u8)
+                .filter(|&x| p.is_none() && mine(x) && self.recent & !c.muted & 1 << x != 0)
+                .min_by_key(|&x| now.wrapping_sub(self.closed_at[x as usize]));
             let next = match cur {
                 // APRS-21.4: just after our own frame the priority slot has the chip, whatever was on it
                 _ if after && p.is_some() => p,
@@ -321,10 +326,8 @@ impl Watch {
                     self.open &= !(1 << s);
                     p
                 }
-                // Open, or closed within the hold: it keeps the chip (a muted slot only for its dwell, HOME-15). The
-                // hold doesn't keep a priority slot from its turns (APRS-21.1).
+                // Open: it keeps the chip (a muted slot only for its dwell, HOME-15).
                 Some(s) if open & !c.muted & 1 << s != 0 => Some(s),
-                Some(s) if self.recent & !c.muted & 1 << s != 0 && p.is_none() => Some(s),
                 // WATCH-17.5: its squelch rising: the turn waits for the count
                 Some(s) if self.rising[n as usize] && listened[n as usize] && c.muted & 1 << s == 0 => Some(s),
                 Some(s) => {
@@ -340,7 +343,17 @@ impl Watch {
                             (1..=SLOTS as u8).map(|i| (l + i) % SLOTS as u8).find(|&x| x != p && mine(x)).or(Some(p))
                         }
                     } else {
-                        (1..=SLOTS as u8).map(|i| (s + i) % SLOTS as u8).find(|&x| mine(x))
+                        match held {
+                            // WATCH-17 (ferrite#294, decision 497): the slot in its hold has the chip back after
+                            // each other slot's turn; it kept the chip the whole 2 s, and the others were deaf
+                            Some(h) if h != s => Some(h),
+                            // after its own turn, the next of the others, round from the last that had one
+                            Some(h) => {
+                                let l = self.last[n as usize];
+                                (1..=SLOTS as u8).map(|i| (l + i) % SLOTS as u8).find(|&x| x != h && mine(x)).or(Some(h))
+                            }
+                            None => (1..=SLOTS as u8).map(|i| (s + i) % SLOTS as u8).find(|&x| mine(x)),
+                        }
                     }
                 }
                 None => (0..SLOTS as u8).map(|i| (active + i) % SLOTS as u8).find(|&x| mine(x)),
@@ -348,7 +361,8 @@ impl Watch {
             if next != self.on[n as usize] {
                 self.since[n as usize] = now;
                 self.got[n as usize] = now; // retuned to another slot: reacquiring
-                if let Some(x) = next.filter(|&x| prio & 1 << x == 0) {
+                // (the held slot's turns aren't counted: the others go round past it)
+                if let Some(x) = next.filter(|&x| prio & 1 << x == 0 && held != Some(x)) {
                     self.last[n as usize] = x;
                 }
             }
@@ -762,9 +776,13 @@ mod tests {
         assert_eq!(o.audio, Some(1), "B first among the watched");
         let o = w.tick(5_000, &c, [true, true], false);
         assert_eq!(o.chip[0], Some(2), "still open: stays");
+        // WATCH-17 (ferrite#294, decision 497): closed, within its hold, C has the chip back after each of A's turns
         let o = w.tick(5_100, &c, [false, true], false);
-        assert_eq!(o.chip[0], Some(2), "closed, within the hold");
-        assert_eq!(w.tick(7_100, &c, [false, true], false).chip[0], Some(0), "hold over");
+        assert_eq!(o.chip[0], Some(0), "closed: A's turn");
+        assert_eq!(w.tick(5_250, &c, [false, true], false).chip[0], Some(2), "C back, within its hold");
+        assert_eq!(w.tick(5_320, &c, [false, true], false).chip[0], Some(0), "A's turn again");
+        assert_eq!(w.tick(5_470, &c, [false, true], false).chip[0], Some(2), "and C's");
+        assert_eq!(w.tick(7_100, &c, [false, true], false).chip[0], Some(0), "hold over: plain turns");
         // A opens: its audio wins over B's.
         assert_eq!(w.tick(7_200, &c, [true, true], false).audio, Some(0));
         let o = w.tick(7_300, &Cfg { muted: 0b010, ..c }, [false, true], false);
@@ -1438,5 +1456,27 @@ mod sim {
         assert_eq!(listened(0, 1, &[Some(1), Some(2)]), 0b110, "B active, C on the other chip (a scan)");
         assert_eq!(listened(0b101, 0, &[Some(0), Some(2)]), 0b101, "A and C watched: B unread");
         assert_eq!(listened(0, 2, &[None, Some(9)]), 0b100, "a chip off the slots counts for none");
+    }
+
+    /// WATCH-17 (ferrite#294, decision 497): A, B and C watched on PMR446 (one chip, the issue's own set), a call on
+    /// A ends and B keys up 100 ms later: A's 2 s hold no longer leaves B and C deaf. B's turns go on between A's,
+    /// so B opens within one round (A 150 ms, B 70 ms, A, C); until now the chip stayed on A for the whole hold.
+    /// C the same, and a reply on A within the hold is still caught within a watched slot's turn.
+    #[test]
+    fn hold_after_a_call_keeps_the_others_listened() {
+        const PMR1: Freq10 = mhz(446) + 625;
+        const PMR6: Freq10 = mhz(446) + 6_875;
+        const PMR12: Freq10 = mhz(446) + 14_375;
+        let c = Cfg { set: 0b111, active: 0, freq: [PMR1, PMR6, PMR12], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let a = Carrier { freq: PMR1, start: 0, end: 3_000 };
+        for (s, f) in [(1u8, PMR6), (2, PMR12)] {
+            let st = run(&c, &[a, Carrier { freq: f, start: 3_100, end: 6_000 }], settle(0b111), 7_000);
+            let (t, _) = caught(&st, s, 3_100).expect("heard");
+            assert!(t - 3_100 <= 500, "slot {s} heard {} ms after it keyed up", t - 3_100);
+        }
+        // a reply on A within its hold: still caught within a watched turn and its settle
+        let st = run(&c, &[a, Carrier { freq: PMR1, start: 3_600, end: 6_000 }], settle(0b111), 7_000);
+        let (t, _) = caught(&st, 0, 3_600).expect("heard");
+        assert!(t - 3_600 <= 150, "A's reply heard {} ms after it keyed up", t - 3_600);
     }
 }

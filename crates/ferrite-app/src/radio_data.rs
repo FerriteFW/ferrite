@@ -138,6 +138,10 @@ impl Data for RadioData {
         self.kiss.get()
     }
 
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        self.aprs.malformed()
+    }
+
     fn draft(&self) -> Draft {
         self.draft.get()
     }

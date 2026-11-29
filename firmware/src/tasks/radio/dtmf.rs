@@ -21,10 +21,6 @@ impl Radio {
             if let Some(n) = fsk {
                 want[n as usize] = false;
             }
-            // SAME isn't on the table yet: its set-up already replaced DTMF's on its chip, so let go unwritten
-            if let Some(n) = self.same.chip {
-                let _ = self.own.release(n, Use::Dtmf, true);
-            }
             let acts = self.own_step(Use::Dtmf, want);
             for n in 0..2u8 {
                 match acts[n as usize] {

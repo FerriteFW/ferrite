@@ -474,13 +474,11 @@ struct Counter {
 }
 
 /// The BK4829's SAME receiver (DEC-19): on the chip of a slot tuned to a weather channel, the burst being put
-/// together, and the headers already raised. 280 bytes.
+/// together, and the headers already raised. Whether the modem is set up is the owner table's (TX-49.2). 280 bytes.
 struct SameRx {
     chip: Option<u8>,
-    /// The slot and frequency it was set up for: a retune sets it up again.
+    /// The slot and frequency it listens on (an alert names them).
     at: Option<(u8, Freq10)>,
-    /// The modem is set up and listening for the sync word.
-    armed: bool,
     asm: Assembler,
     repeats: Repeats,
 }
@@ -902,7 +900,7 @@ pub async fn task() {
         same_on: false,
         dtmf_on: false,
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
-        same: SameRx { chip: None, at: None, armed: false, asm: Assembler::new(), repeats: Repeats::new() },
+        same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),
         own: Owners::new(),
         #[cfg(feature = "bench")]

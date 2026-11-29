@@ -144,7 +144,10 @@ impl Radio {
                 }
             }
         }
-        (self.same.chip, self.same.at, self.same.armed) = (None, None, false);
+        (self.same.chip, self.same.at) = (None, None);
+        if let Some(n) = self.own.chip_of(Use::Same) {
+            self.own.again(n, Use::Same);
+        }
         self.pager_after_fsk();
     }
 

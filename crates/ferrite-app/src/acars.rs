@@ -206,6 +206,12 @@ impl crate::App {
         }
     }
 
+    /// ACARS-3.1: picked on the active slot's frequency while that is outside the airband ([`OWN_RANGE`]): the radio
+    /// still listens there (the owner's choice), and the screen warns "not airband".
+    pub fn acars_slot_off_band(&self) -> bool {
+        self.set.acars_freq == SLOT && !OWN_RANGE.contains(&self.slot(self.active).freq())
+    }
+
     /// ACARS-3.2: the store's list `own` seen (read when the ACARS screen needs it, or just written): the frequency
     /// picked, when it is one of them, kept (4 bytes; the list itself stays in flash).
     pub fn acars_own_load(&mut self, own: &[Freq10; OWN]) {

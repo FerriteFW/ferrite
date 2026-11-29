@@ -45,6 +45,16 @@ pub fn write_all(dir: &std::path::Path, build: &str) -> Vec<(Kind, usize, usize)
         .collect()
 }
 
+/// The airline table (ACARS-6, decision 495): `tools/airlines.csv` packed, the `.ffw`'s `airlines.bin` at
+/// [`ferrite_core::layout::AIRLINES`]. Unlike the other parts it has no build header: its own (magic `FAIR`, count,
+/// CRC) is checked, so Console can write a newer list to any build.
+pub fn airlines() -> Vec<u8> {
+    let mut out = vec![0u8; ferrite_core::layout::AIRLINES.len()];
+    let p = ferrite_core::airlines::pack_csv(include_str!("../../tools/airlines.csv"), &mut out).expect("tools/airlines.csv packs");
+    out.truncate(p.len);
+    out
+}
+
 /// The chip's parts: each part's file at its address.
 static CHIP: OnceLock<Vec<(u32, Vec<u8>)>> = OnceLock::new();
 

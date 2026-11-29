@@ -78,3 +78,12 @@ fn parts_from_files_are_used_and_checked() {
     assert!(help.contains("Commands: type : then one of these"), "{help}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// ACARS-6, decision 495: the `.ffw`'s airline table is `tools/airlines.csv` packed whole, with its own header.
+#[test]
+fn the_airline_part_is_the_shipped_list() {
+    let air = ferrite_sim::parts::airlines();
+    let lines = include_str!("../../tools/airlines.csv").lines().skip(1).filter(|l| !l.trim().is_empty()).count();
+    assert_eq!(ferrite_core::airlines::check_table(&air).map(usize::from), Some(lines));
+    assert!(air.len() <= ferrite_core::layout::AIRLINES.len());
+}

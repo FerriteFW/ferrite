@@ -3,6 +3,15 @@
 use super::*;
 
 impl Radio {
+    /// TX-49.1: chip `n` is keyed; if SAME listens on it, its modem is set up again after the unkey (the transmit
+    /// set-up turned it off).
+    #[cfg(feature = "tx")]
+    pub(super) fn same_keyed(&mut self, n: u8) {
+        if self.same.chip == Some(n) {
+            self.same.armed = false;
+        }
+    }
+
     /// SAME (DEC-19, WX-4): the BK4829's own receiver on the chip of a slot tuned to a weather channel, as
     /// long as alerts are on. Each burst's FIFO words go through [`Assembler`]; the first that parses raises
     /// the alert, through the UI task ([`ALERTS`]), and the same text again within `REPEAT_S` doesn't (the

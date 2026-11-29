@@ -368,6 +368,10 @@ pub struct Settings {
     /// (home). Set only as the radio turns off, so it costs no write of its own. Stored at the record's end: an
     /// older record reads 0, home.
     pub resume_tool: u8,
+    /// ACARS-3.2 (decision 490): your own ACARS frequencies, set from Ferrite Console (10 Hz units, 0 unset; each in
+    /// [`crate::acars::OWN_RANGE`]). ◀▶ reach them after the fixed list; SIDE2 scans them (ACARS-12). Stored at the
+    /// record's end: an older record reads none.
+    pub acars_own: [u32; crate::acars::OWN],
 }
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
@@ -620,6 +624,7 @@ impl Settings {
         tracker: false,
         kiss_via: 2,
         resume_tool: 0,
+        acars_own: [0; crate::acars::OWN],
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -651,7 +656,12 @@ impl Settings {
         if self.scan_prio >= SCAN_PRIOS {
             self.scan_prio = Self::DEFAULT.scan_prio;
         }
-        if self.acars_freq > crate::acars::SLOT {
+        for f in self.acars_own.iter_mut() {
+            if !crate::acars::OWN_RANGE.contains(f) {
+                *f = 0; // ACARS-3.2: outside the airband, or unset
+            }
+        }
+        if self.acars_freq > crate::acars::OWN_END {
             self.acars_freq = Self::DEFAULT.acars_freq;
         }
         if self.fm_agc > AGC_MAX {

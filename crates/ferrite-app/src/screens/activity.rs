@@ -137,6 +137,8 @@ pub struct RadioUi {
     /// ACARS-11: the frequency last sent to the Radio task (0: none), and ACARS-11.1's bench override (0: none).
     pub acars_sent: Freq10,
     pub acars_test: Freq10,
+    /// ACARS-12: the scan SIDE2 started on the ACARS screen.
+    pub acars_scan: Option<crate::acars::Scan>,
     pub lease_drops: u8,
     /// BCR-22: the slot playing broadcast FM, and the slots in the broadcast band as last seen (one coming in
     /// takes the broadcast).
@@ -179,6 +181,7 @@ impl RadioUi {
             lease_at: 0,
             acars_sent: 0,
             acars_test: 0,
+            acars_scan: None,
             lease_drops: 0,
             zones: 0,
             act: [0; SLOTS],
@@ -478,6 +481,7 @@ impl App {
             }
             Mode::Acars => {
                 self.radio.acars_sent = 0;
+                self.radio.acars_scan = None; // ACARS-12: a scan ends with the screen
                 self.out.push(RadioCmd::AcarsRx(0));
             }
             Mode::Xb => {

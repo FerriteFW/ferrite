@@ -120,6 +120,153 @@ fn acars_3_europe_frequencies() {
     }
 }
 
+/// ACARS-3.2: your own frequencies (set from Ferrite Console) come after the fixed list, the unset skipped, then
+/// the slot's; the radio listens on the one picked; one outside the airband, or an index past the last, reads as
+/// unset; they're kept with the settings.
+#[test]
+fn acars_3_2_own_frequencies_follow_the_fixed_list() {
+    use crate::acars::{OWN_BASE, SLOT};
+    use crate::persist::Persist;
+    let mut a = A::new();
+    a.app.set.acars_own = [12_935_000, 13_112_500, 0, 13_165_000, 0, 0, 0, 0];
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.app.set.acars_freq = SLOT - 1;
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        a.tap(Key::Right);
+        seen.push(a.app.set.acars_freq);
+    }
+    assert_eq!(seen, [OWN_BASE, OWN_BASE + 1, OWN_BASE + 3, SLOT, 0]);
+    a.tap(Key::Left);
+    a.tap(Key::Left);
+    assert_eq!(a.app.set.acars_freq, OWN_BASE + 3);
+    assert_eq!(a.app.acars_freq(), 13_165_000);
+    assert!(a.line().contains("freq=\"131.650\""), "{}", a.line());
+    // kept with the settings
+    let mut b = Vec::new();
+    struct V<'a>(&'a mut Vec<u8>);
+    impl crate::persist::Sink for V<'_> {
+        fn put(&mut self, b: &[u8]) {
+            self.0.extend_from_slice(b);
+        }
+    }
+    struct R<'a>(&'a [u8]);
+    impl crate::persist::Source for R<'_> {
+        fn take(&mut self, out: &mut [u8]) -> bool {
+            if self.0.len() < out.len() {
+                return false;
+            }
+            out.copy_from_slice(&self.0[..out.len()]);
+            self.0 = &self.0[out.len()..];
+            true
+        }
+    }
+    a.app.set.save(&mut V(&mut b));
+    let mut s = Settings::DEFAULT;
+    s.load(&mut R(&b));
+    assert_eq!((s.acars_own, s.acars_freq), (a.app.set.acars_own, OWN_BASE + 3));
+    // checked as they come in (a settings write from Console is sanitized)
+    s.acars_own[0] = 14_652_000;
+    s.acars_own[1] = 11_799_000;
+    s.sanitize();
+    assert_eq!(s.acars_own, [0, 0, 0, 13_165_000, 0, 0, 0, 0]);
+    s.acars_freq = OWN_BASE + 8;
+    s.sanitize();
+    assert_eq!(s.acars_freq, 0);
+    // an own frequency since unset reads the default
+    a.app.set.acars_own[3] = 0;
+    assert_eq!(a.app.acars_freq(), 13_155_000);    // as Console takes them typed
+    use crate::acars::own_parse;
+    assert_eq!(own_parse(b"131.125"), Ok(13_112_500));
+    assert_eq!(own_parse(b" 129.35 "), Ok(12_935_000));
+    assert_eq!(own_parse(b""), Ok(0));
+    assert!(own_parse(b"146.520").is_err());
+    assert!(own_parse(b"abc").is_err());
+    assert_eq!(crate::acars::own_text(13_112_500).as_bytes(), b"131.125");
+    assert!(crate::acars::own_text(0).as_bytes().is_empty());
+}
+
+/// The radio's side for a scan test: the ACARS mode listening where the App asks, the squelch as given.
+fn follow(a: &mut A, ms: u32, open: bool) {
+    let end = a.t + ms;
+    while a.t < end {
+        a.live.mode = ferrite_core::msg::ModeLive::Acars { freq: a.app.acars_freq(), rssi: -100, open };
+        a.t += 100;
+        a.app.tick(a.t, &a.live, &a.s);
+    }
+}
+
+/// ACARS-12: SIDE2 scans your own frequencies (two or more set): 2.5 s on each once the radio listens there, on
+/// while the squelch is open, 4 s after a frame heard, round the set; ◀▶ or SIDE2 stop it, back on the frequency
+/// picked (the setting never moves); leaving the screen ends it.
+#[test]
+fn acars_12_side2_scans() {
+    use ferrite_core::msg::RadioCmd;
+    let mut a = A::new();
+    a.app.set.acars_own = [12_935_000, 0, 13_112_500, 0, 0, 0, 0, 0];
+    a.app.open(crate::screens::nav::Dest::Acars);
+    follow(&mut a, 300, false);
+    a.tap(Key::Side(2));
+    assert_eq!(a.app.acars_freq(), 12_935_000);
+    a.render();
+    assert!(a.line().contains("scan=\"129.350\""), "{}", a.line());
+    follow(&mut a, 2000, false);
+    assert_eq!(a.app.acars_freq(), 12_935_000, "still within the 2.5 s");
+    follow(&mut a, 800, false);
+    assert_eq!(a.app.acars_freq(), 13_112_500, "on to the next");
+    // the squelch open keeps it there
+    follow(&mut a, 6000, true);
+    assert_eq!(a.app.acars_freq(), 13_112_500);
+    // a frame: 4 s more after it
+    let mut b = [0u8; 64];
+    let k = ferrite_core::acars::encode(
+        &ferrite_core::acars::Fields { mode: b'2', reg: b"N12345", ack: ferrite_core::acars::NAK, label: *b"Q0", block: b'A', ..Default::default() },
+        &mut b,
+    );
+    a.app.acars_heard(&a.s, &b[..k - 1]);
+    follow(&mut a, 3500, false);
+    assert_eq!(a.app.acars_freq(), 13_112_500, "held after the frame");
+    let (m, _) = a.s.data().acars().unwrap().get(0, &mut []).unwrap();
+    assert_eq!(m.freq, 13_112_500, "heard on the frequency scanned");
+    follow(&mut a, 700, false);
+    assert_eq!(a.app.acars_freq(), 12_935_000, "round the set");
+    while a.app.pop_cmd().is_some() {}
+    a.tap(Key::Side(2));
+    assert!(a.app.radio.acars_scan.is_none());
+    assert_eq!((a.app.set.acars_freq, a.app.acars_freq()), (0, 13_155_000), "back on the one picked");
+    let mut cmds = Vec::new();
+    while let Some(c) = a.app.pop_cmd() {
+        cmds.push(c);
+    }
+    assert!(cmds.contains(&RadioCmd::AcarsRx(13_155_000)), "{cmds:?}");
+    // ◀▶ stop it too; BACK ends it
+    a.tap(Key::Side(2));
+    a.tap(Key::Right);
+    assert!(a.app.radio.acars_scan.is_none());
+    assert_eq!(a.app.set.acars_freq, 1);
+    a.tap(Key::Side(2));
+    a.tap(Key::Exit);
+    follow(&mut a, 200, false);
+    assert!(a.app.radio.acars_scan.is_none());
+}
+
+/// ACARS-12: with fewer than two of your own set the scan walks the fixed list; a carrier that never ends holds it
+/// only 15 s.
+#[test]
+fn acars_12_scan_the_fixed_list() {
+    let mut a = A::new();
+    a.app.set.acars_own = [12_935_000, 0, 0, 0, 0, 0, 0, 0];
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.tap(Key::Side(2));
+    assert_eq!(a.app.acars_freq(), crate::acars::FREQS[0]);
+    follow(&mut a, 3000, false);
+    assert_eq!(a.app.acars_freq(), crate::acars::FREQS[1]);
+    follow(&mut a, 14_000, true);
+    assert_eq!(a.app.acars_freq(), crate::acars::FREQS[1], "held while open");
+    follow(&mut a, 4000, true);
+    assert_eq!(a.app.acars_freq(), crate::acars::FREQS[2], "but not for ever");
+}
+
 /// ACARS-3.1: after the list, ◀▶ stop on the active slot's frequency (any: 131.125 here, on no list): the radio
 /// listens there, the readback names the slot, a message heard keeps that frequency, and the choice is kept (a
 /// damaged index past it reads the default).
@@ -157,7 +304,7 @@ fn acars_3_1_the_active_slots_frequency() {
     s.acars_freq = crate::acars::SLOT;
     s.sanitize();
     assert_eq!(s.acars_freq, crate::acars::SLOT);
-    s.acars_freq = crate::acars::SLOT + 1;
+    s.acars_freq = crate::acars::OWN_END + 1;
     s.sanitize();
     assert_eq!(s.acars_freq, 0);
 }

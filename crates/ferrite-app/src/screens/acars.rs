@@ -106,13 +106,15 @@ fn airline_text(st: &impl ChannelStore, rows: u16, m: &Msg, b: &mut Buf<32>) {
     }
 }
 
-/// The frequency picked (ACARS-3), as "131.550"; the active slot's (ACARS-3.1) after its letter, "A 131.125".
+/// The frequency picked (ACARS-3), as "131.550"; the active slot's (ACARS-3.1) after its letter, "A 131.125"; while
+/// a scan runs (ACARS-12), the one it is on.
 fn freq_text(app: &App, b: &mut Buf<16>) {
-    if app.set.acars_freq == SLOT {
+    let scan = app.radio.acars_scan.is_some();
+    if app.set.acars_freq == SLOT && !scan {
         b.push(&[b'A' + app.active() % 3, b' ']);
     }
     let mut f = Buf::<16>::new();
-    mhz_text(app.acars_pick(), &mut f);
+    mhz_text(if scan { app.acars_freq() } else { app.acars_pick() }, &mut f);
     b.push(f.as_bytes());
 }
 
@@ -189,7 +191,12 @@ impl Acars {
         freq_text(app, &mut f);
         let _ = uwrite!(l, "{} AM \u{b7} {} {}", Txt(f.as_bytes()), shown, if only { "with text" } else if shown == 1 { "msg" } else { "msgs" });
         // ACARS-3: what the radio does: listening on the frequency shown (a signal now: "receiving"), or not
-        let state: &[u8] = [&b"not listening"[..], b"listening", b"receiving"][radio_state(app, cx.live) as usize];
+        let state: &[u8] = match (radio_state(app, cx.live), app.radio.acars_scan.is_some()) {
+            (2, _) => b"receiving",
+            (_, true) => b"scanning", // ACARS-12: not "not listening" for each step's retune
+            (1, false) => b"listening",
+            _ => b"not listening",
+        };
         if app.dirty(R_TOP, Mix::new().h(&l).h(&y0).h(state).get()) {
             head_at(lcd, y0, l.as_bytes(), state);
         }
@@ -412,12 +419,15 @@ impl View for Acars {
         let keep = kept(st, app.set.acars_text);
         match (e.key, e.press, self.detail) {
             (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
-            // ACARS-3: ◀▶ step through the frequencies, then (ACARS-3.1) the active slot's (the radio retunes:
-            // App::reconcile_mode)
+            // ACARS-3: ◀▶ step through the frequencies, your own (ACARS-3.2), then the active slot's (ACARS-3.1); the
+            // radio retunes (App::reconcile_mode). A scan stops first (ACARS-12).
             (Key::Left | Key::Right, Short | Repeat, false) => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
-                app.set.acars_freq = (app.set.acars_freq as i32 + d).rem_euclid(SLOT as i32 + 1) as u8;
+                app.radio.acars_scan = None;
+                app.set.acars_freq = crate::acars::step(&app.set.acars_own, app.set.acars_freq, d);
             }
+            // ACARS-12: SIDE2 scans the ACARS frequencies, and stops (SCAN-1's key)
+            (Key::Side(2), Short, _) => app.acars_scan_toggle(),
             // ACARS-7: ◀▶ the newer and older message
             (Key::Left | Key::Right, Short | Repeat, true) if n > 0 => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
@@ -487,7 +497,7 @@ impl View for Acars {
         }
         // the header's radio state (ACARS-3) redraws as it changes
         let radio = radio_state(app, cx.live);
-        if !app.gate((self, ver, (app.set.acars_freq, app.acars_pick(), app.set.acars_text, radio), cx.dev.clock_min, tick)) {
+        if !app.gate((self, ver, (app.set.acars_freq, app.acars_freq(), app.radio.acars_scan.is_some(), app.set.acars_text, radio), cx.dev.clock_min, tick)) {
             return;
         }
         if self.detail {
@@ -501,7 +511,9 @@ impl View for Acars {
         if self.detail {
             Hints::new(&[(ARROWS_LR, "Prev/next"), (ARROWS_UD, "Scroll"), ("BACK", "List")])
         } else {
-            Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("*", if app.set.acars_text { "All" } else { "Text only" })])
+            // three at most (KEY-9): OK opens as everywhere, so its hint gives way to the scan's (ACARS-12)
+            let scan = if app.radio.acars_scan.is_some() { "Stop" } else { "Scan" };
+            Hints::new(&[(ARROWS_LR, "Freq"), ("SIDE2", scan), ("*", if app.set.acars_text { "All" } else { "Text only" })])
         }
     }
 }

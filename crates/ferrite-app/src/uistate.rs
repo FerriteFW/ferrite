@@ -966,8 +966,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     }
 }
 
-/// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] strip=0 airlines=10 text=0 radio=1` (text:
-/// only messages with text listed, ACARS-4.2; slot: on the active slot's frequency, ACARS-3.1; radio: the decoder listening on the frequency, ACARS-11); on a
+/// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] [scan=131.725] strip=0 airlines=10 text=0 radio=1` (text:
+/// only messages with text listed, ACARS-4.2; slot: on the active slot's frequency, ACARS-3.1; scan: a scan on that frequency, ACARS-12; radio: the decoder listening on the frequency, ACARS-11); on a
 /// message's page also its fields: ` flight="AC0115" reg="C-FIUA" label="H1" up=0 crc=1 blocks=2 data=0 line=0`
 /// (data: a data report, ACARS-4.3).
 fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars, d: &mut Desc) {
@@ -982,6 +982,12 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     kq(l, "freq", f.as_bytes());
     if app.set.acars_freq == crate::acars::SLOT {
         kq(l, "slot", &[b'A' + app.active() % 3]); // ACARS-3.1: the active slot's frequency
+    }
+    if app.radio.acars_scan.is_some() {
+        // ACARS-12: the frequency the scan is on
+        f.clear();
+        screens::lists::mhz_text(app.acars_freq(), &mut f);
+        kq(l, "scan", f.as_bytes());
     }
     kn(l, "strip", s.strip as u32);
     if s.air != u16::MAX {

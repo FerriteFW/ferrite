@@ -18,6 +18,7 @@ pub mod audio;
 pub mod battery;
 pub mod flashstats;
 pub mod chipid;
+pub mod chipown;
 pub mod clocktree;
 pub mod cmdq;
 pub mod screenpwm;

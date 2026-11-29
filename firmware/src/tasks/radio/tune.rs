@@ -20,6 +20,21 @@ impl Radio {
         self.chips & 1 << n != 0
     }
 
+    /// TX-49.2, TX-49.3 (decision 492): `me`'s tick on the owner table (`ferrite_core::chipown::step`): the chips it
+    /// no longer wants let go, those it wants claimed, and what either turns off written here (the receive tasks'
+    /// one place for DTMF detection's and the modem's off). The caller writes its set-up on `Act::SetUp` and reads
+    /// on `Act::Keep`. A chip asleep isn't written (`awake`).
+    pub(super) fn own_step(&mut self, me: Use, want: [bool; 2]) -> [Act; 2] {
+        let awake = [self.tuned[0].is_some(), self.tuned[1].is_some()];
+        let acts = ferrite_core::chipown::step(&mut self.own, me, want, awake);
+        for n in 0..2u8 {
+            if let Some(o) = acts[n as usize].off().filter(|_| self.has(n)) {
+                radio_chip::own_off(&mut self.chip(n), o);
+            }
+        }
+        acts
+    }
+
     /// Carry out a path plan, waits included, before anything else reaches the pins (`ferrite_radio::run`,
     /// host-tested on a recording mock through [`ferrite_radio::Hw`] below).
     pub(super) async fn run(&mut self, steps: &Steps) {
@@ -94,6 +109,7 @@ impl Radio {
         let from = old.is_some() || kept; // BCR-23.1: a kept chip returns light too
         self.light[n as usize] = (from && !asleep && self.rx_set[n as usize].is_some()).then(|| old.map(|o| o.0) == want.map(|w| w.0));
         self.tuned[n as usize] = want;
+        self.own.retuned(n); // TX-49.4: its decoder sets up again after the tune
         #[cfg(feature = "bench")]
         self.turns.tuned(now_ms() as u32, n, want); // WATCH-17.1, WATCH-17.4: what the chip actually did
         if want.is_none() {

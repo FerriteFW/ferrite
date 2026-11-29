@@ -229,8 +229,9 @@ impl Radio {
         }
         self.ldo_on(n);
         self.tuned[n as usize] = Some((SAT_SLOT, f));
-        self.chip(n).dtmf_rx(false);
-        self.dtmf_key[n as usize] = None;
+        if let Some(off) = self.own.release(n, Use::Dtmf, true) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
         let setup = self.tx_chip_setup(f, false, r.tone, false);
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one

@@ -84,6 +84,7 @@ impl Radio {
                         let mut bk = self.chip(n);
                         bk.set_freq(w * 10);
                         bk.rx_on();
+                        self.own.retuned(n); // TX-49.4: receive started again
                     }
                     let level = self.slots.get(s as usize).map_or(self.slots[self.active as usize].sq, |sl| sl.sq);
                     let regs = self.sqcal.regs(f, level);

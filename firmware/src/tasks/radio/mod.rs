@@ -52,6 +52,7 @@ use ferrite_core::freq::{self, mhz, Freq10};
 #[cfg(feature = "bench")]
 use ferrite_core::msg::{bk_write_refused, DebugAns, DebugReq};
 use ferrite_core::msg::{BroadcastCmd, Event, Kind, LiveAll, ModeLive, Param, RadioCmd, SameDecoded, SiOpts, Source, SLOTS};
+use ferrite_core::chipown::{Act, Owners, Use};
 use ferrite_core::same_rx::{Assembler, Repeats, Step};
 #[cfg(feature = "bench")]
 use ferrite_core::path::Blocked;
@@ -364,13 +365,14 @@ struct Radio {
     scope_cfg: (u8, u8, bool),
     /// SAME weather alerts (WX-4, DEC-19): on from the UI, and the BK4829 receiver's state.
     same_on: bool,
-    /// DEC-6: the DTMF detector wanted, what each chip was armed for, and each slot's digits.
+    /// DEC-6: the DTMF detector wanted, and each slot's digits.
     dtmf_on: bool,
-    dtmf_key: [Option<(u8, Freq10)>; 2],
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
     pager: pager::PagerState,
+    /// TX-49.2 (decision 492): who has each chip's tone register, modem and mode now.
+    own: Owners,
     /// TERM-42 (decision 305): `bk rxaf`'s REG_2B bits 10:8, written after every FM tune; None off. RAM only.
     #[cfg(feature = "bench")]
     rxaf: Option<u16>,
@@ -899,10 +901,10 @@ pub async fn task() {
         scope_cfg: (60, 100, false),
         same_on: false,
         dtmf_on: false,
-        dtmf_key: [None; 2],
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
         same: SameRx { chip: None, at: None, armed: false, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),
+        own: Owners::new(),
         #[cfg(feature = "bench")]
         rxaf: None,
         #[cfg(feature = "bench")]

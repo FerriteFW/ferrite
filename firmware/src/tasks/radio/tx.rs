@@ -413,8 +413,9 @@ impl Radio {
     /// key-up (bench, Oct 27); the pager's and SAME's modems likewise. The transmit set-up turns REG_70 and the modem
     /// off; each is armed again by the receive tick after the unkey's retune.
     pub(super) fn tx_chip_quiet(&mut self, n: u8) {
-        self.chip(n).dtmf_rx(false);
-        self.dtmf_key[n as usize] = None;
+        if let Some(off) = self.own.release(n, Use::Dtmf, true) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
         self.pager_keyed(n);
         self.same_keyed(n);
     }

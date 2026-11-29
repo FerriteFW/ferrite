@@ -169,3 +169,122 @@ fn refused_tool_stays_home() {
     assert_ne!(t.app.radio.mode, Mode::Scope);
     assert_eq!(t.app.toast.map(|x| std::string::String::from_utf8_lossy(x.head.as_bytes()).into_owned()).as_deref(), Some("Low Power Mode"));
 }
+
+/// The line under the PIN boxes (PIN-2, PIN-3): the attempts left or the wait.
+fn pin_note(t: &T) -> std::string::String {
+    let Screen::Pin(p) = t.app.screen() else { panic!("not the PIN: {:?}", t.app.screen()) };
+    std::string::String::from_utf8_lossy(p.shown(&t.app).2.as_bytes()).into_owned()
+}
+
+/// Types digits on the PIN screen.
+fn pin(t: &mut T, digits: &str) {
+    for d in digits.bytes() {
+        t.tap(Key::Digit(d - b'0'));
+    }
+}
+
+/// The radio switched on with a PIN at power on and unlock: the PIN screen.
+fn pin_cycle(t: &mut T) -> T {
+    let mut t = cycle(t);
+    t.app.power_on(false);
+    t
+}
+
+/// PIN-3, BOOT-13 (0.9.9 to-do: "PIN lockout for nearly 800 s"): a lockout late in one power-on (here 770 s in)
+/// was saved as its end in seconds since power on, so the next power-on (its clock back near 0) waited about
+/// 800 s, and every one after: the wait was never cleared. Now the wait owed is saved as seconds, cleared once
+/// it has run: unlocked after it, the next power-on waits nothing, one wrong PIN leaves two tries, and the right
+/// PIN and a relock wait nothing.
+#[test]
+fn pin_wait_ends_and_stays_ended() {
+    let mut t = T::new();
+    (t.app.set.pin, t.app.set.pin_len, t.app.set.pin_mode) = (1234, 4, 2);
+    t.wait(1000);
+    t.t = 770_000;
+    t.wake();
+    t.hold(Key::Hash);
+    assert!(t.app.locked());
+    t.hold(Key::Hash);
+    for _ in 0..3 {
+        pin(&mut t, "0000");
+        t.tap(Key::Menu);
+    }
+    assert_eq!(pin_note(&t), "Wait 30 s");
+    t.wait(30_100);
+    assert_eq!((t.app.set.pin_wait, t.app.pin_wait_at), (0, 0), "a wait that has run is cleared (no wrap brings it back)");
+    t.wake();
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert!(!t.app.locked(), "unlocked after the wait");
+    let mut t = pin_cycle(&mut t);
+    assert_eq!(pin_note(&t), "3 attempts left", "nothing owed after the wait ran");
+    pin(&mut t, "0000");
+    t.tap(Key::Menu);
+    assert_eq!(pin_note(&t), "2 attempts left");
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert_eq!(t.app.screen(), Screen::Home);
+    // relock: the right PIN unlocks at once, with the full count
+    t.hold(Key::Hash);
+    t.hold(Key::Hash);
+    assert_eq!(pin_note(&t), "3 attempts left", "the right PIN cleared the count");
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert!(!t.app.locked());
+}
+
+/// PIN-3 (decision 498): a power cycle undoes neither the wrong PINs nor the wait: switched off during the wait,
+/// the radio owes the whole 30 s at the next power-on (never more), counted while it is on; a miss before the
+/// cycle still counts after it. An older record's end time (803 s of uptime) reads as 30 s.
+#[test]
+fn pin_lockout_survives_a_power_cycle() {
+    let mut t = T::new();
+    (t.app.set.pin, t.app.set.pin_len, t.app.set.pin_mode) = (1234, 4, 1);
+    t.app.power_on(false);
+    for _ in 0..3 {
+        pin(&mut t, "0000");
+        t.tap(Key::Menu);
+    }
+    t.wait(10_000);
+    assert_eq!(pin_note(&t), "Wait 20 s");
+    let mut t = pin_cycle(&mut t);
+    assert_eq!(pin_note(&t), "Wait 30 s", "owed again in full after the power cycle");
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert!(matches!(t.app.screen(), Screen::Pin(_)), "the right PIN waits too");
+    t.wait(20_000);
+    assert_eq!(pin_note(&t), "Wait 10 s", "counted down while on");
+    t.wait(10_100);
+    assert_eq!(pin_note(&t), "3 attempts left");
+    // a miss survives a power cycle
+    pin(&mut t, "0000");
+    t.tap(Key::Menu);
+    let mut t = pin_cycle(&mut t);
+    assert_eq!(pin_note(&t), "2 attempts left", "a power cycle doesn't reset the count");
+    // a record from before 0.9.9: its end time in seconds of uptime owes 30 s, not 800
+    t.app.set.pin_wait = 803;
+    let mut t = pin_cycle(&mut t);
+    assert_eq!(pin_note(&t), "Wait 30 s");
+    t.wait(30_100);
+    assert_eq!(pin_note(&t), "2 attempts left");
+    assert_eq!(t.app.set.pin_wait, 0);
+}
+
+/// PIN-3: the right PIN clears the count and the wait owed, in the saved settings too.
+#[test]
+fn right_pin_clears_the_count() {
+    let mut t = T::new();
+    (t.app.set.pin, t.app.set.pin_len, t.app.set.pin_mode) = (1234, 4, 1);
+    t.app.power_on(false);
+    for _ in 0..2 {
+        pin(&mut t, "0000");
+        t.tap(Key::Menu);
+    }
+    assert_eq!(t.app.set.pin_misses, 2);
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert_eq!(t.app.screen(), Screen::Home);
+    assert_eq!((t.app.set.pin_misses, t.app.set.pin_wait), (0, 0));
+    let t = pin_cycle(&mut t);
+    assert_eq!(pin_note(&t), "3 attempts left");
+}

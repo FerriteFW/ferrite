@@ -198,6 +198,10 @@ impl Radio {
         // receive tick arms it again after the unkey's retune.
         self.chip(n).dtmf_rx(false);
         self.dtmf_key[n as usize] = None;
+        // TX-49.1: the pager's and SAME's modems share it too; the transmit set-up turns it off, and they are armed
+        // again after the unkey's retune.
+        self.pager_keyed(n);
+        self.same_keyed(n);
         let setup = self.tx_chip_setup(f, narrow, tone, data.is_some() || testing);
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.tx.pre_raised = (setup.pre != ferrite_core::vox::PRE_STOCK).then_some(n); // VOX-15.3: put back at the unkey

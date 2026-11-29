@@ -169,3 +169,61 @@ fn refused_tool_stays_home() {
     assert_ne!(t.app.radio.mode, Mode::Scope);
     assert_eq!(t.app.toast.map(|x| std::string::String::from_utf8_lossy(x.head.as_bytes()).into_owned()).as_deref(), Some("Low Power Mode"));
 }
+
+/// The line under the PIN boxes (PIN-2, PIN-3): the attempts left or the wait.
+fn pin_note(t: &T) -> std::string::String {
+    let Screen::Pin(p) = t.app.screen() else { panic!("not the PIN: {:?}", t.app.screen()) };
+    std::string::String::from_utf8_lossy(p.shown(&t.app).2.as_bytes()).into_owned()
+}
+
+/// Types digits on the PIN screen.
+fn pin(t: &mut T, digits: &str) {
+    for d in digits.bytes() {
+        t.tap(Key::Digit(d - b'0'));
+    }
+}
+
+/// PIN-3, BOOT-13 (0.9.9 to-do: "PIN lockout for nearly 800 s"): the count and the 30 s wait live in RAM only.
+/// A lockout late in one power-on (here 770 s in) used to be saved with the settings as an end time in seconds
+/// since power on, so the next power-on (its clock back near 0) waited about 800 s, and kept doing so: through
+/// a settings restore too. Now a power cycle starts afresh, one wrong PIN leaves two tries, and the right PIN
+/// and a relock wait nothing.
+#[test]
+fn pin_wait_does_not_survive_power_off() {
+    let mut t = T::new();
+    (t.app.set.pin, t.app.set.pin_len, t.app.set.pin_mode) = (1234, 4, 2);
+    t.wait(1000);
+    t.t = 770_000;
+    t.wake();
+    t.hold(Key::Hash);
+    assert!(t.app.locked());
+    t.hold(Key::Hash);
+    for _ in 0..3 {
+        pin(&mut t, "0000");
+        t.tap(Key::Menu);
+    }
+    assert_eq!(pin_note(&t), "Wait 30 s");
+    t.wait(30_100);
+    assert_eq!(t.app.pin_wait, 0, "a wait that's over is forgotten: the clock wrapping round can't bring it back");
+    t.wake();
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert!(!t.app.locked(), "unlocked after the wait");
+    // power off and on: nothing carried over
+    let mut t = cycle(&mut t);
+    t.app.power_on(false);
+    assert_eq!(pin_note(&t), "3 attempts left", "a power cycle resets the count (PIN-3)");
+    pin(&mut t, "0000");
+    t.tap(Key::Menu);
+    assert_eq!(pin_note(&t), "2 attempts left");
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert_eq!(t.app.screen(), Screen::Home);
+    // relock: the right PIN unlocks at once, with the full count
+    t.hold(Key::Hash);
+    t.hold(Key::Hash);
+    assert_eq!(pin_note(&t), "3 attempts left", "the right PIN cleared the count");
+    pin(&mut t, "1234");
+    t.tap(Key::Menu);
+    assert!(!t.app.locked());
+}

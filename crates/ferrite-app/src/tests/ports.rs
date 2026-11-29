@@ -124,12 +124,12 @@ fn bluetooth_terminal_asks_for_the_pin() {
     let home = r.app.set.home_ch;
     r.send(Port::Bt, b":home 3\r");
     assert_eq!(r.app.set.home_ch, home, "nothing runs before the PIN");
-    assert_eq!(r.app.set.pin_misses, 1, "only its digit was read, as a wrong PIN");
+    assert_eq!(r.app.pin_misses, 1, "only its digit was read, as a wrong PIN");
     r.send(Port::Bt, b"1111\r");
-    assert_eq!(r.app.set.pin_misses, 2, "a wrong PIN counts on the radio");
+    assert_eq!(r.app.pin_misses, 2, "a wrong PIN counts on the radio");
     r.bt.0.clear();
     r.send(Port::Bt, b"2468\r");
-    assert_eq!(r.app.set.pin_misses, 0);
+    assert_eq!(r.app.pin_misses, 0);
     r.send(Port::Bt, b":home 3\r");
     assert_eq!(r.app.set.home_ch, Some(2), "runs after the PIN");
     // the cable takes over: never asked

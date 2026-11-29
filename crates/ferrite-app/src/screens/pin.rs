@@ -19,7 +19,7 @@ use ufmt::uwrite;
 
 /// Misses before the wait, and the wait (PIN-3).
 const TRIES: u8 = 3;
-const WAIT_S: u16 = 30;
+const WAIT_MS: u32 = 30_000;
 /// PIN length (0 9 3 1: 4-6 digits).
 const MIN: u8 = 4;
 const MAX: u8 = 6;
@@ -93,11 +93,6 @@ impl Pin {
         self.purpose == POWER_ON
     }
 
-    fn secs(app: &App) -> u16 {
-        (app.now / 1000) as u16
-    }
-
-    /// Seconds still to wait (PIN-3).
     /// The line under the boxes (PIN-3): the wait after three wrong PINs, or the attempts left; amber once one
     /// was wrong.
     fn note(self, app: &App) -> (Buf<32>, bool) {
@@ -108,7 +103,7 @@ impl Pin {
             return (line, true);
         }
         if !self.new_pin() {
-            let left = TRIES - app.set.pin_misses;
+            let left = TRIES - app.pin_misses;
             let _ = uwrite!(line, "{} attempt{} left", left, if left == 1 { "" } else { "s" });
             return (line, left < TRIES);
         }
@@ -127,12 +122,13 @@ impl Pin {
         (head, self.n, self.note(app).0)
     }
 
+    /// Seconds still to wait (PIN-3), rounded up.
     fn waiting(self, app: &App) -> u16 {
-        if app.set.pin_wait == 0 {
+        if app.pin_wait == 0 {
             return 0;
         }
-        let left = app.set.pin_wait.wrapping_sub(Pin::secs(app)) as i16;
-        left.max(0) as u16
+        let gone = (app.now.wrapping_sub(app.pin_wait) as i32).max(0) as u32; // started at 1 ms when the clock read 0
+        WAIT_MS.saturating_sub(gone).div_ceil(1000) as u16
     }
 
     fn digit(self, i: usize) -> u8 {
@@ -176,7 +172,7 @@ impl Pin {
             return again.put(app);
         }
         if self.value() == app.set.pin && self.n == app.set.pin_len {
-            app.set.pin_misses = 0;
+            app.pin_misses = 0;
             match self.purpose {
                 UNLOCK => {
                     app.unlock();
@@ -255,7 +251,7 @@ impl App {
             && digits.iter().all(u8::is_ascii_digit)
             && digits.iter().fold(0u32, |v, &d| v * 10 + (d - b'0') as u32) == self.set.pin;
         if ok {
-            self.set.pin_misses = 0;
+            self.pin_misses = 0;
             return RemotePin::Ok;
         }
         if self.pin_miss() {
@@ -266,17 +262,23 @@ impl App {
         RemotePin::Wrong
     }
 
-    /// PIN-3: one more miss; the third starts the wait (true then).
+    /// PIN-3: one more miss; the third starts the wait (true then). RAM only, never the settings: a saved wait
+    /// outlived the power cycle that resets it (0.9.9 to-do, the ~800 s lockout).
     fn pin_miss(&mut self) -> bool {
-        let now = Pin::secs(self);
-        let s = &mut self.set;
-        s.pin_misses += 1;
-        if s.pin_misses >= TRIES {
-            s.pin_misses = 0;
-            s.pin_wait = now.wrapping_add(WAIT_S).max(1);
+        self.pin_misses += 1;
+        if self.pin_misses >= TRIES {
+            self.pin_misses = 0;
+            self.pin_wait = self.now.max(1);
             return true;
         }
         false
+    }
+
+    /// PIN-3: the wait over, forgotten, so the clock wrapping round never brings it back.
+    pub(crate) fn pin_wait_tick(&mut self) {
+        if self.pin_wait != 0 && self.now.wrapping_sub(self.pin_wait) as i32 >= WAIT_MS as i32 {
+            self.pin_wait = 0;
+        }
     }
 }
 

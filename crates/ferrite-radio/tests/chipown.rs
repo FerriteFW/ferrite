@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 fn model(owner: Use, writer: Writer) -> ferrite_radio::chipsim::ModelBus {
     let mut r = Regs::new();
     (r.owner, r.writer) = (owner, writer);
-    ferrite_radio::chipsim::ModelBus(r)
+    ferrite_radio::chipsim::ModelBus(r, 0, None)
 }
 
 const SETUP: TxSetup = TxSetup { freq: 14_652_000, narrow: false, tone: 885, tone_dev: 0x50, mic: 0x2C, pre: ferrite_core::vox::PRE_STOCK };
@@ -189,8 +189,8 @@ fn tx_49_1_pager_tone_and_a_page_after_ptt() {
     assert_eq!(s.decoder_on(0), Some(Use::Pager));
     ok(&mut s, &[Ev::KeyUp(Key::Ptt, 0)]);
     assert!(!s.regs(0).tones() && !s.regs(0).modem());
-    ok(&mut s, &[Ev::Unkey, Ev::Tick]);
-    assert_eq!(s.decoder_on(0), Some(Use::Pager), "one tick after the unkey");
+    ok(&mut s, &[Ev::Unkey, Ev::Tick, Ev::Tick]);
+    assert_eq!(s.decoder_on(0), Some(Use::Pager), "the tick after the unkey's retune");
 }
 
 /// TX-49.1: SAME's modem likewise, with a beacon key-up.
@@ -202,7 +202,7 @@ fn tx_49_1_same_after_a_beacon() {
     assert_eq!(s.decoder_on(0), Some(Use::Same));
     ok(&mut s, &[Ev::KeyUp(Key::Beacon, 0)]);
     assert!(!s.regs(0).modem() && !s.regs(0).tones());
-    ok(&mut s, &[Ev::Unkey, Ev::Tick]);
+    ok(&mut s, &[Ev::Unkey, Ev::Tick, Ev::Tick]);
     assert_eq!(s.decoder_on(0), Some(Use::Same));
 }
 
@@ -226,7 +226,7 @@ fn xb_337_pager_after_the_repeater() {
     s.settle().unwrap();
     ok(&mut s, &[Ev::Mode(Some(Excl::Crossband)), Ev::Tick]);
     assert!(!s.regs(0).modem(), "parked");
-    ok(&mut s, &[Ev::KeyUp(Key::Crossband, 0), Ev::Unkey, Ev::Mode(None), Ev::Tick]);
+    ok(&mut s, &[Ev::KeyUp(Key::Crossband, 0), Ev::Unkey, Ev::Mode(None), Ev::Tick, Ev::Tick]);
     assert_eq!(s.decoder_on(0), Some(Use::Pager));
 }
 
@@ -239,7 +239,7 @@ fn tx_49_2_satellite_key_up_takes_same() {
     s.settle().unwrap();
     ok(&mut s, &[Ev::Mode(Some(Excl::Satellite)), Ev::Tick, Ev::KeyUp(Key::Satellite, 0)]);
     assert!(!s.regs(0).modem());
-    ok(&mut s, &[Ev::Unkey, Ev::Mode(None), Ev::Tick]);
+    ok(&mut s, &[Ev::Unkey, Ev::Mode(None), Ev::Tick, Ev::Tick]);
     assert_eq!(s.decoder_on(0), Some(Use::Same));
 }
 
@@ -263,7 +263,7 @@ fn tx_49_3_dtmf_off_never_wipes_the_pager() {
 #[test]
 fn dec_6_dtmf_gives_same_its_chip() {
     let mut s = tuned_both();
-    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: true, kind: 0 }, Ev::Tick, Ev::Tick]);
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: true, kind: 0 }, Ev::Tick, Ev::Tick, Ev::Tick]);
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Same), Some(Use::Dtmf)));
 }
 
@@ -291,7 +291,7 @@ fn snd_11_1_beep_leaves_the_decoders() {
     s.settle().unwrap();
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Pager), Some(Use::Same)));
     let before = [s.regs(0).clone(), s.regs(1).clone()];
-    ok(&mut s, &[Ev::Beep]);
+    ok(&mut s, &[Ev::Beep(false)]);
     for n in 0..2u8 {
         let (a, b) = (&before[n as usize], s.regs(n));
         for r in [reg::POWER, reg::TONE, reg::FSK_MODE, reg::FSK_CTRL, reg::DTMF] {
@@ -302,7 +302,7 @@ fn snd_11_1_beep_leaves_the_decoders() {
     ok(&mut s, &[Ev::Tick]);
     assert_eq!(s.own, owners, "nobody set up again");
     let mut s = tuned_both();
-    ok(&mut s, &[Ev::Beep]);
+    ok(&mut s, &[Ev::Beep(false)]);
     assert_eq!((s.decoder_on(0), s.decoder_on(1)), (Some(Use::Dtmf), Some(Use::Dtmf)));
 }
 
@@ -312,7 +312,7 @@ fn snd_11_no_beep_while_keyed() {
     let mut s = tuned_both();
     ok(&mut s, &[Ev::KeyUp(Key::Ptt, 0)]);
     let w = [s.regs(0).writes, s.regs(1).writes];
-    ok(&mut s, &[Ev::Beep]);
+    ok(&mut s, &[Ev::Beep(false)]);
     assert_eq!(w, [s.regs(0).writes, s.regs(1).writes]);
 }
 
@@ -423,6 +423,7 @@ fn tx_49_random_sequences() {
         Reach::KeyedTone,
         Reach::DeafChecked,
         Reach::OpenChanged,
+        Reach::Heard,
     ] {
         let n = REACHED[r as usize].load(Relaxed);
         assert!(n >= 20, "{r:?} reached only {n} times");
@@ -536,9 +537,9 @@ fn sql_18_10_open_chip_retuned_to_a_slot_set_up_otherwise_doesnt_click() {
             ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }]);
             s.settle().unwrap();
             match how {
-                0 => ok(&mut s, &[Ev::Audio { chip: 0, open: true }]),
-                1 => ok(&mut s, &[Ev::Speaker(true)]),
-                2 => ok(&mut s, &[Ev::Bcast(true)]),
+                0 => ok(&mut s, &[Ev::Signal { slot: 0, open: true, toned: true }, Ev::Tick]), // heard: its route open
+                1 => ok(&mut s, &[Ev::Signal { slot: 2, open: true, toned: true }, Ev::Tune { chip: 1, slot: Some(2), wx: false, kind: 0 }, Ev::Tick]), // C heard on chip 1: the speaker on
+                2 => ok(&mut s, &[Ev::Bcast(true), Ev::Tick]),
                 _ => {} // closed
             }
             let offs = s.regs(0).dac_offs;
@@ -555,9 +556,9 @@ fn sql_18_10_open_chip_retuned_to_a_slot_set_up_otherwise_doesnt_click() {
     let mut s = Sim::new();
     ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }, Ev::Aprs(true)]);
     s.settle().unwrap();
-    ok(&mut s, &[Ev::Audio { chip: 0, open: true }]);
+    ok(&mut s, &[Ev::Signal { slot: 0, open: true, toned: true }, Ev::Tick]);
     let offs = s.regs(0).dac_offs;
-    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tick]);
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Signal { slot: C, open: true, toned: true }, Ev::Tick]);
     assert_eq!(s.regs(0).dac_offs, offs);
     assert_eq!(s.regs(0).read(reg::AF_FILTERS), chip::DATA_RX_AF);
 }
@@ -569,7 +570,7 @@ fn sql_18_10_kept_chip_after_the_other_chips_key_up() {
     let mut s = Sim::new();
     ok(&mut s, &[Ev::Aprs(true), Ev::Tune { chip: 0, slot: Some(C), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: false, kind: 0 }]);
     s.settle().unwrap();
-    ok(&mut s, &[Ev::KeyUp(Key::Ptt, 1), Ev::Speaker(true)]);
+    ok(&mut s, &[Ev::Signal { slot: C, open: true, toned: true }, Ev::Tick, Ev::KeyUp(Key::Ptt, 1)]);
     assert_eq!(s.regs(0).mode(), ChipMode::Rx, "kept");
     let offs = s.regs(0).dac_offs;
     ok(&mut s, &[Ev::Unkey, Ev::Tick]);
@@ -617,3 +618,4 @@ fn tx_46_key_up_and_unkey_reg30_unchanged() {
         assert_eq!(b.0, [0, step, 0xC1FE, step, 0xC3FA, step, 0xC1FE, step, 0xC3FA, 0], "narrow {narrow}");
     }
 }
+

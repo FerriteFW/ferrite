@@ -146,6 +146,10 @@ impl Data for RadioData {
         self.aprs.room()
     }
 
+    fn next_msg_id(&self) -> Option<u8> {
+        Some(self.aprs.next_id())
+    }
+
     fn notices(&self) -> u16 {
         self.aprs.notices()
     }

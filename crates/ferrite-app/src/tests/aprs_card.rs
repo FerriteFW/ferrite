@@ -599,6 +599,108 @@ fn traffic_page_lists_every_packet() {
     assert!(matches!(a.app.screen(), Screen::AprsTraffic(_)), "back to Traffic, not {}", a.app.screen().name());
 }
 
+/// APRS-59.9, APRS-3.1 (ferrite#316): a packet coming in leaves what is being read where it is: Traffic's
+/// selection stays on its packet (not its place in the list), and a station's page opened from it stays on that
+/// station though the new packet's station goes to the top of the heard list; so does the heard list's selection.
+#[test]
+fn traffic_and_heard_follow_the_packet_picked() {
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.tick();
+    a.c_active();
+    a.press(Key::Menu, 100);
+    a.press(Key::Digit(8), 100);
+    a.press(Key::Down, 100);
+    a.press(Key::Down, 100);
+    let picked = |a: &A| match a.app.screen() {
+        Screen::AprsTraffic(t) => a.s.traffic().unwrap().get(t.cur.sel).map(|r| (r.src, r.kind)),
+        _ => None,
+    };
+    let before = picked(&a).unwrap();
+    let n = a.s.traffic().unwrap().len();
+    // a station heard: a new packet at the top of Traffic, and its station at the top of the heard list
+    let mut now = 10;
+    while a.s.traffic().unwrap().len() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(picked(&a), Some(before), "Traffic: still the packet picked");
+    assert!(matches!(a.app.screen(), Screen::AprsTraffic(t) if t.cur.sel == 3), "one place down");
+    // OK: its station's page; another station heard: still the same station
+    a.press(Key::Menu, 100);
+    let shown = |a: &A| match a.app.screen() {
+        Screen::Aprs(s) if s.station => a.s.station(s.cur.sel).map(|s| s.call),
+        _ => None,
+    };
+    let call = shown(&a).unwrap();
+    assert_eq!(call, before.0);
+    let n = a.s.stations();
+    while a.s.stations() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(shown(&a), Some(call), "the station's page: still that station");
+    // BACK: the heard list, its selection on that station too; and after one more heard
+    a.press(Key::Exit, 100);
+    let sel = |a: &A| match a.app.screen() {
+        Screen::Aprs(s) if !s.station => a.s.station(s.cur.sel).map(|s| s.call),
+        _ => None,
+    };
+    assert_eq!(sel(&a), Some(call));
+    let n = a.s.stations();
+    while a.s.stations() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(sel(&a), Some(call), "the heard list: still that station");
+    // a key moves it as ever
+    a.press(Key::Down, 100);
+    assert_ne!(sel(&a), Some(call));
+}
+
+/// APRS-5.3 (ferrite#321): a Mic-E station's status shows on its Traffic row (`position · En route`) and as a
+/// Status row on its page; a station without one keeps its page's rows.
+#[test]
+fn mic_e_status_in_traffic_and_on_the_station() {
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.tick();
+    a.c_active();
+    // the sample's second new station, a car, is a Mic-E one, En route
+    let mut now = 10;
+    while !a.s.station(0).is_some_and(|s| s.mic_e != 0) {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+        assert!(now < 1000);
+    }
+    let call = a.s.station(0).unwrap().call;
+    a.press(Key::Menu, 100);
+    a.press(Key::Digit(8), 100);
+    let lines = |a: &A| {
+        let dev = Device::default();
+        let mut l = crate::term::cmd::Line::new();
+        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
+    };
+    let r = lines(&a);
+    let row = format!("traffic \"{}\" \"position · En route", String::from_utf8_lossy(call.as_bytes()));
+    assert!(r.iter().any(|l| l.starts_with(&row)), "{row}: {r:?}");
+    assert!(!r.iter().any(|l| l.contains("Off duty") || l.matches("En route").count() > 1), "{r:?}");
+    // its page: a Status row
+    a.press(Key::Menu, 100);
+    assert!(matches!(a.app.screen(), Screen::Aprs(s) if s.station), "{}", a.app.screen().name());
+    a.fb();
+    let with = a.app.drawn.table_end;
+    // the next station down (not Mic-E): one row fewer
+    a.press(Key::Down, 100);
+    assert!(matches!(a.app.screen(), Screen::Aprs(s) if s.station && a.s.station(s.cur.sel).is_some_and(|s| s.mic_e == 0)));
+    a.fb();
+    let without = a.app.drawn.table_end;
+    assert!(with > without, "a Status row: {with} vs {without}");
+}
+
 /// SQL-19, SQL-19.4: the APRS squelch's counts in the card's readback.
 #[test]
 fn aprs_squelch_counts_in_the_readback() {

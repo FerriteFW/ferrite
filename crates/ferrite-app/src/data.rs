@@ -130,6 +130,8 @@ pub struct Station {
     pub fx25: Option<u8>,
     /// APRS-5.2: the radio its Mic-E device codes named, an index into `uaprs::parse::MIC_E_DEVICES`.
     pub device: Option<u8>,
+    /// APRS-5.3: its Mic-E status ([`crate::aprs::mic_e_code`]; 0: not a Mic-E report).
+    pub mic_e: u8,
 }
 
 /// A message's state (APRS-6, APRS-13, APRS-34).
@@ -604,6 +606,10 @@ pub trait Data {
     /// APRS-13.3: the APRS task has room for one more of our messages (it tries four at once).
     fn send_room(&self) -> bool {
         true
+    }
+    /// APRS-13.8: the number the APRS task gives our next message, kept with it in the store; None: no APRS task.
+    fn next_msg_id(&self) -> Option<u8> {
+        None
     }
     /// Quick message i as the owner wrote it (TEXT-7), kept with the APRS store; None: the factory text.
     fn quick(&self, _i: usize) -> Option<Buf<67>> {

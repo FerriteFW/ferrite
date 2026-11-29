@@ -654,8 +654,13 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Options(o) => {
             let all = opts::rows(o.of);
+            let bad = opts::malformed(o.of, cx.store.data()); // APRS-59.10
             for (i, (label, act, _)) in all.iter().enumerate() {
-                let v: &[u8] = if matches!(act, opts::Act::Open(_)) { b">" } else { b"" };
+                let v: &[u8] = match act {
+                    opts::Act::Open(screens::nav::Dest::AprsTraffic) if bad.0 > 0 => bad.1.as_bytes(),
+                    opts::Act::Open(_) => b">",
+                    _ => b"",
+                };
                 row(d, i as u8 + 1, label.as_bytes(), v, i as u8 == o.row, false, false);
             }
             row(d, 0, b"Full menu", b">", false, false, false);
@@ -663,6 +668,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             let h = crate::text::load(h);
             if o.confirm {
                 ask(d, label.as_bytes(), b"?", h.as_bytes());
+            } else if bad.0 > 0 && matches!(all[o.row as usize % all.len()].1, opts::Act::Open(screens::nav::Dest::AprsTraffic)) {
+                help(d, opts::title(o.of), bad.2.as_bytes());
             } else {
                 help(d, opts::title(o.of), h.as_bytes());
             }

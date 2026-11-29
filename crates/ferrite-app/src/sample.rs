@@ -203,6 +203,8 @@ pub fn owner_card(s: &mut Settings) {
 
 /// The sample radio's records. Cells hold what requests change.
 pub struct Sample {
+    /// APRS-59.10: the packets dropped as malformed, and the last one's reason (tests set it).
+    pub malformed: Cell<(u16, &'static str)>,
     /// The sample channels, then room for the ones the app saves.
     chans: [Cell<Option<Channel>>; CHANNELS.len() + 16],
     /// Recent (CHAN-25).
@@ -339,6 +341,7 @@ impl Sample {
             skips_gone: Cell::new(0),
             kiss: Cell::new((0, 0)),
             heard_cleared: Cell::new(false),
+            malformed: Cell::new((0, "")),
             version: Cell::new(1),
             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false })),
             call: Cell::new(Some(txt("VA7FER-9"))),
@@ -648,6 +651,9 @@ impl Data for Sample {
     }
     fn kiss_counts(&self) -> (u16, u16) {
         self.kiss.get()
+    }
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        self.malformed.get()
     }
 
     fn contacts(&self) -> u16 {

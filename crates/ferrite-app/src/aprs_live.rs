@@ -441,6 +441,26 @@ pub struct AprsLive {
     notices: [Cell<Option<NoticeRec>>; NOTICES],
     /// APRS-59: the packets heard lately, every kind (a byte ring, [`crate::aprs_traffic::TRAFFIC_BYTES`]).
     traffic: Traffic,
+    /// APRS-59.10: packets dropped as malformed since power-on, and the last one's reason ([`MALFORMED`]).
+    malformed: Cell<(u16, u8)>,
+}
+
+/// APRS-59.10: why a packet with a good checksum was dropped: its AX.25 frame doesn't read, its information field
+/// is longer than APRS allows, or the APRS packet in it doesn't read ([`parse::Error`], in its order).
+pub const MALFORMED: [&str; 10] = ["not AX.25", "too long", "too short", "bad position", "bad symbol", "bad Mic-E", "bad message", "bad object", "bad NMEA", "bad timestamp"];
+
+fn malformed_why(e: parse::Error) -> u8 {
+    use parse::Error::*;
+    match e {
+        Short => 2,
+        Position => 3,
+        Symbol => 4,
+        MicE => 5,
+        Message => 6,
+        Object => 7,
+        Nmea => 8,
+        Timestamp => 9,
+    }
 }
 
 /// APRS-6.4: how many messages to everyone are kept, and for how long they show.
@@ -511,6 +531,7 @@ impl AprsLive {
             readings: Cell::new((0, None, 0)),
             notices: [const { Cell::new(None) }; NOTICES],
             traffic: Traffic::new(),
+            malformed: Cell::new((0, 0)),
         }
     }
 
@@ -682,6 +703,17 @@ impl AprsLive {
         self.traffic.clear(); // APRS-59.5
     }
 
+    /// APRS-59.10: a packet dropped as malformed, `why` an index into [`MALFORMED`].
+    fn drop_malformed(&self, why: u8) {
+        self.malformed.set((self.malformed.get().0.saturating_add(1), why));
+    }
+
+    /// APRS-59.10: the packets dropped as malformed since power-on, and the last one's reason ("" with none).
+    pub fn malformed(&self) -> (u16, &'static str) {
+        let (n, why) = self.malformed.get();
+        (n, if n == 0 { "" } else { MALFORMED[why as usize % MALFORMED.len()] })
+    }
+
     /// APRS-59: the packets heard lately (the Traffic page, the station screen's Message line).
     pub fn traffic(&self) -> &Traffic {
         &self.traffic
@@ -851,9 +883,13 @@ impl AprsLive {
         self.now_s.set(now_s);
         self.traffic.set_now(now_s);
         let mut rx = Rx::default();
-        let Some(f) = Frame::parse(frame) else { return rx };
+        let Some(f) = Frame::parse(frame) else {
+            self.drop_malformed(0); // APRS-59.10
+            return rx;
+        };
         if f.info.len() > INFO_MAX {
-            return rx; // APRS-25
+            self.drop_malformed(1); // APRS-25, APRS-59.10
+            return rx;
         }
         let my = Address::from_text(me);
         if my.is_some_and(|m| f.src.same(&m)) {
@@ -904,6 +940,9 @@ impl AprsLive {
         dest[..dc.len()].copy_from_slice(dc);
         let parsed = parse::parse(&dest[..dc.len()], f.info);
         self.traffic_in(&parsed, !via.is_empty(), &call); // APRS-59
+        if let Err(e) = parsed {
+            self.drop_malformed(malformed_why(e)); // APRS-59.10: the station is heard, its packet isn't read
+        }
         match parsed {
             Ok(p @ (Packet::Position { pos, comment, .. } | Packet::Object { pos, comment, .. } | Packet::Item { pos, comment, .. })) => {
                 (d.device, d.mic_e) = match p {
@@ -1801,6 +1840,33 @@ mod tests {
         let (f, n) = frame(b"VE7LSE-9", b"APRS", &[], b">QRT");
         a.receive(&f[..n], 30, b"VE3XYZ", &AprsCfg::DEFAULT);
         assert_eq!(a.station(0).unwrap().device, Some(25));
+    }
+
+    /// APRS-59.10 (ferrite#243): a packet with a good checksum that doesn't read is counted, with its reason: a
+    /// frame that isn't AX.25, an information field longer than APRS allows, an APRS packet that doesn't parse (its
+    /// station still heard); packets that read aren't counted. RAM only, since power-on.
+    #[test]
+    fn aprs_59_10_malformed_counted() {
+        let a = AprsLive::new();
+        let cfg = AprsCfg::DEFAULT;
+        assert_eq!(a.malformed(), (0, ""));
+        let (f, n) = frame(b"VA3RTX", b"APRS", &[], b"!4525.51N/07541.41W-");
+        a.receive(&f[..n], 1, b"VE3XYZ", &cfg);
+        assert_eq!(a.malformed().0, 0, "a good one");
+        a.receive(&[0x40; 9], 2, b"VE3XYZ", &cfg);
+        assert_eq!(a.malformed(), (1, "not AX.25"));
+        let (f, n) = frame(b"SQ5E-9", b"U2QRZ6", &[], b"`0W5mrj>/"); // a digit after a blank
+        a.receive(&f[..n], 3, b"VE3XYZ", &cfg);
+        assert_eq!(a.malformed(), (2, "bad Mic-E"));
+        assert!(a.stations() == 2, "its station heard all the same");
+        let (f, n) = frame(b"VE3KPW-9", b"APRS", &[], b":VA7FER");
+        a.receive(&f[..n], 4, b"VE3XYZ", &cfg);
+        assert_eq!(a.malformed(), (3, "bad message"));
+        let long = [b'>'; INFO_MAX + 1];
+        let mut f = [0u8; 512];
+        let n = Frame::new(Address::from_text(b"VE3KPW-9").unwrap(), Address::from_text(b"APRS").unwrap(), &[], &long).unwrap().write(&mut f).unwrap();
+        a.receive(&f[..n], 5, b"VE3XYZ", &cfg);
+        assert_eq!(a.malformed(), (4, "too long"));
     }
 
     /// APRS-5.3 (ferrite#321): a Mic-E report's status (its three message bits in the destination) is kept with

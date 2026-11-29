@@ -701,6 +701,37 @@ fn mic_e_status_in_traffic_and_on_the_station() {
     assert!(with > without, "a Status row: {with} vs {without}");
 }
 
+/// APRS-59.10 (ferrite#243): the APRS list (hold MENU) counts the packets dropped as malformed on its Traffic row
+/// ("3 malformed" for ">"), and Traffic's help says the last one's reason; with none, the row is as ever.
+#[test]
+fn aprs_59_10_malformed_on_the_aprs_list() {
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.tick();
+    a.c_active();
+    a.press(Key::Menu, 100);
+    let lines = |a: &A| {
+        let dev = Device::default();
+        let mut l = crate::term::cmd::Line::new();
+        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
+    };
+    assert!(lines(&a).iter().any(|l| l == r#"row 8 "Traffic" ">""#), "{:?}", lines(&a));
+    a.s.malformed.set((3, "bad Mic-E"));
+    a.fb();
+    let r = lines(&a);
+    assert!(r.iter().any(|l| l == r#"row 8 "Traffic" "3 malformed""#), "{r:?}");
+    // on Traffic: the help says the last one's reason
+    while !lines(&a).iter().any(|l| l.starts_with(r#"row 8 "Traffic""#) && l.ends_with(" sel")) {
+        a.press(Key::Up, 100);
+    }
+    a.fb();
+    let r = lines(&a);
+    assert!(r.iter().any(|l| l.starts_with("help ") && l.ends_with(r#""3 malformed since power-on, the last: bad Mic-E""#)), "{r:?}");
+    // the longest it can be fits the help box's two lines
+    a.s.malformed.set((u16::MAX, "bad timestamp"));
+    a.fb();
+}
+
 /// SQL-19, SQL-19.4: the APRS squelch's counts in the card's readback.
 #[test]
 fn aprs_squelch_counts_in_the_readback() {

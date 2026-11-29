@@ -2552,6 +2552,9 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     fn kiss_counts(&self) -> (u16, u16) {
         self.extra.kiss_counts()
     }
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        self.extra.aprs_malformed()
+    }
     fn messages(&self) -> u16 {
         (0..self.msgs.len()).filter(|&i| self.msgs.seq(i).is_some_and(|s| !self.gone(s))).count() as u16
     }

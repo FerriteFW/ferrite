@@ -159,7 +159,7 @@ impl View for Log {
         let rows = self.cur.rows(n, ROWS2, &k, |row, i| {
             if let Some(e) = data.event(i) {
                 let (mut t, mut sub, mut time, mut f) = (Buf::<24>::new(), Buf::<48>::new(), Buf::<12>::new(), Buf::<16>::new());
-                title(&e, &mut t);
+                title(&e, &mut t, true);
                 summary(&e, &mut sub);
                 clock_text(cx.dev.clock_min, e.ago_s, &mut time);
                 mhz_text(e.freq, &mut f);
@@ -201,13 +201,14 @@ fn is_distress(e: &Event) -> bool {
     e.src == Src::Dsc && e.x == 3
 }
 
-/// The row's title: who or what.
-fn title(e: &Event, b: &mut Buf<24>) {
+/// The row's title: who or what. On a list's row a page's capcode is the number alone (DEC-22: the row's tag says
+/// POCSAG); the detail names it.
+fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
         Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
         Src::Pocsag => {
-            let _ = uwrite!(b, "Capcode {}", e.id);
+            let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
         }
         Src::Same => b.push(same(e.text.as_bytes()).event.as_bytes()),
         Src::Dsc => {
@@ -314,7 +315,7 @@ fn same(h: &[u8]) -> Same<'_> {
 /// C2: the event's fields by type (chapter 27, "Event detail").
 fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelStore>) {
     let (mut t, mut time, mut age) = (Buf::<24>::new(), Buf::<12>::new(), Buf::<12>::new());
-    title(e, &mut t);
+    title(e, &mut t, false);
     clock_text(cx.dev.clock_min, e.ago_s, &mut time);
     age_text(e.ago_s, &mut age);
     let top = Row2 { tag: e.src.name().as_bytes(), title: t.as_bytes(), big: e.src == Src::Aprs, right: time.as_bytes(), sub: e.src_text(), tag_w: 58, ..Row2::default() };

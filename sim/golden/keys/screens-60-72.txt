@@ -542,7 +542,7 @@ MENU       -> ACARS message
 BACK       -> Home | AcarsRx(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
-LEFT       -> = | AcarsRx(13690000)
+LEFT       -> = | AcarsRx(14652000)
 RIGHT      -> = | AcarsRx(13172500)
 ABC        -> =
 V/M        -> =
@@ -564,7 +564,7 @@ hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | AcarsRx(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
-hold LEFT  -> = | AcarsRx(13690000); AcarsRx(13145000); AcarsRx(13045000); AcarsRx(12912500); AcarsRx(13002500)
+hold LEFT  -> = | AcarsRx(14652000); AcarsRx(13152500); AcarsRx(13182500); AcarsRx(13690000); AcarsRx(13145000)
 hold RIGHT -> = | AcarsRx(13172500); AcarsRx(13002500); AcarsRx(12912500); AcarsRx(13045000); AcarsRx(13145000)
 hold ABC   -> =
 hold V/M   -> =

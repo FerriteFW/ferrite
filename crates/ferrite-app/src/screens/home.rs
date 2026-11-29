@@ -398,7 +398,8 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         // APRS-17.2.3: our last beacon's fate; before any beacon this power-on a third station (beacons alone: the
         // interval and the position's source).
         let third = if msg { 1 } else { 2 };
-        let (ft, fc) = if !k.fate.is_empty() && !kiss {
+        // DEC-20.1: the pager's third row counts its hidden pages
+        let (ft, fc) = if !k.fate.is_empty() && (!kiss || k.holder == Holder::Pager) {
             (k.fate.as_bytes(), if k.fate_warn { AMBER } else { SUB })
         } else {
             (&b""[..], SUB)

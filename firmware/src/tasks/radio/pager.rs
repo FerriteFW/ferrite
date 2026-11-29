@@ -107,6 +107,15 @@ impl Radio {
     /// search) has the chips, and its tick runs instead of [`Self::pager_tick`]: the modem goes off on the pager's
     /// chip (still tuned), so the mode doesn't receive through a chip armed for pages. The pager sets it up again on
     /// the next tick back at home (its chip then differs).
+    /// TX-49.1: chip `n` is keyed; if it was the pager's, the page in progress ends and the modem is set up again
+    /// after the unkey.
+    #[cfg(feature = "tx")]
+    pub(super) fn pager_keyed(&mut self, n: u8) {
+        if self.pager.chip == Some(n) {
+            self.pager_park();
+        }
+    }
+
     pub(super) fn pager_park(&mut self) {
         let Some(n) = self.pager.chip.take() else { return };
         if self.tuned[n as usize].is_some() {

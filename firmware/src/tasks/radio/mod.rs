@@ -243,6 +243,9 @@ struct Radio {
     /// Bench: when each chip was last retuned, and whether its bit has read open since (the squelch timing log).
     #[cfg(feature = "bench")]
     sq_tuned: [(u32, bool); 2],
+    /// Bench: when each chip's squelch bit first read closed while receive was still open (the close timing log).
+    #[cfg(feature = "bench")]
+    sq_bit_shut: [Option<u32>; 2],
     /// SQL-18.8: each chip's tone match, held through a short loss.
     tone_hold: [ferrite_core::softsq::ToneHold; 2],
     /// SQL-17: each chip's squelch open delay as last written (true: 0, for a scan step or the strip's look; false:
@@ -839,6 +842,8 @@ pub async fn task() {
         chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
         #[cfg(feature = "bench")]
         sq_tuned: [(0, false); 2],
+        #[cfg(feature = "bench")]
+        sq_bit_shut: [None; 2],
         tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
         open_fast: [None; 2],
         data_rx: [None; 2],

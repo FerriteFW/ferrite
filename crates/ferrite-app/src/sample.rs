@@ -282,7 +282,7 @@ impl Sample {
 
     pub fn new() -> Self {
         let s = Self::blank();
-        crate::acars::sample::feed(&s.acars, usize::MAX, 0, 0);
+        crate::acars::sample::feed(&s.acars, usize::MAX, crate::acars::FREQS[0], 0);
         // APRS-59: Traffic's made-up packets, at their ages before the start
         let t = &s.aprs.traffic;
         for &(ago_s, kind, src, to, text, times) in &TRAFFIC {

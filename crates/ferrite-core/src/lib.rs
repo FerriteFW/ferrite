@@ -16,6 +16,7 @@ pub mod acc;
 pub mod airlines;
 pub mod audio;
 pub mod battery;
+pub mod flashstats;
 pub mod chipid;
 pub mod clocktree;
 pub mod cmdq;

@@ -605,6 +605,10 @@ pub trait Data {
     fn send_room(&self) -> bool {
         true
     }
+    /// APRS-13.8: the number the APRS task gives our next message, kept with it in the store; None: no APRS task.
+    fn next_msg_id(&self) -> Option<u8> {
+        None
+    }
     /// Quick message i as the owner wrote it (TEXT-7), kept with the APRS store; None: the factory text.
     fn quick(&self, _i: usize) -> Option<Buf<67>> {
         None

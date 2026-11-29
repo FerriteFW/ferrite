@@ -768,6 +768,17 @@ impl AprsLive {
         true
     }
 
+    /// APRS-13.8: the number our next message gets (1 to 99), so the store keeps it with the message.
+    pub fn next_id(&self) -> u8 {
+        self.next_id.get()
+    }
+
+    /// APRS-13.8: our numbers go on after `last`, the newest stored with one of our messages (at power-on), so
+    /// they don't start again at 1 and look like a message a station has had already.
+    pub fn after_id(&self, last: u8) {
+        self.next_id.set(if (1..99).contains(&last) { last + 1 } else { 1 });
+    }
+
     /// APRS-13.3: room for one more of our messages.
     pub fn room(&self) -> bool {
         self.out.iter().any(|o| o.get().is_none())

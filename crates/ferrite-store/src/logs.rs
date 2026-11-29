@@ -358,6 +358,14 @@ pub fn msg_same(b: &[u8; REC as usize], peer: &Buf<10>, id: &Buf<5>, txt: &Buf<6
     b[11] != 0 && !id.is_empty() && text::<5>(&b[NUMBER]) == *id && text::<10>(&b[12..22]) == *peer && text::<67>(&b[22..89]) == *txt
 }
 
+/// APRS-13.8: the number kept with our message `b` (1 to 99); None for a message to us, or one stored without
+/// a number (before APRS-13.8, or with no APRS task).
+pub fn msg_out_id(b: &[u8; REC as usize]) -> Option<u8> {
+    let n = text::<5>(&b[NUMBER]);
+    let d = n.as_bytes();
+    (b[11] == 0 && !d.is_empty() && d.len() <= 2 && d.iter().all(u8::is_ascii_digit)).then(|| d.iter().fold(0u8, |a, &c| a * 10 + (c - b'0')))
+}
+
 /// Message record `b`, `ago_s` its age ([`Ring::ago`]).
 pub fn msg_decode(b: &[u8; REC as usize], ago_s: u32) -> Message {
     let inbound = b[11] != 0;

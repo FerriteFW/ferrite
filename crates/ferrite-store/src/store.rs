@@ -247,6 +247,8 @@ pub struct FlashStore<N: Nor, D: Data> {
     /// APRS-46.1: the message ring's deleted records, a bit per slot (seq % its capacity), kept from the
     /// records' marks at mount so the list skips them without reading flash.
     msgs_gone: Cell<[u32; MSGS_GONE_WORDS]>,
+    /// APRS-13.8: the number of our newest message stored with one, as found at mount.
+    last_out: Cell<Option<u8>>,
     /// The heard list's rows (APRS-4).
     heard: Ring,
     wps: Waypoints,
@@ -313,6 +315,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             events: Ring::new(EVENT_LOG.start, EVENT_LOG.end, logs::EVENT_END),
             msgs: Ring::new(MESSAGES.start, MESSAGES.end, logs::MSG_END),
             msgs_gone: Cell::new([0; MSGS_GONE_WORDS]),
+            last_out: Cell::new(None),
             heard: Ring::new(HEARD.start, HEARD.end, logs::HEARD_END),
             wps: Waypoints::new(WAYPOINTS.start),
             contacts: Contacts::new(CONTACTS.start),
@@ -390,12 +393,16 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 }
             }
         }
-        // APRS-46.1: which records were deleted
+        // APRS-46.1: which records were deleted; APRS-13.8: the newest number of ours, read in the same pass
         self.msgs_gone.set([0; MSGS_GONE_WORDS]);
+        self.last_out.set(None);
         for i in 0..self.msgs.len() {
             if let (Some(seq), Some(b)) = (self.msgs.seq(i), self.msgs.read(&self.f, i)) {
                 if logs::msg_deleted(&b) {
                     self.set_gone(seq, true);
+                }
+                if self.last_out.get().is_none() {
+                    self.last_out.set(logs::msg_out_id(&b));
                 }
             }
         }
@@ -1940,8 +1947,23 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// An APRS message: for us (`inbound`, unread) or ours (pending, the APRS task tries it); `ago_s` dates it
     /// back from now (the simulator's sample).
+    /// APRS-13.8: ours keeps the number the APRS task gives it next (it is saved just before the task takes it),
+    /// in the same write: no write more per message.
     pub fn message_in(&self, inbound: bool, peer: &[u8], text: &[u8], ago_s: u32) -> bool {
-        self.ok() && self.submit(Job::Msg { inbound, peer: Buf::from(peer), text: Buf::from(text), id: Buf::new(), to: Buf::new(), ago_s })
+        let mut id = Buf::new();
+        if let Some(n) = self.extra.next_msg_id().filter(|_| !inbound) {
+            if n >= 10 {
+                id.push(&[b'0' + n / 10]);
+            }
+            id.push(&[b'0' + n % 10]);
+        }
+        self.ok() && self.submit(Job::Msg { inbound, peer: Buf::from(peer), text: Buf::from(text), id, to: Buf::new(), ago_s })
+    }
+
+    /// APRS-13.8: the number of our newest stored message that has one, as found at mount (deleted ones count:
+    /// their number was used), for the APRS task's numbers to go on from at power-on. None: none stored.
+    pub fn last_sent_id(&self) -> Option<u8> {
+        self.last_out.get()
     }
 
     /// A message to us with its sender's message number `id` (empty: none), kept for APRS-32's check after a power

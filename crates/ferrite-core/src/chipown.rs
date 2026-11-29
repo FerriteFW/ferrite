@@ -61,7 +61,8 @@ impl Use {
         }
     }
 
-    /// How this user's set-up is turned off. Transmit has none here: its unkey ends its own tones and mode.
+    /// How this user's set-up is turned off when another takes the chip. Transmit has none: nobody takes a chip
+    /// from it, and its unkey ends its own ([`Owners::release_tx`]).
     pub const fn off(self) -> Option<Off> {
         match self {
             Use::Dtmf => Some(Off::Dtmf),
@@ -173,14 +174,20 @@ impl Owners {
         me.off()
     }
 
-    /// TX-49.2: any unkey (release, cut, a refusal after the set-up, a crossband pass's end). The unkey's own
-    /// steps end transmit's tones and mode; the receive tick after it tunes the chip and the decoders set up again.
-    pub fn release_tx(&mut self) {
+    /// TX-49.2: any unkey (release, cut, a refusal after the set-up, a crossband pass's end): the chip transmit
+    /// had, if any, and what turns its tones off there. The unkey's own steps end its mode (REG_30 = 0), but a cut
+    /// in the middle of a tone burst, a DTMF digit or the end tone leaves the generator on (REG_70): stock's
+    /// "tones off" (`fsk_off`: REG_70, then REG_58, to 0) after the unkey ends that too. The receive tick after it
+    /// tunes the chip and the decoders set up again.
+    pub fn release_tx(&mut self) -> Option<(u8, Off)> {
+        let mut had = None;
         for i in 0..2 {
             if self.who[i] == Use::Tx {
                 (self.who[i], self.ready[i]) = (Use::None, false);
+                had = Some((i as u8, Off::Fsk));
             }
         }
+        had
     }
 
     /// The receive path tuned, woke or slept chip `n`: its owner (not transmit) sets up again on its next tick.
@@ -348,6 +355,11 @@ pub struct Regs {
     pub foul: Option<Foul>,
     /// Writes made, all registers.
     pub writes: u32,
+    /// Receive (re)starts: the receive path's REG_30 writes of receive. A set-up written before the last one is
+    /// stale: the firmware sets a decoder up again after every retune or wake ([`Owners::retuned`]).
+    pub rx_starts: u32,
+    /// Each group's [`Regs::rx_starts`] at its last write.
+    pub at: [u32; 4],
 }
 
 impl Default for Regs {
@@ -358,7 +370,7 @@ impl Default for Regs {
 
 impl Regs {
     pub const fn new() -> Self {
-        Regs { r: [0; 128], by: [Writer::Reset; 4], writer: Writer::Rx, owner: Use::None, foul: None, writes: 0 }
+        Regs { r: [0; 128], by: [Writer::Reset; 4], writer: Writer::Rx, owner: Use::None, foul: None, writes: 0, rx_starts: 0, at: [0; 4] }
     }
 
     /// Who may write `g` now: REG_30 the mode's holder ([`Owners::mode`]); the tone generators, the modem and
@@ -379,7 +391,11 @@ impl Regs {
             if self.foul.is_none() && !self.may(g) {
                 self.foul = Some(Foul { reg, value: v, by: self.writer, owner: self.owner });
             }
+            if g == Group::Mode && v == R30_RX && self.writer == Writer::Rx {
+                self.rx_starts += 1;
+            }
             self.by[g as usize] = self.writer;
+            self.at[g as usize] = self.rx_starts;
         }
         self.r[reg as usize] = v;
     }
@@ -390,6 +406,11 @@ impl Regs {
 
     pub fn by(&self, g: Group) -> Writer {
         self.by[g as usize]
+    }
+
+    /// Group `g` written since the last receive (re)start.
+    pub fn fresh(&self, g: Group) -> bool {
+        self.at[g as usize] == self.rx_starts
     }
 
     pub fn mode(&self) -> ChipMode {

@@ -100,8 +100,9 @@ fn tx_49_2_take_from_anyone_and_release() {
         assert_eq!((o.owner(0), o.mode(0), o.mode(1)), (Use::Tx, Mode::Tx, Mode::Rx));
         // a second key-up's claim (a crossband pass after a PTT) writes nothing more
         assert_eq!(o.take_tx(0), None);
-        o.release_tx();
+        assert_eq!(o.release_tx(), Some((0, Off::Fsk)), "its tones off after the unkey");
         assert_eq!((o.owner(0), o.mode(0), o.ready(0)), (Use::None, Mode::Rx, false));
+        assert_eq!(o.release_tx(), None, "once");
     }
 }
 
@@ -363,7 +364,9 @@ fn table_laws_random() {
                 4 => {
                     o.take_tx(n);
                 }
-                5 => o.release_tx(),
+                5 => {
+                    o.release_tx();
+                }
                 _ => o.again(n, u),
             }
             for c in 0..2u8 {

@@ -265,6 +265,22 @@ fn snap_ctcss(d: u16, ctcss: &[u16]) -> Option<u16> {
     (near.abs_diff(d) as u32 * 5 <= gap * 2).then_some(near)
 }
 
+/// TX-49.2, TX-49.3 (decision 492): a user's set-up turned off on a chip another user is taking
+/// ([`ferrite_core::chipown::Claim::SetUp`]), or on one its user lets go of ([`ferrite_core::chipown::Act::Off`]).
+/// The only place the Radio task turns DTMF detection or the modem off.
+pub fn own_off<B: Bus>(bk: &mut Bk4829<B>, off: ferrite_core::chipown::Off) {
+    match off {
+        ferrite_core::chipown::Off::Dtmf => bk.dtmf_rx(false),
+        ferrite_core::chipown::Off::Fsk => bk.fsk_off(),
+    }
+}
+
+/// SND-11, SND-11.1: a chip's part in a local beep (the beep itself plays from DAC1): its audio muted (REG_47), put
+/// back by the receive tick. Nothing else: its mode (REG_30), tone register (REG_70) and modem stay as they are.
+pub fn beep_mute<B: Bus>(bk: &mut Bk4829<B>) {
+    bk.af_out(AfOut::Mute);
+}
+
 /// A local beep's start on a chip (SND-11, stock 0x0801EB8C): woken first if it was asleep, tone 1 at `tone_gain`
 /// (the beep volume, SND-3: `tonegen::beep_gain`; stock's is 0x17). Returns REG_48 for [`beep_end`].
 pub fn beep_start<B: Bus>(bk: &mut Bk4829<B>, hz: u32, tone_gain: u8, asleep: bool) -> u16 {

@@ -26,6 +26,20 @@ use uaprs::parse::{self, MessageKind, Packet};
 /// less the FCS).
 pub const FRAME_MAX: usize = 328;
 
+/// KISS-11, KISS-12: what the KISS TNC does with a frame its decoder ends: the AX.25 frame to send (port 0,
+/// command 0, 15 bytes up to [`FRAME_MAX`]), or nothing (a setting applied to `params`, a hardware command
+/// ignored, another port, a length out of range). The firmware's KISS port (cable or Bluetooth) feeds each byte
+/// to the decoder and this.
+pub fn kiss_frame<'a>(r: &uaprs::kiss::Received<'a>, params: &mut uaprs::kiss::Params) -> Option<&'a [u8]> {
+    if !r.for_single_port() {
+        return None; // KISS-11: one port, port 0
+    }
+    match params.apply(r) {
+        uaprs::kiss::Command::Data(d) if (15..=FRAME_MAX).contains(&d.len()) => Some(d),
+        _ => None,
+    }
+}
+
 /// Our messages being tried at once, the acks owed, and the frames remembered for the digipeater's duplicate
 /// check.
 const OUT: usize = 4;

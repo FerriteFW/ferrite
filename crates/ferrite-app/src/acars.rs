@@ -19,8 +19,9 @@ pub const POOL: usize = 1536;
 pub type AcarsLog = Log<KEEP, POOL>;
 
 /// ACARS-3: the frequencies ◀▶ step through (10 Hz units), the first the default: 131.550 worldwide, then North
-/// America's others, Japan's and Europe's.
-pub const FREQS: [Freq10; 7] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000];
+/// America's others, Japan's and Europe's; Europe's 131.825 and 131.525 come last, so a stored choice (an index)
+/// keeps its frequency.
+pub const FREQS: [Freq10; 9] = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000, 13_182_500, 13_152_500];
 
 /// The messages heard since power-on.
 pub struct AcarsLive {

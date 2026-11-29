@@ -97,11 +97,25 @@ fn arrows_pick_the_frequency() {
     a.tap(Key::Left);
     a.tap(Key::Left);
     assert_eq!(a.app.set.acars_freq as usize, crate::acars::FREQS.len() - 1);
-    assert!(a.line().contains("freq=\"136.900\""), "{}", a.line());
+    assert!(a.line().contains("freq=\"131.525\""), "{}", a.line());
     let mut s = Settings::DEFAULT;
     s.acars_freq = 200;
     s.sanitize();
     assert_eq!(s.acars_freq, 0, "a damaged record's index reads the default");
+}
+
+/// ACARS-3: Europe's 131.825 and 131.525 are on the list, after the first seven (a stored choice keeps its
+/// frequency): ◀ from the default reaches 131.525, then 131.825, then 136.900.
+#[test]
+fn acars_3_europe_frequencies() {
+    let mut a = A::new();
+    a.app.open(crate::screens::nav::Dest::Acars);
+    let first = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000];
+    assert_eq!(crate::acars::FREQS[..7], first, "the stored indices 0-6 keep their frequencies");
+    for want in ["131.525", "131.825", "136.900"] {
+        a.tap(Key::Left);
+        assert!(a.line().contains(&std::format!("freq=\"{want}\"")), "{}", a.line());
+    }
 }
 
 /// ACARS-4, ACARS-7: ▲▼ move, OK opens the message, ◀▶ step to the next and back, BACK returns to the list where

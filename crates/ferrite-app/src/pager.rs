@@ -9,19 +9,14 @@ use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
 /// DEC-4.3: how many recent pages are kept to spot one sent again.
-pub const SEEN: usize = 8;
+pub const SEEN: usize = 16;
 /// DEC-4.3: a page the same as one shown this long ago or less is a repeat, in seconds.
-pub const REPEAT_S: u16 = 120;
+pub const REPEAT_S: u16 = 600;
 
-/// DEC-4.2: a page with nothing to read: tone only (no text), or text where letters and digits are half its
-/// characters or fewer, spaces aside (blanks, padding, the "|u" or "O%" a cut-off page leaves).
+/// DEC-4.2: a page with nothing to read: tone only (no text), or text without a single letter or digit (blanks,
+/// padding, punctuation alone).
 pub fn page_empty(p: &Page) -> bool {
-    let (mut n, mut ok) = (0u16, 0u16);
-    for &c in p.text().iter().filter(|&&c| c != b' ') {
-        n += 1;
-        ok += c.is_ascii_alphanumeric() as u16;
-    }
-    ok * 2 <= n
+    !p.text().iter().any(|c| c.is_ascii_alphanumeric())
 }
 
 /// DEC-4.3: what makes two pages the same: capcode, function and text (FNV-1a), never 0 (an unused entry).
@@ -57,8 +52,10 @@ impl App {
         if cap != 0 && p.capcode != cap {
             return None;
         }
-        // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names (a pager's own alert)
+        // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names (a pager's own alert);
+        // DEC-20.1: the card counts what was hidden
         if cap == 0 && page_empty(p) || self.page_repeat(p) {
+            self.pages_hidden = self.pages_hidden.saturating_add(1);
             return None;
         }
         let s = &self.set;
@@ -141,19 +138,22 @@ mod tests {
         assert!(t.app.pager_hit(&page(42, b""), &live).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
     }
 
-    /// DEC-4.2: tone-only pages, and pages that are mostly not letters or digits (the fragments a busy-area
-    /// recording's cut-off pages left), are dropped (no toast, no record), except for the capcode the filter names;
-    /// short real pages stay.
+    /// DEC-4.2: tone-only pages, and pages without a letter or digit, are dropped (no toast, no record, counted as
+    /// hidden), except for the capcode the filter names; any page with a letter or digit stays.
     #[test]
     fn dec_4_2_tone_only_and_empty_pages_hidden() {
         let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
         t.app.set.pocsag_on = true;
         let live = LiveAll::default();
         let badge = t.app.badge();
-        for text in [&b""[..], b"   ", b"|%", b"--", b"|u", b"O%", b"L]\\5|U}u"] {
+        for text in [&b""[..], b"   ", b"|%", b"-- ."] {
             assert!(t.app.pager_hit(&page(460_292, text), &live).is_none(), "{text:?} hidden");
         }
         assert!(t.app.toast.is_none() && t.app.badge() == badge && t.app.pages_boot == 0, "nothing counted");
+        assert_eq!(t.app.pages_hidden, 4, "DEC-20.1: counted as hidden");
+        for text in [&b"|u"[..], b"O%", b"---- 911 ----"] {
+            assert!(t.app.pager_hit(&page(460_293, text), &live).is_some(), "{text:?} has a letter or digit: shown");
+        }
         assert!(t.app.pager_hit(&page(873_253, b"OK"), &live).is_some(), "a short page stays");
         assert!(t.app.pager_hit(&page(873_254, b"5"), &live).is_some(), "a one-digit page stays");
         assert!(t.app.pager_hit(&page(873_255, b"555-1234"), &live).is_some(), "a phone number stays");
@@ -162,8 +162,8 @@ mod tests {
         assert!(t.app.pager_hit(&page(460_292, b""), &live).is_some_and(|e| e.text.as_bytes() == b"(tone only)"), "the filter's capcode shows its tones");
     }
 
-    /// DEC-4.3: the same page (capcode, function, text) again within 2 minutes is dropped; from another capcode,
-    /// with other text, or after 2 minutes it shows.
+    /// DEC-4.3: the same page (capcode, function, text) again within 10 minutes is dropped, even with 15 other
+    /// pages between; from another capcode, with other text, or after 10 minutes it shows.
     #[test]
     fn dec_4_3_repeats_hidden() {
         let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
@@ -175,9 +175,15 @@ mod tests {
         assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_none(), "repeat hidden");
         assert!(t.app.pager_hit(&page(1_920_383, b"CASE 0255"), &live).is_some(), "another capcode: a group page");
         assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0256"), &live).is_some(), "other text");
-        t.app.now = 126_000;
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_some(), "past 2 minutes it shows again");
-        assert_eq!(t.app.pages_boot, 4);
+        for k in 0..13 {
+            assert!(t.app.pager_hit(&page(2_000 + k, b"OTHER"), &live).is_some());
+        }
+        t.app.now = 580_000;
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_none(), "15 pages later, 9 min 35 s on: still a repeat");
+        assert_eq!(t.app.pages_hidden, 2);
+        t.app.now = 606_000;
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_some(), "past 10 minutes it shows again");
+        assert_eq!(t.app.pages_boot, 17);
     }
 
     /// DEC-7: with Popups (0 4 4) off a page still counts in the log's unread and is logged, but shows no toast.

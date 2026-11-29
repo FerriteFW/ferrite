@@ -324,6 +324,8 @@ pub struct App {
     /// DEC-4.3: the pages shown lately, to hide one sent again: a hash of each (capcode, function and text) and
     /// when, in seconds (wrapping), oldest replaced first.
     pub(crate) page_seen: ([u32; crate::pager::SEEN], [u16; crate::pager::SEEN]),
+    /// DEC-20.1: the pages hidden since power-on (DEC-4.2, DEC-4.3), for C's pager card (RAM only).
+    pub(crate) pages_hidden: u16,
     /// The event log's unread entries (INBOX-7): the log's own count, not the mail badge's (INBOX-3.1).
     pub(crate) log_unread: u8,
     /// An unread alert (the bar's alert mark); [`ALERT_WAIT`]: one came in while the crossband repeater ran,
@@ -530,6 +532,7 @@ impl App {
             pages_boot: 0,
             last_page: (0, 0),
             page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
+            pages_hidden: 0,
             log_unread: 0,
             alert: 0,
             vox_on: false,

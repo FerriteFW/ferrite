@@ -657,3 +657,44 @@ fn aprs_card_pager() {
     let l = a.card_line();
     assert!(l.contains("holder=pager") && l.contains("pages=1"), "{l}");
 }
+
+/// DEC-20.1: pages hidden (DEC-4.2, DEC-4.3) count on C's pager card, so a busy tone-only area doesn't look silent:
+/// the small card's line ("Listening · 2 hidden", or after the newest page where it fits), the large card's third
+/// row ("2 hidden: empty or repeats"). Both fit at the largest count.
+#[test]
+fn dec_20_1_pager_card_counts_hidden_pages() {
+    use ferrite_ui::assets::UI_12;
+    use ferrite_ui::gfx::text4_width;
+    let mut a = A::new();
+    a.app.set_pager(true);
+    a.tick();
+    let live = ferrite_core::msg::LiveAll::default();
+    let page = |cap: u32, text: &[u8]| {
+        let mut p = ferrite_core::decoders::Page { capcode: cap, baud: 1200, function: 3, numeric: false, len: text.len() as u8, text: [0; ferrite_core::decoders::PAGE_TEXT] };
+        p.text[..text.len()].copy_from_slice(text);
+        p
+    };
+    let k = a.app.aprs_card_as(&a.s, false).unwrap();
+    assert_eq!(k.line.as_bytes(), b"Listening for pages", "nothing hidden: as before");
+    assert!(a.app.pager_hit(&page(460_292, b""), &live).is_none());
+    assert!(a.app.pager_hit(&page(460_293, b""), &live).is_none());
+    let k = a.app.aprs_card_as(&a.s, false).unwrap();
+    assert_eq!((k.right.as_bytes(), k.line.as_bytes()), (&b"No pages yet"[..], "Listening \u{b7} 2 hidden".as_bytes()));
+    let k = a.app.aprs_card_as(&a.s, true).unwrap();
+    assert_eq!((k.line.as_bytes(), k.fate.as_bytes()), (&b"Listening for pages"[..], &b"2 hidden: empty or repeats"[..]));
+    assert!(a.app.pager_hit(&page(1_234_570, b"STN 4"), &live).is_some());
+    let k = a.app.aprs_card_as(&a.s, false).unwrap();
+    assert!(k.line.as_bytes().starts_with(b"1234570 \xc2\xb7 ") && k.line.as_bytes().ends_with(b" \xc2\xb7 2 hidden"), "{:?}", core::str::from_utf8(k.line.as_bytes()));
+    // the widest: every count fits its row (UI-RULES 8), the small line dropping the count rather than clipping
+    a.app.pages_hidden = u16::MAX;
+    a.app.last_page = (2_097_151, 0);
+    a.app.now = 3_599_000;
+    let k = a.app.aprs_card_as(&a.s, true).unwrap();
+    assert!(text4_width(k.fate.as_bytes(), &UI_12) <= 211, "{:?}", core::str::from_utf8(k.fate.as_bytes()));
+    let k = a.app.aprs_card_as(&a.s, false).unwrap();
+    assert!(text4_width(k.line.as_bytes(), &UI_12) <= crate::aprs_card::PAGER_LINE_W);
+    a.app.pages_boot = 0;
+    let k = a.app.aprs_card_as(&a.s, false).unwrap();
+    assert_eq!(k.line.as_bytes(), "Listening \u{b7} 65535 hidden".as_bytes());
+    assert!(text4_width(k.line.as_bytes(), &UI_12) <= crate::aprs_card::PAGER_LINE_W);
+}

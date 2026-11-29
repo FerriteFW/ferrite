@@ -358,6 +358,24 @@ pub fn si_input(am: bool) -> [bool; 2] {
     [am, am]
 }
 
+/// What the SI4732 is up in now, for [`hf_keeps_speaker`]: AM, SSB (USB, LSB and CW, the patch loaded), or anything
+/// else (off, FM broadcast, powering up).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiUp {
+    Am,
+    Ssb,
+    Other,
+}
+
+/// HF-36 (ferrite#313, decision 500): whether an HF retune keeps the speaker amplifier on. Only a retune that stays
+/// on the SI4732 (`si`, and the last tune was on it too, `was_si`) with the chip already up in the mode wanted (SSB
+/// for USB, LSB and CW: `want_ssb`; else AM) keeps it on: switching the amplifier off and on for each step was the
+/// click, and the chip mutes its own audio while it tunes. A change of receiver (across 18 MHz, or onto a BK4829),
+/// a power-up or a change of mode (the patch) still goes quiet first.
+pub fn hf_keeps_speaker(si: bool, was_si: bool, up: SiUp, want_ssb: bool) -> bool {
+    si && was_si && up == if want_ssb { SiUp::Ssb } else { SiUp::Am }
+}
+
 /// What the transmitting chip is set to before the path plan keys it (TX-23).
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

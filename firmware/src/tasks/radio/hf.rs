@@ -54,12 +54,14 @@ impl Radio {
                 self.tune_chip(n, None).await;
             }
         }
-        // HF-36 (ferrite#313, decision 495): a retune on the SI4732 already up in the mode wanted keeps the speaker
-        // amplifier on; switching it off and on again for each step was the click. The chip mutes its own audio
-        // while it tunes. A change of receiver or mode (a power-up, the patch) still goes quiet first.
-        let want = if matches!(mode, MODE_USB | MODE_LSB | MODE_CW) { SiMode::Ssb } else { SiMode::Am };
-        let keep = si && was.is_some_and(|h| h.si) && self.si.mode() == Some(want);
-        if !keep {
+        // HF-36 (ferrite#313, decision 500): a same-mode retune on the SI4732 keeps the speaker amplifier on
+        let up = match self.si.mode() {
+            Some(SiMode::Am) => radio_chip::SiUp::Am,
+            Some(SiMode::Ssb) => radio_chip::SiUp::Ssb,
+            _ => radio_chip::SiUp::Other,
+        };
+        let want_ssb = matches!(mode, MODE_USB | MODE_LSB | MODE_CW);
+        if !radio_chip::hf_keeps_speaker(si, was.is_some_and(|h| h.si), up, want_ssb) {
             speaker(false);
         }
         let mut s = Steps::default();

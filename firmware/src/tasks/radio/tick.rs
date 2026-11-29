@@ -334,7 +334,9 @@ impl Radio {
                 self.scans[i].tick(&r, now, scan_open[i])
             };
             if o.ended {
-                self.chans.off(i);
+                self.chans_off(i);
+            } else if o.tune.is_some() {
+                self.scan_look(i); // SCAN-28: the stop receives as its channel does
             }
             let sl = &mut self.live.slots[i];
             if let Some(f) = o.tune {

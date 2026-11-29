@@ -96,6 +96,7 @@ fn arrows_pick_the_frequency() {
     assert!(a.line().contains("freq=\"131.725\""), "{}", a.line());
     a.tap(Key::Left);
     a.tap(Key::Left);
+    a.tap(Key::Left); // past the active slot's (ACARS-3.1)
     assert_eq!(a.app.set.acars_freq as usize, crate::acars::FREQS.len() - 1);
     assert!(a.line().contains("freq=\"131.525\""), "{}", a.line());
     let mut s = Settings::DEFAULT;
@@ -105,17 +106,60 @@ fn arrows_pick_the_frequency() {
 }
 
 /// ACARS-3: Europe's 131.825 and 131.525 are on the list, after the first seven (a stored choice keeps its
-/// frequency): ◀ from the default reaches 131.525, then 131.825, then 136.900.
+/// frequency): ◀ from the default (past the active slot's, ACARS-3.1) reaches 131.525, then 131.825, then 136.900.
 #[test]
 fn acars_3_europe_frequencies() {
     let mut a = A::new();
     a.app.open(crate::screens::nav::Dest::Acars);
+    a.tap(Key::Left);
     let first = [13_155_000, 13_172_500, 13_002_500, 12_912_500, 13_045_000, 13_145_000, 13_690_000];
     assert_eq!(crate::acars::FREQS[..7], first, "the stored indices 0-6 keep their frequencies");
     for want in ["131.525", "131.825", "136.900"] {
         a.tap(Key::Left);
         assert!(a.line().contains(&std::format!("freq=\"{want}\"")), "{}", a.line());
     }
+}
+
+/// ACARS-3.1: after the list, ◀▶ stop on the active slot's frequency (any: 131.125 here, on no list): the radio
+/// listens there, the readback names the slot, a message heard keeps that frequency, and the choice is kept (a
+/// damaged index past it reads the default).
+#[test]
+fn acars_3_1_the_active_slots_frequency() {
+    use ferrite_core::msg::{ModeLive, RadioCmd};
+    let mut a = A::new();
+    a.app.slots[0].vfo = 13_112_500;
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.wait(200);
+    a.tap(Key::Left);
+    assert_eq!(a.app.set.acars_freq, crate::acars::SLOT);
+    assert_eq!(a.app.acars_freq(), 13_112_500);
+    a.render();
+    assert!(a.line().contains("freq=\"131.125\" slot=\"A\""), "{}", a.line());
+    let mut cmds = Vec::new();
+    while let Some(c) = a.app.pop_cmd() {
+        cmds.push(c);
+    }
+    assert!(cmds.contains(&RadioCmd::AcarsRx(13_112_500)), "{cmds:?}");
+    a.live.mode = ModeLive::Acars { freq: 13_112_500, rssi: -110, open: false };
+    a.wait(100);
+    assert!(a.app.acars_decoding(&a.live));
+    let mut b = [0u8; 64];
+    let k = ferrite_core::acars::encode(
+        &ferrite_core::acars::Fields { mode: b'2', reg: b"N12345", ack: ferrite_core::acars::NAK, label: *b"Q0", block: b'A', ..Default::default() },
+        &mut b,
+    );
+    a.app.acars_heard(&a.s, &b[..k - 1]);
+    let (m, _) = a.s.data().acars().unwrap().get(0, &mut []).unwrap();
+    assert_eq!(m.freq, 13_112_500, "heard on the slot's frequency");
+    a.tap(Key::Right);
+    assert_eq!(a.app.set.acars_freq, 0, "and on round to 131.550");
+    let mut s = Settings::DEFAULT;
+    s.acars_freq = crate::acars::SLOT;
+    s.sanitize();
+    assert_eq!(s.acars_freq, crate::acars::SLOT);
+    s.acars_freq = crate::acars::SLOT + 1;
+    s.sanitize();
+    assert_eq!(s.acars_freq, 0);
 }
 
 /// ACARS-4, ACARS-7: ▲▼ move, OK opens the message, ◀▶ step to the next and back, BACK returns to the list where

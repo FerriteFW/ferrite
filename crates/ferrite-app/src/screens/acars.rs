@@ -7,7 +7,7 @@
 use super::lists::*;
 use super::shared::*;
 use super::{Cx, Hints, View};
-use crate::acars::FREQS;
+use crate::acars::SLOT;
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -106,9 +106,14 @@ fn airline_text(st: &impl ChannelStore, rows: u16, m: &Msg, b: &mut Buf<32>) {
     }
 }
 
-/// The frequency picked (ACARS-3), as "131.550".
+/// The frequency picked (ACARS-3), as "131.550"; the active slot's (ACARS-3.1) after its letter, "A 131.125".
 fn freq_text(app: &App, b: &mut Buf<16>) {
-    mhz_text(FREQS[app.set.acars_freq as usize % FREQS.len()], b);
+    if app.set.acars_freq == SLOT {
+        b.push(&[b'A' + app.active() % 3, b' ']);
+    }
+    let mut f = Buf::<16>::new();
+    mhz_text(app.acars_pick(), &mut f);
+    b.push(f.as_bytes());
 }
 
 /// Text wrapped on words, and at each line feed, into lines `wd` px wide in UI_12; `f(k, line)` for each.
@@ -328,7 +333,7 @@ impl Acars {
             age_text(age, &mut when);
             when.push(b" ago");
         }
-        mhz_text(FREQS[m.freq as usize % FREQS.len()], &mut f);
+        mhz_text(m.freq, &mut f);
         let _ = uwrite!(rows[3].1, "{} \u{b7} {}", Txt(when.as_bytes()), Txt(f.as_bytes()));
         if m.repeats > 0 {
             // ACARS-4.1: a repeat, the last time
@@ -407,10 +412,11 @@ impl View for Acars {
         let keep = kept(st, app.set.acars_text);
         match (e.key, e.press, self.detail) {
             (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
-            // ACARS-3: ◀▶ step through the frequencies (the radio retunes: App::reconcile_mode)
+            // ACARS-3: ◀▶ step through the frequencies, then (ACARS-3.1) the active slot's (the radio retunes:
+            // App::reconcile_mode)
             (Key::Left | Key::Right, Short | Repeat, false) => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
-                app.set.acars_freq = (app.set.acars_freq as i32 + d).rem_euclid(FREQS.len() as i32) as u8;
+                app.set.acars_freq = (app.set.acars_freq as i32 + d).rem_euclid(SLOT as i32 + 1) as u8;
             }
             // ACARS-7: ◀▶ the newer and older message
             (Key::Left | Key::Right, Short | Repeat, true) if n > 0 => {
@@ -481,7 +487,7 @@ impl View for Acars {
         }
         // the header's radio state (ACARS-3) redraws as it changes
         let radio = radio_state(app, cx.live);
-        if !app.gate((self, ver, (app.set.acars_freq, app.set.acars_text, radio), cx.dev.clock_min, tick)) {
+        if !app.gate((self, ver, (app.set.acars_freq, app.acars_pick(), app.set.acars_text, radio), cx.dev.clock_min, tick)) {
             return;
         }
         if self.detail {

@@ -221,6 +221,9 @@ pub struct FlashStore<N: Nor, D: Data> {
     checked_at: Cell<Option<u32>>,
     /// Writes are queued for the Storage task (the radio) instead of done at once.
     deferred: Cell<bool>,
+    /// LINK-60: a raw or picture write (or the raw writes' begin) failed on the chip this power-on: a refused write is
+    /// then an error, not a full queue.
+    write_err: Cell<bool>,
     /// LINK-61: a raw write was made this power-on (the begin queued before it, decision 339), and the begin is
     /// done: raw writes run only after it (one that failed is queued again before the next).
     raw: Cell<bool>,
@@ -295,6 +298,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             changed_at: Cell::new(0),
             checked_at: Cell::new(None),
             deferred: Cell::new(false),
+            write_err: Cell::new(false),
             raw: Cell::new(false),
             begun: Cell::new(false),
             ssb: Cell::new(None),
@@ -887,12 +891,14 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if let Job::Data(w) = job {
             // LINK-60: raw writes go whatever the layout (that is when Console needs them), not on a failed chip
             let ok = self.mounted.get() != Mounted::Failed && self.begun.get() && self.data_job(w).await.is_ok();
+            self.write_err.set(self.write_err.get() || !ok);
             self.bump();
             return ok;
         }
         if let Job::DataBegin(from) = job {
             let ok = self.mounted.get() != Mounted::Failed && self.data_begin(from).await.is_ok();
             self.begun.set(ok);
+            self.write_err.set(self.write_err.get() || !ok);
             self.bump();
             return ok;
         }
@@ -951,7 +957,11 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Job::AprsSave => self.aprs_save(None).await.is_ok(),
             Job::Counts => self.write_counts().await.is_ok(),
             Job::Data(_) | Job::DataBegin(_) => false, // above
-            Job::Pic(w) => !matches!(w, DataWrite::Stamp) && self.data_job(w).await.is_ok(),
+            Job::Pic(w) => {
+                let ok = !matches!(w, DataWrite::Stamp) && self.data_job(w).await.is_ok();
+                self.write_err.set(self.write_err.get() || !ok);
+                ok
+            }
             Job::PicRow { addr, i } => {
                 let row = self.pic_rows.borrow()[i as usize % PIC_RING];
                 self.f.program(addr, &row).await.is_ok()
@@ -2640,7 +2650,9 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     /// 339: the begin (the migration mark, then this layout's header) is queued ahead of it; the stamp only once
     /// everything before it is written (false: `busy`, Console sends it again).
     fn data_write(&self, w: DataWrite) -> bool {
-        if self.mounted.get() == Mounted::Failed || w == DataWrite::Stamp && !self.idle() {
+        // a write already failed (on the radio found only after its answer): nothing more until a restart, each
+        // answered as failed (`write_failed`), so Console stops rather than writing on over it
+        if self.write_failed() || w == DataWrite::Stamp && !self.idle() {
             return false;
         }
         if !self.raw.get() || !self.begun.get() && self.idle() {
@@ -2661,8 +2673,12 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.submit(Job::Data(w))
     }
 
+    fn write_failed(&self) -> bool {
+        self.mounted.get() == Mounted::Failed || self.write_err.get()
+    }
+
     fn picture_write(&self, w: DataWrite) -> bool {
-        self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::Pic(w))
+        !self.write_failed() && !self.raw.get() && self.submit(Job::Pic(w))
     }
 
     fn ssb(&self) -> Option<ferrite_core::ssb::Patch> {

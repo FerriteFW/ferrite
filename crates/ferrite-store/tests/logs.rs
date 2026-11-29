@@ -41,6 +41,7 @@ impl Data for Tasks {
             msg_to: Default::default(),
             fx25: None,
             device: None,
+            mic_e: 0,
         })
     }
 }
@@ -635,6 +636,7 @@ fn st(call: &[u8], comment: &[u8], times: u16) -> Station {
         msg_to: Default::default(),
         fx25: Some(4),
         device: Some(31),
+        mic_e: 8,
     }
 }
 

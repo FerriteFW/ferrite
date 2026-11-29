@@ -130,6 +130,8 @@ pub struct Station {
     pub fx25: Option<u8>,
     /// APRS-5.2: the radio its Mic-E device codes named, an index into `uaprs::parse::MIC_E_DEVICES`.
     pub device: Option<u8>,
+    /// APRS-5.3: its Mic-E status ([`crate::aprs::mic_e_code`]; 0: not a Mic-E report).
+    pub mic_e: u8,
 }
 
 /// A message's state (APRS-6, APRS-13, APRS-34).

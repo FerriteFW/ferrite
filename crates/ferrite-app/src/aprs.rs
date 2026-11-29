@@ -117,6 +117,33 @@ pub const AMBIGUITY_NAMES: [&str; 5] = ["Exact", "1 digit", "2 digits", "3 digit
 /// APRS-52: 0 5 5 7's names; the status's message bits are 8 minus its place (Off duty 111 to Priority 001).
 pub const MIC_E_NAMES: [&str; 8] = ["Off", "Off duty", "En route", "In service", "Returning", "Committed", "Special", "Priority"];
 
+/// APRS-5.3: a received Mic-E status as one number (the heard list's, a nibble of its stored row): 1 to 7 the
+/// standard ones as 0 5 5 7 numbers them (Off duty 111 to Priority 001), 8 Emergency (000, standard or custom
+/// bits), 9 to 15 custom 0 to 6 (111 to 001); 0 is none.
+pub fn mic_e_code(bits: u8, custom: bool) -> u8 {
+    match (bits & 7, custom) {
+        (0, _) => MIC_E_EMERGENCY,
+        (b, false) => 8 - b,
+        (b, true) => 16 - b,
+    }
+}
+
+/// APRS-5.3: [`mic_e_code`]'s Emergency.
+pub const MIC_E_EMERGENCY: u8 = 8;
+
+/// APRS-5.3: a received Mic-E status's name ("En route", "Emergency", "Custom 3"); empty for none.
+pub fn mic_e_name(code: u8, b: &mut Buf<12>) {
+    match code {
+        1..=7 => b.set(MIC_E_NAMES[code as usize].as_bytes()),
+        MIC_E_EMERGENCY => b.set(b"Emergency"),
+        9..=15 => {
+            b.set(b"Custom ");
+            b.push(&[b'0' + code - 9]);
+        }
+        _ => b.clear(),
+    }
+}
+
 /// APRS-47: the symbols 0 5 5 2 offers, as (name, table, code) in the primary table. Person by default, what the
 /// beacons always sent (a handheld's SSID 7).
 pub const SYMBOLS: [(&str, u8, u8); 10] = [

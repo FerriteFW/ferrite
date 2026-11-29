@@ -348,9 +348,12 @@ fn heard_index(d: &dyn Data, call: &[u8]) -> Option<(u16, Station)> {
 /// `position · 2.1 km NE` (the heard list's position from the GPS fix), `object CLUBNET`, then the times heard in
 /// a row (`· x3`, `· x8+`).
 #[inline(never)]
-pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24>, Buf<48>, Buf<12>) {
+/// APRS-5.3: a Mic-E station's status follows `position` (`position · En route · 2.1 km NE`), from the heard list
+/// as the distance is; true when it is Emergency (the line in red).
+pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24>, Buf<48>, Buf<12>, bool) {
     use crate::aprs_traffic::{Kind, COUNT_MAX};
     let (mut title, mut sub, mut age) = (Buf::<24>::new(), Buf::<48>::new(), Buf::<12>::new());
+    let mut alarm = false;
     title.push(r.src.as_bytes());
     let addressed = matches!(r.kind, Kind::Message | Kind::Ack | Kind::Rej | Kind::Query) && !r.to.is_empty();
     if addressed {
@@ -369,7 +372,14 @@ pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24
         }
         Kind::Position => {
             sub.push(b"position");
-            if let (Some((_, s)), Some(f)) = (heard_index(d, r.src.as_bytes()), d.fix()) {
+            let st = heard_index(d, r.src.as_bytes());
+            if let Some((_, s)) = st.filter(|(_, s)| s.mic_e != 0) {
+                let mut m = Buf::<12>::new();
+                crate::aprs::mic_e_name(s.mic_e, &mut m);
+                let _ = uwrite!(sub, " \u{b7} {}", Txt(m.as_bytes()));
+                alarm = s.mic_e == crate::aprs::MIC_E_EMERGENCY;
+            }
+            if let (Some((_, s)), Some(f)) = (st, d.fix()) {
                 if let Some(p) = s.pos {
                     let (m, deg) = dist_bearing(f.pos, p);
                     let mut t = Buf::<12>::new();
@@ -384,7 +394,7 @@ pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24
         let _ = uwrite!(sub, " \u{b7} x{}{}", r.count, if r.count == COUNT_MAX { "+" } else { "" });
     }
     age_text(r.ago_s, &mut age);
-    (title, sub, age)
+    (title, sub, age, alarm)
 }
 
 impl View for Traffic {
@@ -459,8 +469,9 @@ impl Traffic {
         app.list_head(lcd, l.as_bytes(), b"newest first");
         let rows = self.cur.rows(n, ROWS2C, &ALL, |row, i| {
             if let Some(r) = t.and_then(|t| t.get(i)) {
-                let (title, sub, age) = traffic_row(&r, data);
-                let r = Row2 { title: title.as_bytes(), right: age.as_bytes(), sub: sub.as_bytes(), selected: i == self.cur.sel, compact: true, ..Row2::default() };
+                let (title, sub, age, alarm) = traffic_row(&r, data);
+                let sub_c = if alarm { RED } else { 0 };
+                let r = Row2 { title: title.as_bytes(), right: age.as_bytes(), sub: sub.as_bytes(), sub_c, selected: i == self.cur.sel, compact: true, ..Row2::default() };
                 app.row2(lcd, row, &r);
             }
         });
@@ -477,6 +488,17 @@ fn text(b: &mut Buf<40>, s: &[u8]) -> u16 {
     b.set(s);
     TEXT
 }
+
+/// APRS-5.3: a Mic-E station's status row, Emergency in red.
+const STATUS: (&str, Val<Station>) = ("Status", |c, b| {
+    let mut m = Buf::<12>::new();
+    crate::aprs::mic_e_name(c.x.mic_e, &mut m);
+    b.set(m.as_bytes());
+    if c.x.mic_e == crate::aprs::MIC_E_EMERGENCY { RED } else { TEXT }
+});
+
+/// APRS-5.3: C4's rows for a Mic-E station: its status after the position (the others keep their layout).
+const ROWS_MIC: [(&str, Val<Station>); 9] = [ROWS[0], STATUS, ROWS[1], ROWS[2], ROWS[3], ROWS[4], ROWS[5], ROWS[6], ROWS[7]];
 
 /// C4's rows.
 const ROWS: [(&str, Val<Station>); 8] = [
@@ -637,6 +659,7 @@ fn weather(units: u8, w: &crate::aprs::Wx, b: &mut Buf<40>) {
 }
 
 const STATION: Table<Station> = Table { rows: &ROWS, go: &[], y: 122, h: 0, style: w::KV_DETAIL };
+const STATION_MIC: Table<Station> = Table { rows: &ROWS_MIC, go: &[], y: 122, h: 0, style: w::KV_DETAIL };
 
 /// C4: one station.
 fn station(app: &mut App, lcd: &mut impl Panel, s: &Station, data: &dyn Data, live: &LiveAll, dev: &Device) {
@@ -679,7 +702,7 @@ fn station(app: &mut App, lcd: &mut impl Panel, s: &Station, data: &dyn Data, li
     if app.dirty(R_NOTE, Mix::new().h(&where_.map(|w| w.1)).get()) {
         compass(lcd, 194, 71, 33, where_.map(|w| w.1));
     }
-    app.table(lcd, &STATION, live, dev, s, None);
+    app.table(lcd, if s.mic_e != 0 { &STATION_MIC } else { &STATION }, live, dev, s, None);
     if app.dirty(R_HELP, 1) {
         lcd.fill(156, 121, 84, 1, LINE); // the line's right part, beside the compass (nothing else paints y 121 there)
     }

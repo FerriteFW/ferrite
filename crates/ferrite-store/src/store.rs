@@ -1758,6 +1758,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::PutZone(z, ..) => z < MAX_ZONES && z <= self.zones.get(),
             Op::PutPreset(i, _) => self.preset_slot(i).is_some() || (i == self.presets() && self.presets() < MAX_PRESETS),
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
+            Op::AcarsOwn(_) => true,
             Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
             _ => return self.sat_accepts(op),
@@ -1831,6 +1832,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             }
             Op::DtmfName(i, n) if n.is_empty() => self.clear(dtmf_name_addr(i), DTMF_NAME_LEN as u32).await,
             Op::DtmfName(i, n) => self.put_rec(dtmf_name_addr(i), &dtmf_name_encode(n.as_bytes())).await,
+            // ACARS-3.2: into the erased record by programming; a change rewrites the sector (one erase)
+            Op::AcarsOwn(own) if own == [0; ferrite_app::acars::OWN] => self.clear(acars_own_addr(), ACARS_OWN_LEN as u32).await,
+            Op::AcarsOwn(own) => self.put_rec(acars_own_addr(), &acars_own_encode(&own)).await,
             Op::ReadAll => {
                 for i in 0..self.events.len() {
                     if let Some(seq) = self.events.seq(i) {
@@ -2636,6 +2640,13 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         let mut b = [0xFFu8; DTMF_LEN];
         self.f.read(dtmf_addr(i), &mut b).ok()?;
         dtmf_decode(&b)
+    }
+    fn acars_own(&self) -> [Freq10; ferrite_app::acars::OWN] {
+        let mut b = [0xFFu8; ACARS_OWN_LEN];
+        if !self.ok() || self.f.read(acars_own_addr(), &mut b).is_err() {
+            return [0; ferrite_app::acars::OWN];
+        }
+        acars_own_decode(&b)
     }
     fn dtmf_name(&self, i: u8) -> Buf<10> {
         let mut b = [0xFFu8; DTMF_NAME_LEN];

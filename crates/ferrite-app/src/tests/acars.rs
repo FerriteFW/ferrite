@@ -120,15 +120,15 @@ fn acars_3_europe_frequencies() {
     }
 }
 
-/// ACARS-3.2: your own frequencies (set from Ferrite Console) come after the fixed list, the unset skipped, then
-/// the slot's; the radio listens on the one picked; one outside the airband, or an index past the last, reads as
-/// unset; they're kept with the settings.
+/// ACARS-3.2: your own frequencies (the store's list, set from Ferrite Console) come after the fixed list, the unset
+/// skipped, then the slot's; the radio listens on the one picked, read from the store as the screen opens (no other
+/// frequency first); one since unset reads the default; an index past the last reads the default.
 #[test]
 fn acars_3_2_own_frequencies_follow_the_fixed_list() {
     use crate::acars::{OWN_BASE, SLOT};
-    use crate::persist::Persist;
+    use ferrite_core::msg::RadioCmd;
     let mut a = A::new();
-    a.app.set.acars_own = [12_935_000, 13_112_500, 0, 13_165_000, 0, 0, 0, 0];
+    a.s.data().request(crate::data::Op::AcarsOwn([12_935_000, 13_112_500, 0, 13_165_000, 0, 0, 0, 0]));
     a.app.open(crate::screens::nav::Dest::Acars);
     a.app.set.acars_freq = SLOT - 1;
     let mut seen = Vec::new();
@@ -142,40 +142,33 @@ fn acars_3_2_own_frequencies_follow_the_fixed_list() {
     assert_eq!(a.app.set.acars_freq, OWN_BASE + 3);
     assert_eq!(a.app.acars_freq(), 13_165_000);
     assert!(a.line().contains("freq=\"131.650\""), "{}", a.line());
-    // kept with the settings
-    let mut b = Vec::new();
-    struct V<'a>(&'a mut Vec<u8>);
-    impl crate::persist::Sink for V<'_> {
-        fn put(&mut self, b: &[u8]) {
-            self.0.extend_from_slice(b);
-        }
+    // closed and opened again: the list is read from the store, and the radio goes straight there
+    a.tap(Key::Exit);
+    a.wait(200);
+    assert_eq!(a.app.radio.acars_own_f, 0, "nothing kept while the screen is shut");
+    while a.app.pop_cmd().is_some() {}
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.wait(200);
+    let mut cmds = Vec::new();
+    while let Some(c) = a.app.pop_cmd() {
+        cmds.push(c);
     }
-    struct R<'a>(&'a [u8]);
-    impl crate::persist::Source for R<'_> {
-        fn take(&mut self, out: &mut [u8]) -> bool {
-            if self.0.len() < out.len() {
-                return false;
-            }
-            out.copy_from_slice(&self.0[..out.len()]);
-            self.0 = &self.0[out.len()..];
-            true
-        }
-    }
-    a.app.set.save(&mut V(&mut b));
+    let rx: Vec<_> = cmds.iter().filter(|c| matches!(c, RadioCmd::AcarsRx(_))).collect();
+    assert_eq!(rx, [&RadioCmd::AcarsRx(13_165_000)], "{cmds:?}");
+    // one since unset (a later write) reads the default
+    a.s.data().request(crate::data::Op::AcarsOwn([0; 8]));
+    a.tap(Key::Exit);
+    a.app.open(crate::screens::nav::Dest::Acars);
+    a.wait(200);
+    assert_eq!(a.app.acars_freq(), 13_155_000);
     let mut s = Settings::DEFAULT;
-    s.load(&mut R(&b));
-    assert_eq!((s.acars_own, s.acars_freq), (a.app.set.acars_own, OWN_BASE + 3));
-    // checked as they come in (a settings write from Console is sanitized)
-    s.acars_own[0] = 14_652_000;
-    s.acars_own[1] = 11_799_000;
+    s.acars_freq = OWN_BASE + 7;
     s.sanitize();
-    assert_eq!(s.acars_own, [0, 0, 0, 13_165_000, 0, 0, 0, 0]);
+    assert_eq!(s.acars_freq, OWN_BASE + 7);
     s.acars_freq = OWN_BASE + 8;
     s.sanitize();
     assert_eq!(s.acars_freq, 0);
-    // an own frequency since unset reads the default
-    a.app.set.acars_own[3] = 0;
-    assert_eq!(a.app.acars_freq(), 13_155_000);    // as Console takes them typed
+    // as Console takes them typed
     use crate::acars::own_parse;
     assert_eq!(own_parse(b"131.125"), Ok(13_112_500));
     assert_eq!(own_parse(b" 129.35 "), Ok(12_935_000));
@@ -203,7 +196,7 @@ fn follow(a: &mut A, ms: u32, open: bool) {
 fn acars_12_side2_scans() {
     use ferrite_core::msg::RadioCmd;
     let mut a = A::new();
-    a.app.set.acars_own = [12_935_000, 0, 13_112_500, 0, 0, 0, 0, 0];
+    a.s.data().request(crate::data::Op::AcarsOwn([12_935_000, 0, 13_112_500, 0, 0, 0, 0, 0]));
     a.app.open(crate::screens::nav::Dest::Acars);
     follow(&mut a, 300, false);
     a.tap(Key::Side(2));
@@ -255,7 +248,7 @@ fn acars_12_side2_scans() {
 #[test]
 fn acars_12_scan_the_fixed_list() {
     let mut a = A::new();
-    a.app.set.acars_own = [12_935_000, 0, 0, 0, 0, 0, 0, 0];
+    a.s.data().request(crate::data::Op::AcarsOwn([12_935_000, 0, 0, 0, 0, 0, 0, 0]));
     a.app.open(crate::screens::nav::Dest::Acars);
     a.tap(Key::Side(2));
     assert_eq!(a.app.acars_freq(), crate::acars::FREQS[0]);

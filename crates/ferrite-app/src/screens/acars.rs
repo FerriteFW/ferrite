@@ -114,7 +114,10 @@ fn freq_text(app: &App, b: &mut Buf<16>) {
         b.push(&[b'A' + app.active() % 3, b' ']);
     }
     let mut f = Buf::<16>::new();
-    mhz_text(if scan { app.acars_freq() } else { app.acars_pick() }, &mut f);
+    match if scan { app.acars_freq() } else { app.acars_pick() } {
+        0 => {} // ACARS-3.2: one of your own, the store not read yet (one turn)
+        n => mhz_text(n, &mut f),
+    }
     b.push(f.as_bytes());
 }
 
@@ -424,10 +427,12 @@ impl View for Acars {
             (Key::Left | Key::Right, Short | Repeat, false) => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
                 app.radio.acars_scan = None;
-                app.set.acars_freq = crate::acars::step(&app.set.acars_own, app.set.acars_freq, d);
+                let own = st.data().acars_own();
+                app.set.acars_freq = crate::acars::step(&own, app.set.acars_freq, d);
+                app.acars_own_load(&own);
             }
             // ACARS-12: SIDE2 scans the ACARS frequencies, and stops (SCAN-1's key)
-            (Key::Side(2), Short, _) => app.acars_scan_toggle(),
+            (Key::Side(2), Short, _) => app.acars_scan_toggle(st),
             // ACARS-7: ◀▶ the newer and older message
             (Key::Left | Key::Right, Short | Repeat, true) if n > 0 => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
@@ -511,9 +516,10 @@ impl View for Acars {
         if self.detail {
             Hints::new(&[(ARROWS_LR, "Prev/next"), (ARROWS_UD, "Scroll"), ("BACK", "List")])
         } else {
-            // three at most (KEY-9): OK opens as everywhere, so its hint gives way to the scan's (ACARS-12)
+            // three at most (KEY-9): *'s hint (text only, ACARS-4.2) gives way to the scan's (ACARS-12); the header
+            // still says which messages are shown
             let scan = if app.radio.acars_scan.is_some() { "Stop" } else { "Scan" };
-            Hints::new(&[(ARROWS_LR, "Freq"), ("SIDE2", scan), ("*", if app.set.acars_text { "All" } else { "Text only" })])
+            Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("SIDE2", scan)])
         }
     }
 }

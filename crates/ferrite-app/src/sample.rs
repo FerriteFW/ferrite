@@ -217,6 +217,8 @@ pub struct Sample {
     lists: Cell<[u32; 3]>,
     dtmf: [Cell<Option<Dtmf>>; DTMF_MEMS as usize],
     dtmf_names: [Cell<Buf<10>>; DTMF_MEMS as usize],
+    /// ACARS-3.2: your own ACARS frequencies (none in the sample).
+    acars_own: Cell<[Freq10; crate::acars::OWN]>,
     events_read: Cell<u32>,
     /// Events logged since (DTMF heard, [`Sample::log_dtmf`]), newest first, ahead of the sample's.
     logged: Cell<u16>,
@@ -311,6 +313,7 @@ impl Sample {
             // Two DTMF memories (chapter 17): a repeater's autopatch and a link code.
             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
+            acars_own: Cell::new([0; crate::acars::OWN]),
             events_read: Cell::new(0),
             logged: Cell::new(0),
             events_cleared: Cell::new(false),
@@ -722,6 +725,9 @@ impl Data for Sample {
     fn dtmf_name(&self, i: u8) -> Buf<10> {
         self.dtmf_names.get(i as usize).map_or(Buf::new(), |c| c.get())
     }
+    fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
+        self.acars_own.get()
+    }
 
     fn request(&self, op: Op) -> bool {
         self.lists_moved(op.lists());
@@ -805,6 +811,10 @@ impl Data for Sample {
                 self.dtmf.get(i as usize).map(|c| c.set(d)).is_some()
             }
             Op::DtmfName(i, n) => self.dtmf_names.get(i as usize).map(|c| c.set(n)).is_some(),
+            Op::AcarsOwn(own) => {
+                self.acars_own.set(own);
+                true
+            }
             Op::NewPreset => match self.presets.iter().find(|p| p.get().is_none()) {
                 Some(c) => {
                     c.set(Some(RangePreset { name: txt("New range"), start: mhz(144), end: mhz(148), step: 10, mode: 0, narrow: true, skips: 0, resume: 0 }));

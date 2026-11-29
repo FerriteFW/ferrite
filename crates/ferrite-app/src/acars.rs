@@ -68,8 +68,9 @@ pub const SCAN_TUNE_MAX_MS: u32 = 5000;
 /// ACARS-12: a scan running (RAM only: the frequency picked, the setting, never moves).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Scan {
-    /// The place in the scan's set ([`App::acars_scan_set`]).
+    /// The place in the scan's set ([`scan_set`]) and its frequency.
     pub pos: u8,
+    pub freq: Freq10,
     /// A frame heard on this frequency: the wait after the mark is [`SCAN_HOLD_MS`], else [`SCAN_DWELL_MS`].
     held: bool,
     /// The log's frames counted as last seen (a new frame moves it).
@@ -86,6 +87,15 @@ fn stops(own: &[u32; OWN], f: &mut dyn FnMut(u8)) {
     (0..SLOT).for_each(&mut *f);
     (0..OWN as u8).filter(|&i| own[i as usize] != 0).for_each(|i| f(OWN_BASE + i));
     f(SLOT);
+}
+
+/// ACARS-12: the scan's frequency `k` (None past the end): your own when two or more are set, else the fixed list.
+pub fn scan_set(own: &[Freq10; OWN], k: usize) -> Option<Freq10> {
+    if own.iter().filter(|&&f| f != 0).count() >= 2 {
+        own.iter().copied().filter(|&f| f != 0).nth(k)
+    } else {
+        FREQS.get(k).copied()
+    }
 }
 
 /// ACARS-3: the setting after `cur` (`d` 1) or before it (-1), wrapping; an unset own frequency counts as the first.
@@ -170,49 +180,52 @@ impl crate::App {
     /// ACARS-11: the decoder wanted: the ACARS mode running and the radio listening on the frequency picked.
     pub fn acars_decoding(&self, live: &ferrite_core::msg::LiveAll) -> bool {
         let want = self.acars_freq();
-        self.radio.mode == crate::screens::activity::Mode::Acars && matches!(live.mode, ferrite_core::msg::ModeLive::Acars { freq, .. } if freq == want)
+        let on = self.radio.mode == crate::screens::activity::Mode::Acars;
+        want != 0 && on && matches!(live.mode, ferrite_core::msg::ModeLive::Acars { freq, .. } if freq == want)
     }
 
     /// ACARS-11: the frequency the radio is to listen on: ACARS-11.1's bench override, the scan's (ACARS-12), or
     /// the one picked.
     pub fn acars_freq(&self) -> Freq10 {
         match (self.radio.acars_test, self.radio.acars_scan) {
-            (0, Some(s)) => self.acars_scan_set(s.pos as usize).unwrap_or(FREQS[0]),
+            (0, Some(s)) => s.freq,
             (0, None) => self.acars_pick(),
             (f, _) => f,
         }
     }
 
     /// ACARS-3: the frequency picked with ◀▶: one of [`FREQS`], the active slot's ([`SLOT`], ACARS-3.1), or one of
-    /// your own (ACARS-3.2; one since unset reads the default).
+    /// your own (ACARS-3.2: as last read from the store, [`App::acars_own_load`]; 0 until then, so the radio waits;
+    /// one since unset reads the default).
     pub fn acars_pick(&self) -> Freq10 {
         let i = self.set.acars_freq;
         match FREQS.get(i as usize) {
             Some(&f) => f,
             None if i == SLOT => self.slot(self.active).freq(),
-            None => match self.set.acars_own.get(i.wrapping_sub(OWN_BASE) as usize) {
-                Some(&f) if f != 0 => f,
-                _ => FREQS[0],
-            },
+            None => self.radio.acars_own_f,
         }
     }
 
-    /// ACARS-12: the scan's frequency `k` (None past the end): your own when two or more are set, else the fixed
-    /// list.
-    pub fn acars_scan_set(&self, k: usize) -> Option<Freq10> {
-        let own = &self.set.acars_own;
-        if own.iter().filter(|&&f| f != 0).count() >= 2 {
-            own.iter().copied().filter(|&f| f != 0).nth(k)
-        } else {
-            FREQS.get(k).copied()
-        }
+    /// ACARS-3.2: the store's list `own` seen (read when the ACARS screen needs it, or just written): the frequency
+    /// picked, when it is one of them, kept (4 bytes; the list itself stays in flash).
+    pub fn acars_own_load(&mut self, own: &[Freq10; OWN]) {
+        let i = self.set.acars_freq.wrapping_sub(OWN_BASE) as usize;
+        self.radio.acars_own_f = match own.get(i) {
+            Some(&f) if f != 0 => f,
+            Some(_) => FREQS[0],
+            None => 0,
+        };
     }
 
-    /// ACARS-12: SIDE2 on the ACARS screen starts a scan, or stops it (back on the frequency picked).
-    pub fn acars_scan_toggle(&mut self) {
+    /// ACARS-12: SIDE2 on the ACARS screen starts a scan (the store's list read once), or stops it (back on the
+    /// frequency picked).
+    pub fn acars_scan_toggle(&mut self, st: &impl crate::chan::ChannelStore) {
         self.radio.acars_scan = match self.radio.acars_scan {
             Some(_) => None,
-            None => Some(Scan { pos: 0, held: false, frames: u16::MAX, at: self.now, base: 0, mark: 0 }),
+            None => {
+                let freq = scan_set(&st.data().acars_own(), 0).unwrap_or(FREQS[0]);
+                Some(Scan { pos: 0, freq, held: false, frames: u16::MAX, at: self.now, base: 0, mark: 0 })
+            }
         };
     }
 
@@ -220,8 +233,12 @@ impl crate::App {
     /// the squelch is open (up to [`SCAN_OPEN_MAX_MS`] without a frame), and [`SCAN_HOLD_MS`] after each frame
     /// heard; then on to the next, round the set. It ends with the ACARS mode.
     pub fn acars_scan_tick(&mut self, live: &ferrite_core::msg::LiveAll, st: &impl crate::chan::ChannelStore) {
+        let on = self.radio.mode == crate::screens::activity::Mode::Acars;
+        if on && self.set.acars_freq >= OWN_BASE && self.radio.acars_own_f == 0 {
+            self.acars_own_load(&st.data().acars_own()); // ACARS-3.2: read as the screen opens
+        }
         let Some(mut s) = self.radio.acars_scan else { return };
-        if self.radio.mode != crate::screens::activity::Mode::Acars || self.radio.acars_test != 0 {
+        if !on || self.radio.acars_test != 0 {
             self.radio.acars_scan = None;
             return;
         }
@@ -246,9 +263,12 @@ impl crate::App {
             now.wrapping_sub(s.mark) >= if s.held { SCAN_HOLD_MS } else { SCAN_DWELL_MS }
         };
         if next {
-            let k = s.pos as usize + 1;
-            let pos = if self.acars_scan_set(k).is_some() { k as u8 } else { 0 };
-            s = Scan { pos, held: false, frames, at: now, base: 0, mark: 0 };
+            let own = st.data().acars_own();
+            let (pos, freq) = match scan_set(&own, s.pos as usize + 1) {
+                Some(f) => (s.pos + 1, f),
+                None => (0, scan_set(&own, 0).unwrap_or(FREQS[0])),
+            };
+            s = Scan { pos, freq, held: false, frames, at: now, base: 0, mark: 0 };
         }
         self.radio.acars_scan = Some(s);
     }

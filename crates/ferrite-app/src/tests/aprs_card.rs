@@ -599,6 +599,68 @@ fn traffic_page_lists_every_packet() {
     assert!(matches!(a.app.screen(), Screen::AprsTraffic(_)), "back to Traffic, not {}", a.app.screen().name());
 }
 
+/// APRS-59.9, APRS-3.1 (ferrite#316): a packet coming in leaves what is being read where it is: Traffic's
+/// selection stays on its packet (not its place in the list), and a station's page opened from it stays on that
+/// station though the new packet's station goes to the top of the heard list; so does the heard list's selection.
+#[test]
+fn traffic_and_heard_follow_the_packet_picked() {
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.tick();
+    a.c_active();
+    a.press(Key::Menu, 100);
+    a.press(Key::Digit(8), 100);
+    a.press(Key::Down, 100);
+    a.press(Key::Down, 100);
+    let picked = |a: &A| match a.app.screen() {
+        Screen::AprsTraffic(t) => a.s.traffic().unwrap().get(t.cur.sel).map(|r| (r.src, r.kind)),
+        _ => None,
+    };
+    let before = picked(&a).unwrap();
+    let n = a.s.traffic().unwrap().len();
+    // a station heard: a new packet at the top of Traffic, and its station at the top of the heard list
+    let mut now = 10;
+    while a.s.traffic().unwrap().len() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(picked(&a), Some(before), "Traffic: still the packet picked");
+    assert!(matches!(a.app.screen(), Screen::AprsTraffic(t) if t.cur.sel == 3), "one place down");
+    // OK: its station's page; another station heard: still the same station
+    a.press(Key::Menu, 100);
+    let shown = |a: &A| match a.app.screen() {
+        Screen::Aprs(s) if s.station => a.s.station(s.cur.sel).map(|s| s.call),
+        _ => None,
+    };
+    let call = shown(&a).unwrap();
+    assert_eq!(call, before.0);
+    let n = a.s.stations();
+    while a.s.stations() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(shown(&a), Some(call), "the station's page: still that station");
+    // BACK: the heard list, its selection on that station too; and after one more heard
+    a.press(Key::Exit, 100);
+    let sel = |a: &A| match a.app.screen() {
+        Screen::Aprs(s) if !s.station => a.s.station(s.cur.sel).map(|s| s.call),
+        _ => None,
+    };
+    assert_eq!(sel(&a), Some(call));
+    let n = a.s.stations();
+    while a.s.stations() == n {
+        a.s.aprs_tick(now, true, true);
+        now += 1;
+    }
+    a.fb();
+    assert_eq!(sel(&a), Some(call), "the heard list: still that station");
+    // a key moves it as ever
+    a.press(Key::Down, 100);
+    assert_ne!(sel(&a), Some(call));
+}
+
 /// SQL-19, SQL-19.4: the APRS squelch's counts in the card's readback.
 #[test]
 fn aprs_squelch_counts_in_the_readback() {

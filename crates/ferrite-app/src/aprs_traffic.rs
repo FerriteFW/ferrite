@@ -162,6 +162,8 @@ struct Ring {
     last: u16,
     /// The time now, in [`UNIT_S`] units (wrapping).
     now: u16,
+    /// APRS-59.9: the records added since power-on (wrapping; a copy added to a row's count isn't one).
+    added: u16,
 }
 
 impl Ring {
@@ -236,6 +238,7 @@ impl Ring {
         self.last = at as u16;
         self.used += len as u16;
         self.n += 1;
+        self.added = self.added.wrapping_add(1);
     }
 
     /// The offset of record `i`, newest first.
@@ -315,7 +318,7 @@ impl Default for Traffic {
 
 impl Traffic {
     pub const fn new() -> Self {
-        Traffic { ring: RefCell::new(Ring { b: [0; TRAFFIC_BYTES], start: 0, used: 0, n: 0, last: 0, now: 0 }) }
+        Traffic { ring: RefCell::new(Ring { b: [0; TRAFFIC_BYTES], start: 0, used: 0, n: 0, last: 0, now: 0, added: 0 }) }
     }
 
     /// The clock moved on (seconds since power-on): records past [`MAX_AGE_U`] go.
@@ -378,6 +381,12 @@ impl Traffic {
     pub fn clear(&self) {
         let mut ring = self.ring.borrow_mut();
         (ring.start, ring.used, ring.n, ring.last) = (0, 0, 0, 0);
+    }
+
+    /// APRS-59.9: the records added since power-on (wrapping), for a screen to keep its selection on its packet
+    /// as new ones come in above it.
+    pub fn added(&self) -> u16 {
+        self.ring.borrow().added
     }
 
     /// The bytes in use (tests, the size report).

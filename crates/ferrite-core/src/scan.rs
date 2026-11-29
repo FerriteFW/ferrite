@@ -556,13 +556,50 @@ impl ChanSpan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     slot: u8,
+    /// SCAN-28: how it receives ([`Look`]'s `mode` byte; [`Look::UNKNOWN`] when none came).
+    look_mode: u8,
     pub pos: u16,
     pub rx: Freq10,
     pub tx: Freq10,
+    look_tone: u16,
+}
+
+/// SCAN-28: how a channel receives: its mode (as [`crate::msg::Param::Mode`]), bandwidth and receive tone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub mode: u8,
+    pub narrow: bool,
+    pub rx_tone: u16,
+}
+
+impl Look {
+    /// No look came for the entry (the scan leaves the slot's settings as they are).
+    pub const UNKNOWN: u8 = 0;
+    const NARROW: u8 = 0x80;
+
+    /// The `mode` byte of [`crate::msg::RadioCmd::ScanEntryLook`]: the mode, bit 7 narrow. Mode numbers are kept
+    /// below 0x7F; one past it carries no look.
+    pub fn byte(mode: u8, narrow: bool) -> u8 {
+        (mode.wrapping_add(1) & 0x7F) | if narrow { Self::NARROW } else { 0 }
+    }
+
+    fn of(b: u8, rx_tone: u16) -> Option<Look> {
+        (b & 0x7F != 0).then(|| Look { mode: (b & 0x7F) - 1, narrow: b & Self::NARROW != 0, rx_tone })
+    }
+
+    /// AM receive (AM, or NAM: AM through the narrow filter), as the Radio task's [`crate::msg::Param::Mode`].
+    pub fn am(&self) -> bool {
+        self.mode == 2 || self.mode == 7
+    }
 }
 
 impl Entry {
-    const NONE: Entry = Entry { slot: 0, pos: 0, rx: 0, tx: 0 };
+    const NONE: Entry = Entry { slot: 0, look_mode: 0, pos: 0, rx: 0, tx: 0, look_tone: 0 };
+
+    /// How it receives, when its look came (SCAN-28).
+    pub fn look(&self) -> Option<Look> {
+        Look::of(self.look_mode, self.look_tone)
+    }
 
     /// The slot it is for.
     pub fn slot(&self) -> u8 {
@@ -600,8 +637,13 @@ impl FreqCache {
     /// A position's receive frequency arrived (0: not a stop). `keep` are (slot, position) pairs not to be
     /// replaced (the stops being listened on and the priority channels).
     pub fn put_rx(&mut self, slot: u8, pos: u16, rx: Freq10, keep: &[(u8, u16)]) {
+        self.put_rx_look(slot, pos, rx, (0, 0), keep);
+    }
+
+    /// [`FreqCache::put_rx`] with how it receives (SCAN-28: [`Look::byte`] and the receive tone; `(0, 0)` none).
+    pub fn put_rx_look(&mut self, slot: u8, pos: u16, rx: Freq10, (look_mode, look_tone): (u8, u16), keep: &[(u8, u16)]) {
         if let Some(e) = self.e.iter_mut().find(|e| e.is(slot, pos)) {
-            (e.rx, e.tx) = (rx, 0);
+            (e.rx, e.tx, e.look_mode, e.look_tone) = (rx, 0, look_mode, look_tone);
             return;
         }
         for _ in 0..CACHE {
@@ -609,7 +651,7 @@ impl FreqCache {
             self.next = ((i + 1) % CACHE) as u8;
             let x = self.e[i];
             if x.slot == 0 || !keep.contains(&(x.slot(), x.pos)) {
-                self.e[i] = Entry { slot: slot.wrapping_add(1), pos, rx, tx: 0 };
+                self.e[i] = Entry { slot: slot.wrapping_add(1), look_mode, pos, rx, tx: 0, look_tone };
                 return;
             }
         }
@@ -627,7 +669,7 @@ impl FreqCache {
         // field by field: a whole `Entry::NONE` would be copied from a constant in slow flash, read here from the
         // Radio task's interrupt context (tools/slowcheck.py)
         for e in self.e.iter_mut().filter(|e| e.slot == slot.wrapping_add(1)) {
-            (e.slot, e.pos, e.rx, e.tx) = (0, 0, 0, 0);
+            (e.slot, e.pos, e.rx, e.tx, e.look_mode, e.look_tone) = (0, 0, 0, 0, 0, 0);
         }
     }
 
@@ -759,6 +801,9 @@ pub struct ChanScans {
     pending: [bool; 3],
     /// SCAN-22 (0 1 6 3): channel scans walk [`WithTx`].
     pub tx: bool,
+    /// SCAN-28: the look that came just before its [`crate::msg::RadioCmd::ScanEntry`]: (slot + 1, position,
+    /// [`Look::byte`], receive tone); slot 0 none.
+    staged: (u8, u16, u8, u16),
 }
 
 impl Default for ChanScans {
@@ -769,7 +814,7 @@ impl Default for ChanScans {
 
 impl ChanScans {
     pub const fn new() -> Self {
-        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], tx: false }
+        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], tx: false, staged: (0, 0, 0, 0) }
     }
 
     /// The slot runs a channel scan.
@@ -818,10 +863,13 @@ impl ChanScans {
                 self.cache.clear_slot(i as u8); // the list may have changed since the last scan
             }
             C::ScanEntryTx { slot, pos, tx } => self.cache.put_tx(slot % 3, pos, tx),
+            C::ScanEntryLook { slot, pos, mode, rx_tone } => self.staged = ((slot % 3).wrapping_add(1), pos, mode, rx_tone),
             C::ScanEntry { slot, pos, rx } => {
                 let i = slot as usize % 3;
                 let keep = self.keeps(scans);
-                self.cache.put_rx(i as u8, pos, rx, &keep);
+                let st = core::mem::take(&mut self.staged);
+                let look = if st.0 == (i as u8).wrapping_add(1) && st.1 == pos && rx != 0 { (st.2, st.3) } else { (0, 0) };
+                self.cache.put_rx_look(i as u8, pos, rx, look, &keep);
                 let sc = &mut scans[i];
                 if self.on[i] && self.pending[i] && chan_at(sc, self.tx) == pos {
                     self.pending[i] = false;
@@ -880,6 +928,14 @@ impl ChanScans {
     pub fn dir(&mut self, slot: usize, scan: &mut Scan, up: bool, now: u32) -> Out {
         let o = scan.dir(up, &self.walk(slot % 3), now);
         self.tune(slot % 3, o)
+    }
+
+    /// SCAN-28: how the stop `slot`'s channel scan is on receives, when its look came.
+    pub fn look(&self, slot: usize, scan: &Scan) -> Option<Look> {
+        if !self.on[slot % 3] {
+            return None;
+        }
+        self.cache.get((slot % 3) as u8, self.chan(scan)).and_then(|e| e.look())
     }
 
     /// The (slot, position) to ask the UI for next ([`crate::msg::LiveAll::want`]), over the slots' channel scans.
@@ -1641,6 +1697,44 @@ mod tests {
         cs.off(0);
         assert!(!cs.is_on(0));
         assert_eq!(cs.want(&scans), None);
+    }
+
+    /// SCAN-28: each stop carries how its channel receives (mode, bandwidth, receive tone): the look sent just
+    /// before a stop's frequency is kept with it, one for another position or a non-stop is not, and none is
+    /// given once the scan ends.
+    #[test]
+    fn chan_scan_stops_carry_their_look() {
+        use crate::msg::RadioCmd as C;
+        let mut cs = ChanScans::new();
+        let mut scans = [Scan::new(); 3];
+        cs.cmd(&C::ScanSet { slot: 1, len: 4 }, &mut scans, 0);
+        cs.cmd(&C::ScanResume { slot: 1, code: 11 }, &mut scans, 0);
+        cs.cmd(&C::ScanChans { slot: 1, from: 0, prio_s: 0 }, &mut scans, 0);
+        let f = |p: u16| mhz(118) + p as u32 * 2_500;
+        // position 0: an AM airband channel, no tone; it is tuned as its frequency comes
+        cs.cmd(&C::ScanEntryLook { slot: 1, pos: 0, mode: Look::byte(2, false), rx_tone: 0 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 1, pos: 0, rx: f(0) }, &mut scans, 0);
+        assert_eq!(scans[1].pos(), 0);
+        let am = cs.look(1, &scans[1]).expect("its look");
+        assert_eq!((am.mode, am.narrow, am.rx_tone, am.am()), (2, false, 0, true));
+        // position 1: narrow FM with a tone
+        cs.cmd(&C::ScanEntryLook { slot: 1, pos: 1, mode: Look::byte(1, true), rx_tone: 885 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 1, pos: 1, rx: f(1) }, &mut scans, 0);
+        assert_eq!(cs.cache.get(1, 1).and_then(|e| e.look()), Some(Look { mode: 1, narrow: true, rx_tone: 885 }));
+        // a look for another position isn't taken; nor one for a position that is no stop
+        cs.cmd(&C::ScanEntryLook { slot: 1, pos: 3, mode: Look::byte(0, false), rx_tone: 0 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 1, pos: 2, rx: f(2) }, &mut scans, 0);
+        assert_eq!(cs.cache.get(1, 2).and_then(|e| e.look()), None);
+        cs.cmd(&C::ScanEntryLook { slot: 1, pos: 3, mode: Look::byte(0, false), rx_tone: 0 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 1, pos: 3, rx: 0 }, &mut scans, 0);
+        assert_eq!(cs.cache.get(1, 3).and_then(|e| e.look()), None);
+        // NAM (7) is AM through the narrow filter; FM (0) with no look byte set is still a look
+        let nam = Look::of(Look::byte(7, true), 0).unwrap();
+        assert!(nam.am() && nam.narrow);
+        assert_eq!(Look::of(Look::byte(0, false), 0), Some(Look { mode: 0, narrow: false, rx_tone: 0 }));
+        assert_eq!(Look::of(Look::UNKNOWN, 885), None);
+        cs.off(1);
+        assert_eq!(cs.look(1, &scans[1]), None, "no scan, no look");
     }
 
     /// A step onto a position whose frequency hasn't arrived waits (not ticked) and tunes when it comes; * and ▲▼

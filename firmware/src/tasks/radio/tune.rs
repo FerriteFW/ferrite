@@ -448,7 +448,38 @@ impl Radio {
         } else {
             self.scans[i].stop();
         }
-        self.chans.off(i); // a band scan, or none
+        self.chans_off(i); // a band scan, or none
+    }
+
+    /// SCAN-28: a channel scan starts on slot `i`: its own mode, bandwidth and receive tone are kept (a scan started
+    /// again keeps the first).
+    pub(super) fn chans_start(&mut self, i: usize) {
+        let s = &self.slots[i];
+        self.scan_own[i] = self.scan_own[i].or(Some((s.narrow, s.am, s.rx_tone)));
+    }
+
+    /// SCAN-28: the stop slot `i`'s channel scan just tuned receives as its channel does.
+    pub(super) fn scan_look(&mut self, i: usize) {
+        if let Some(l) = self.chans.look(i, &self.scans[i]) {
+            self.slot_rx(i, (l.narrow, l.am(), l.rx_tone));
+        }
+    }
+
+    /// Slot `i`'s channel scan ends: the slot's own mode, bandwidth and receive tone back (SCAN-28).
+    pub(super) fn chans_off(&mut self, i: usize) {
+        self.chans.off(i);
+        if let Some(own) = self.scan_own[i].take() {
+            self.slot_rx(i, own);
+        }
+    }
+
+    /// Sets slot `i`'s (narrow, AM, receive tone); its chip retunes when they changed.
+    fn slot_rx(&mut self, i: usize, (narrow, am, rx_tone): (bool, bool, u16)) {
+        let s = &mut self.slots[i];
+        if (s.narrow, s.am, s.rx_tone) != (narrow, am, rx_tone) {
+            (s.narrow, s.am, s.rx_tone) = (narrow, am, rx_tone);
+            self.retune(i as u8);
+        }
     }
 
     /// A scan's answer to ▲▼ or \*: the step it tuned, the end.
@@ -461,7 +492,9 @@ impl Radio {
         sl.skips = self.scans[i].skips.max(sl.skips);
         if o.ended {
             sl.scanning = false;
-            self.chans.off(i);
+            self.chans_off(i);
+        } else if o.tune.is_some() {
+            self.scan_look(i);
         }
     }
 }

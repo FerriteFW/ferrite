@@ -106,6 +106,10 @@ pub enum RadioCmd {
     /// The answer to [`LiveAll::want`]: the receive frequency of the channel at the slot's position `pos` (0: not a
     /// stop: a Skip-flagged or HF channel, or none there now).
     ScanEntry { slot: u8, pos: u16, rx: Freq10 },
+    /// SCAN-28: how the channel at `pos` receives, just before its [`RadioCmd::ScanEntry`] (a stop only): `mode`
+    /// as [`Param::Mode`] with bit 7 its bandwidth (narrow), `rx_tone` as [`Param::RxTone`]. The scan tunes each
+    /// stop with them and puts the slot's own back when it ends.
+    ScanEntryLook { slot: u8, pos: u16, mode: u8, rx_tone: u16 },
     /// Its transmit frequency when it has a shift or split, after its [`RadioCmd::ScanEntry`] (SCAN-22, only while
     /// 0 1 6 3 is on).
     ScanEntryTx { slot: u8, pos: u16, tx: Freq10 },

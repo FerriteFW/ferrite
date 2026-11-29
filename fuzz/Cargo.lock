@@ -53,11 +53,21 @@ version = "0.0.0"
 dependencies = [
  "ferrite-app",
  "ferrite-core",
+ "ferrite-store",
  "ferrite-ui",
  "libfuzzer-sys",
  "uafsk",
  "uaprs",
  "ufx25",
+]
+
+[[package]]
+name = "ferrite-store"
+version = "0.9.8"
+dependencies = [
+ "ferrite-app",
+ "ferrite-core",
+ "ferrite-ui",
 ]
 
 [[package]]

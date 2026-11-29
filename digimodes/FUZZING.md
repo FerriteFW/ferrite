@@ -46,6 +46,7 @@ The fuzz targets live in `ferrite/fuzz/`, a workspace of its own. They are not p
 | `acars` | ACARS frames through `ferrite_core::acars::parse` and the RAM log (copies, joined blocks, the text pool) |
 | `acars_audio` | the ACARS receiver (`ferrite_core::acarsrx`) on any audio at 12 to 48 kHz, in blocks; every frame it gives into the screen |
 | `acars_screen` | the ACARS screen: frames heard (raw, or built with a good CRC), keys, the knob, time, the radio's state, `*` and `#`; every message's page drawn |
+| `aprs_screen` | APRS to the screen on the radio's own records (ferrite#73): frames through the APRS task's receive path, the store's queue (heard rows, messages, the log), power cycles (the heard list restored from its rows), keys, the knob, time and every APRS screen drawn; seeded with DMR radios' beacon shapes |
 
 ## A crash
 

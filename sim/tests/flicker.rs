@@ -244,7 +244,7 @@ const BUDGET: &[(&str, u64)] = &[
     ("B6 Transmit", 14000),
     ("B7 Transmit refused", 10000),
     ("B8 Emergency frequency", 430000),
-    ("B9 Scan", 22000),
+    ("B9 Scan", 40000), // Nov 29, 2026 (ferrite#294): the turns after a slot closes (decision 497) move the fake radio's scan on C: four more updates of the same size (3,798 px each) fall in the run: 32,240 px
     ("B10 Band scope", 13209000),
     ("B11 FM broadcast", 117000),
     ("B12 HF mode", 603000),

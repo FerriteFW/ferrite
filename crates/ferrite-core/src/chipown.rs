@@ -294,7 +294,7 @@ pub enum ChipMode {
     Rx,
     TxMic,
     TxTones,
-    /// Stock's chip beep (0x0302); Ferrite's beeps never write it (SND-11.1).
+    /// Stock's chip beep, its mode 3 (0x0302); Ferrite's beeps play from DAC1 and never write it (SND-11.1).
     Beep,
     Other(u16),
 }

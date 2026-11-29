@@ -45,7 +45,6 @@ fn model_modes_are_the_drivers() {
     let mut bk = Bk4829::new(&mut b);
     bk.tx_start();
     assert_eq!(b.0.mode(), ChipMode::Off);
-    assert_eq!(bk4829::POWER_BEEP, chipown::R30_BEEP);
 }
 
 /// DEC-6: DTMF detection's set-up as the model reads it (REG_70 0xC5C5, REG_24 on), and its off.

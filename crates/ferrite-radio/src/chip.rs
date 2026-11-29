@@ -281,25 +281,6 @@ pub fn beep_mute<B: Bus>(bk: &mut Bk4829<B>) {
     bk.af_out(AfOut::Mute);
 }
 
-/// A local beep's start on a chip (SND-11, stock 0x0801EB8C): woken first if it was asleep, tone 1 at `tone_gain`
-/// (the beep volume, SND-3: `tonegen::beep_gain`; stock's is 0x17). Returns REG_48 for [`beep_end`].
-pub fn beep_start<B: Bus>(bk: &mut Bk4829<B>, hz: u32, tone_gain: u8, asleep: bool) -> u16 {
-    if asleep {
-        bk.wake();
-    }
-    bk.beep_on_gain(hz, tone_gain)
-}
-
-/// The beep's end: tone off, REG_48 back, then the chip asleep again or back to receive.
-pub fn beep_end<B: Bus>(bk: &mut Bk4829<B>, gain: u16, asleep: bool) {
-    bk.beep_off(gain);
-    if asleep {
-        bk.sleep();
-    } else {
-        bk.rx_on();
-    }
-}
-
 /// The weather channels, 162.400-162.550 MHz (WX-1). A `static`: the Radio task checks it every tick, and only named
 /// statics stay in the firmware's fast flash (unnamed constants go to the slow part: firmware/memory.x).
 pub static WX: core::ops::RangeInclusive<Freq10> = mhz(162) + 40_000..=mhz(162) + 55_000;

@@ -110,6 +110,7 @@ impl Chip {
             BusyDelay.delay_us(20);
             t += 20;
         }
+        ferrite_core::flashstats::add(&ferrite_core::flashstats::WAIT_US, t);
         Ok(())
     }
 
@@ -119,6 +120,10 @@ impl Chip {
             return Err(NorError);
         }
         let spi = self.spi.as_mut().ok_or(NorError)?;
+        {
+            use ferrite_core::flashstats::*;
+            add(if op == SECTOR_ERASE { &ERASES } else { &PROGRAMS }, 1);
+        }
         Self::command(spi, WRITE_ENABLE);
         spi.select(true);
         Self::command_addr(spi, op, addr);
@@ -163,6 +168,14 @@ impl Nor for Chip {
         Self::command_addr(spi, READ, addr);
         spi.read(buf);
         spi.select(false);
+        {
+            use ferrite_core::flashstats::*;
+            add(&READS, 1);
+            add(&READ_BYTES, buf.len() as u32);
+            if sus.is_some() {
+                add(&SUSPENDS, 1);
+            }
+        }
         if let Some(k) = sus {
             Self::command(spi, RESUME);
             BusyDelay.delay_us(k.t_rs_us);

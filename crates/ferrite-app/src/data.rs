@@ -728,9 +728,8 @@ pub trait Data {
         false
     }
 
-    /// LINK-60: the flash failed a write the link asked for (the chip failed, or a raw or picture write since
-    /// power-on didn't take): a refused [`Data::data_write`] or [`Data::picture_write`] is then an error, not a full
-    /// queue to send again.
+    /// LINK-60: the flash failed a write the link asked for: the chip failed, or a raw or picture write didn't take
+    /// since this was last asked (it is told once, then cleared, so a write sent again can go).
     fn write_failed(&self) -> bool {
         false
     }

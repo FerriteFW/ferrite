@@ -221,8 +221,7 @@ pub struct FlashStore<N: Nor, D: Data> {
     checked_at: Cell<Option<u32>>,
     /// Writes are queued for the Storage task (the radio) instead of done at once.
     deferred: Cell<bool>,
-    /// LINK-60: a raw or picture write (or the raw writes' begin) failed on the chip this power-on: a refused write is
-    /// then an error, not a full queue.
+    /// LINK-60: a raw or picture write (or the raw writes' begin) failed on the chip and the link hasn't said so yet.
     write_err: Cell<bool>,
     /// LINK-61: a raw write was made this power-on (the begin queued before it, decision 339), and the begin is
     /// done: raw writes run only after it (one that failed is queued again before the next).
@@ -2650,9 +2649,7 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     /// 339: the begin (the migration mark, then this layout's header) is queued ahead of it; the stamp only once
     /// everything before it is written (false: `busy`, Console sends it again).
     fn data_write(&self, w: DataWrite) -> bool {
-        // a write already failed (on the radio found only after its answer): nothing more until a restart, each
-        // answered as failed (`write_failed`), so Console stops rather than writing on over it
-        if self.write_failed() || w == DataWrite::Stamp && !self.idle() {
+        if self.mounted.get() == Mounted::Failed || w == DataWrite::Stamp && !self.idle() {
             return false;
         }
         if !self.raw.get() || !self.begun.get() && self.idle() {
@@ -2673,12 +2670,13 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.submit(Job::Data(w))
     }
 
+    /// A failed write is told once (then cleared, so a write sent again can go); a failed chip every time.
     fn write_failed(&self) -> bool {
-        self.mounted.get() == Mounted::Failed || self.write_err.get()
+        self.mounted.get() == Mounted::Failed || self.write_err.replace(false)
     }
 
     fn picture_write(&self, w: DataWrite) -> bool {
-        !self.write_failed() && !self.raw.get() && self.submit(Job::Pic(w))
+        self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::Pic(w))
     }
 
     fn ssb(&self) -> Option<ferrite_core::ssb::Patch> {

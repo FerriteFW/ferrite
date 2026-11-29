@@ -331,8 +331,8 @@ fn windowed_bulk_writes_answer_every_frame() {
     }
 }
 
-/// LINK-60: a raw write the chip fails is answered `invalid` with the reason, not `busy` (Console would send it again
-/// for nothing); the next one too. The simulated chip has no dictionary sectors, so a write there fails.
+/// LINK-60: a raw write the chip fails is answered `invalid` with the reason, not `busy`, each time it is sent; the
+/// failure is told once, so the next write goes. The simulated chip has no dictionary sectors: a write there fails.
 #[test]
 fn a_failed_raw_write_says_so() {
     use ferrite_core::layout::DICTIONARY;
@@ -348,7 +348,8 @@ fn a_failed_raw_write_says_so() {
     e.extend_from_slice(&DICTIONARY.start.to_le_bytes());
     let a = ask(&mut sim, &mut t, msg::DATA_WRITE, 2, &e);
     assert_eq!((a[0], &a[1..]), (wire::Status::Invalid as u8, &b"flash: a write failed"[..]));
+    assert_eq!(ask(&mut sim, &mut t, msg::DATA_WRITE, 3, &e)[0], wire::Status::Invalid as u8, "sent again: fails again");
     let mut e = vec![ERASE];
     e.extend_from_slice(&0x1_0000u32.to_le_bytes());
-    assert_eq!(ask(&mut sim, &mut t, msg::DATA_WRITE, 3, &e)[0], wire::Status::Invalid as u8, "failed since: said again");
+    assert_eq!(ask(&mut sim, &mut t, msg::DATA_WRITE, 4, &e)[0], 0, "told once: the next write goes");
 }

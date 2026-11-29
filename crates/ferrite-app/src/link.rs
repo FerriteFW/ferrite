@@ -1374,8 +1374,13 @@ fn data_write<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, bool) 
         DataWrite::Program { addr, len, .. } => ferrite_core::layout::in_pictures(addr, len as u32),
         DataWrite::Stamp => false,
     };
+    // A write the chip failed is said so, not `busy`. On the radio a write fails after its answer, so the next one
+    // tells it (and isn't queued); Console sends that one again for a while, as for `busy` (it once helped).
+    if st.data().write_failed() {
+        o.put(b"flash: a write failed");
+        return (Status::Invalid, false);
+    }
     if !if pic { st.data().picture_write(w) } else { st.data().data_write(w) } {
-        // a write the chip failed is said so, not `busy`: Console would send it again for nothing
         if st.data().write_failed() {
             o.put(b"flash: a write failed");
             return (Status::Invalid, false);

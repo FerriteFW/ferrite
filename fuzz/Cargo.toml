@@ -22,6 +22,7 @@ ferrite-core = { path = "../crates/ferrite-core" }
 ferrite-app = { path = "../crates/ferrite-app" }
 ferrite-ui = { path = "../crates/ferrite-ui", features = ["std"] }
 ferrite-radio = { path = "../crates/ferrite-radio", features = ["sim"] }
+ferrite-store = { path = "../crates/ferrite-store" }
 
 [profile.release]
 debug = 1
@@ -106,6 +107,13 @@ bench = false
 [[bin]]
 name = "chip_owner"
 path = "fuzz_targets/chip_owner.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aprs_screen"
+path = "fuzz_targets/aprs_screen.rs"
 test = false
 doc = false
 bench = false

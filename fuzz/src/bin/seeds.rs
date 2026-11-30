@@ -10,6 +10,9 @@ use uafsk::{Modulator, TxConfig};
 use uaprs::ax25::{Address, Frame, Tnc2};
 use ufx25::Encoder;
 
+#[path = "../aprs_screen.rs"]
+mod aprs_screen;
+
 fn unhex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
     if s.len() % 2 != 0 {
@@ -96,12 +99,14 @@ fn main() {
     let out = Out(PathBuf::from(args.next().expect("usage: seeds OUT_DIR TNC2_FILE...")));
     let tx = TxConfig { rate_hz: ferrite_core::decoders::RATE_HZ, preamble: 4, postamble: 2, amp: 12000 };
     let mut frames = Vec::new();
+    let mut tnc2 = Vec::new();
     let (wavs, args): (Vec<String>, Vec<String>) = args.partition(|f| f.ends_with(".wav"));
     for file in args {
         for (i, line) in lines(Path::new(&file)).into_iter().enumerate() {
             let stem = Path::new(&file).file_stem().unwrap().to_string_lossy().into_owned();
             let name = format!("{stem}-{i:04}");
             out.put("ax25_frame", &format!("{name}.tnc2"), &line);
+            tnc2.push(line.clone());
             let Some((f, dest, info)) = frame(&line) else { continue };
             let mut p = vec![dest.len() as u8];
             p.extend_from_slice(&dest);
@@ -145,6 +150,10 @@ fn main() {
         l.push(0xC0);
     }
     out.put("aprs_live", "several", &l);
+    // APRS through to the screen (ferrite#73): the lines six frames an input, and the DMR radios' shapes
+    for (k, v) in aprs_screen::seeds(tnc2.into_iter()).iter().enumerate() {
+        out.put("aprs_screen", &format!("seed-{k:03}"), v);
+    }
     // ACARS: each sample frame alone, then all of them in a row (SOH between)
     let mut all = Vec::new();
     for (k, (_, f, _)) in ferrite_app::acars::sample::FRAMES.iter().enumerate() {

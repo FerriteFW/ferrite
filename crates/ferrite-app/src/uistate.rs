@@ -989,6 +989,9 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     kq(l, "freq", f.as_bytes());
     if app.set.acars_freq == crate::acars::SLOT {
         kq(l, "slot", &[b'A' + app.active() % 3]); // ACARS-3.1: the active slot's frequency
+        if app.acars_slot_off_band() {
+            kq(l, "warn", b"not airband");
+        }
     }
     if app.radio.acars_scan.is_some() {
         // ACARS-12: the frequency the scan is on

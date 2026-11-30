@@ -61,6 +61,7 @@ dependencies = [
  "ferrite-app",
  "ferrite-core",
  "ferrite-radio",
+ "ferrite-store",
  "ferrite-ui",
  "libfuzzer-sys",
  "uafsk",
@@ -74,6 +75,15 @@ version = "0.9.8"
 dependencies = [
  "bk4829",
  "ferrite-core",
+]
+
+[[package]]
+name = "ferrite-store"
+version = "0.9.8"
+dependencies = [
+ "ferrite-app",
+ "ferrite-core",
+ "ferrite-ui",
 ]
 
 [[package]]

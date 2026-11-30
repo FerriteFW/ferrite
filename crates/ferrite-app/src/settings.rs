@@ -161,7 +161,11 @@ pub struct Settings {
     pub pin_mode: u8,
     pub pin: u32,
     pub pin_len: u8,
-    /// Not settings: wrong PINs so far, and the wait's end in seconds of app time (0 none: PIN-3).
+    /// Not settings, but kept with them so a power cycle doesn't undo them (PIN-3, decision 498): wrong PINs so
+    /// far, and the wait owed in seconds (0 none; at most the rule's 30 s, so an older record's end time in
+    /// seconds of uptime reads as a full wait, never more). Set at the third miss and cleared once the wait has
+    /// run with the radio on: never written while it counts down (flash wear), so a power cycle meanwhile owes
+    /// the whole wait again.
     pub pin_misses: u8,
     pub pin_wait: u16,
     /// 0 9 2 1.

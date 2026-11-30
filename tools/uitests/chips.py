@@ -28,6 +28,14 @@ def quiet(t, watch="Off", bsave="Off"):
     return stopped
 
 
+def relay_minute(t):
+    """SAFE-22: more than 10 relay switches in a minute holds the relay where it is. Tests that check PC4 wait out
+    the minute first: the tests before them (28.4 MHz and back, the relay tests) may have used it up."""
+    if not t.sim:
+        t.note("waiting 61 s: the relay guard's minute (SAFE-22)")
+        time.sleep(61)
+
+
 def chip_of(mhz):
     """VFO-3: chip 0 for VHF and 200-300 MHz, chip 1 from 300 MHz and for 18-64 MHz (through the relay)."""
     return 1 if mhz >= 300 or mhz < 64 else 0
@@ -65,6 +73,7 @@ def relay_follows_the_active_slot(t):
     """The relay (PC4) follows the active slot only: A on 28.4 MHz active, set; B (2 m) active, clear; A again,
     set; a scan running on B meanwhile never moves it."""
     t.bench()
+    relay_minute(t)
     stopped = quiet(t, watch="A+B")
     try:
         t.cmd("slot A vfo 28.4")
@@ -230,7 +239,8 @@ def turns(t, reset=False):
 def turns_on_a_shared_chip(t):
     """A and B both on chip 0 (146.55 and 147.00 MHz), watch A+B, Battery Save off, nothing heard: the Radio task's
     own turn counts (`bk turns`, WATCH-17.1), read 6 s apart, give mean turns of 150 ms on A (active) and 70 ms on
-    B, each within 20 ms. Reading REG_38 over the link can't time them: one read takes about 160 ms."""
+    B, each within 20 ms. Reading REG_38 over the link can't time them: one read takes about 160 ms. A carrier on
+    either skips the test: a receiving slot holds the chip (no retune, so no turns are timed)."""
     t.bench()
     stopped = quiet(t, watch="A+B")
     try:
@@ -239,9 +249,19 @@ def turns_on_a_shared_chip(t):
         t.cmd("slot A active")
         t.home()
         time.sleep(1)
+        heard = []
+
+        def listen():
+            u = t.ui(0)
+            heard.extend(f"{L} {u.cards[L].get('s')}" for L in "AB" if u.cards[L].get("rx") or u.cards[L].get("meter", 0) > 5)
+
+        listen()
         t0, s0 = turns(t, reset=True), time.time()
-        time.sleep(6)
+        for _ in range(6):
+            time.sleep(1)
+            listen()
         t1, s1 = turns(t), time.time()
+        t.need(not heard, f"a carrier on 146.55 or 147.0 held the chip: {heard[:3]}")
         # After the reset the counts start at 0, so t1 is the difference; t0 (since boot) is only noted.
         n = {s: t1[s][0] for s in "AB"}
         mean = {s: t1[s][1] / n[s] if n[s] else 0.0 for s in "AB"}
@@ -312,6 +332,7 @@ def hf_mode_relay_and_si(t):
     the SI4732, energised on chip 1, HF-11); leaving, the SI4732 is off (its answer says so) and PC4 follows the
     active slot again (A on 28.4 MHz: set); `si prop` reads a property while it runs."""
     t.bench()
+    relay_minute(t)
     from .modes import HfVfo, hf_mode, hf_type
     stopped = quiet(t)
     try:

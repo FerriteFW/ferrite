@@ -8,6 +8,12 @@ from .core import test
 QUIET = "146.55"  # nothing on it: the simulator's band noise stays under squelch 4
 
 
+def no_carrier(t, u, when):
+    """Skip (not fail) when a carrier is on QUIET: the squelch then rightly stays open."""
+    a = u.active
+    t.need(a.get("meter", 0) <= 5, f"{when}: a carrier on {QUIET} ({a.get('s')})")
+
+
 def level(t):
     t.home()
     v = t.keys("MENU").row("Squelch")["value"]
@@ -74,6 +80,7 @@ def level_change_is_live(t):
         t.r.knob(+4)
         t.r.up("SIDE1")
         u = t.ui(0.6)
+        no_carrier(t, u, "level 4")
         t.eq(u.active["rx"], 0, "level 4: closed again")
     finally:
         set_level(t, v0)
@@ -95,6 +102,7 @@ def side1_tap_latches_monitor(t):
         t.eq(u.active["state"], "MON", "still open a second later")
         u = t.keys("SIDE1")
         u = t.ui(0.5)
+        no_carrier(t, u, "tapped again")
         t.eq(u.active["rx"], 0, "tapped again: closed")
         t.check(u.active["state"] != "MON", "no MON", u.active)
     finally:
@@ -115,6 +123,7 @@ def side1_held_opens_while_held(t):
         finally:
             t.r.up("SIDE1")
         u = t.ui(0.5)
+        no_carrier(t, u, "let go")
         t.eq(u.active["rx"], 0, "let go: closed")
         t.check(u.active["state"] != "MON", "not latched", u.active)
     finally:

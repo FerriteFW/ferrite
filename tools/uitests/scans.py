@@ -43,9 +43,7 @@ def preset_editor_refuses_a_span_across_64(t):
         delete_preset(t, n)
 
 
-@test("SCAN-21", where="radio", pages=("Home", "Scan"),
-      xfail="open: about 27 steps a second on the 10 ms tick, the scan's own wake off (SCAN_WAKE_OFF, decision 165; "
-            "fix-batch)")
+@test("SCAN-21", where="radio", pages=("Home", "Scan"))
 def range_scan_fast_pass_rate(t):
     """A band scan over a quiet stretch of 70 cm (nothing to stop on) steps at least 30 times a second (each step
     reads the RSSI for 15 ms), measured from the active card's frequency over 4 s, watch off (the runner puts it

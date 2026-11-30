@@ -13,6 +13,12 @@ never run together, a ceiling. It prints each task's deepest path and the stack'
   - the DSP task's path on every block of audio (no decoder or stream being changed) passes DSP_STEADY_MAX;
   - the DSP task's path while APRS's decoder is put in or taken out passes DSP_AFSK_SET_MAX.
 -v prints each path's functions.
+
+--nested adds the interrupt levels up (the review of Nov 29, 2026): every NVIC level preempts the ones below it
+at any depth, all on the one stack, so the worst case is the UI task's deepest path plus each level's (Radio 7,
+DSP 6 with a decoder being set up, input and the audio DMA 5, the time driver 4, the UARTs 3), an exception
+frame per level, against the room less a margin; it fails when the sum is over. Not yet part of the image build:
+the sum is over today, and the paths need cutting first.
 """
 import os, re, subprocess, sys
 
@@ -29,6 +35,27 @@ TASKS = {
 }
 # Paths that run only when a decoder or the PC's audio stream is changed, or for SSTV, ACARS and DSC alone.
 DSP_RARE = ["7Decoder3set", "8set_sstv", "9set_acars", "7set_dsc", "8set_afsk", "6Stream3set", "9push_sstv", "10push_acars", "8push_dsc"]
+
+# --nested: the handlers on each NVIC level (firmware/src/main.rs: PRIO_*; hal::uart 3, hal::audio 5,
+# afskbk 4), lowest priority first; each level's worst is its deepest handler, the executors' with their task.
+LEVELS = [
+    ("7 Radio task", [("9radio_irq", "radio")]),
+    ("6 DSP task, a decoder set up", [("7dsp_irq", "dsp")]),
+    ("5 input task, audio DMA", [("9input_irq", "input"), ("7adc_dma", None), ("7dac_dma", None)]),
+    ("4 time driver, afsk edge", [("4tmr3", None), ("4tmr5", None)]),
+    ("3 UARTs", [("6usart1", None), ("6usart3", None), ("5uart4", None)]),
+]
+# An exception entry with the FPU's state: 26 words, plus 4 bytes to align the stack to 8.
+EXC_FRAME = 108
+# SAFE-8.3's floor (64 B, never to be used) plus calls through pointers the walk doesn't follow below a path: the
+# largest frames reached only that way are about 850 B (SatData::look, the terminal's sink), so 1 KB.
+NESTED_MARGIN = 64 + 1024
+# Drawing paths that never run inside one another: a band's or a recording's drawing is offscreen or recorded, so
+# `region` never sends bands from inside one (canvas.rs: `region`, `Band::offscreen`, `Rec::rec`); `fresh`'s
+# recording replays into `band_rec` only after its drawing. Without these the UI's sum counts three 3.75 KB
+# buffers on one path that holds at most two.
+BANDS = ("6canvas8band_out", "6canvas9band_over", "6canvas8band_rec", "6canvas5fresh")
+NOT_UNDER = {"6canvas5fresh": BANDS[:2], **{b: BANDS for b in BANDS[:3]}}
 
 HDR = re.compile(r"^([0-9a-f]+) <(.+)>:$")
 
@@ -77,27 +104,31 @@ def functions(elf):
     return funcs
 
 
-def deepest(funcs, root, skip=()):
+def deepest(funcs, root, skip=(), not_under=None):
+    """The deepest path from `root`, leaving out `skip`; `not_under`: names left out below a function named so."""
     memo, onpath = {}, set()
 
-    def go(a):
-        if a in memo:
-            return memo[a]
+    def go(a, under):
+        if (a, under) in memo:
+            return memo[(a, under)]
         if a in onpath:  # recursion: not followed again
             return 0, []
         onpath.add(a)
+        for k, v in (not_under or {}).items():
+            if k in funcs[a]["name"]:
+                under = under | frozenset(v)
         best = (0, [])
         for t in funcs[a]["calls"]:
-            if any(s in funcs[t]["name"] for s in skip):
+            if any(s in funcs[t]["name"] for s in skip) or any(s in funcs[t]["name"] for s in under):
                 continue
-            d = go(t)
+            d = go(t, under)
             if d[0] > best[0]:
                 best = d
         onpath.discard(a)
-        memo[a] = (funcs[a]["frame"] + best[0], [a] + best[1])
-        return memo[a]
+        memo[(a, under)] = (funcs[a]["frame"] + best[0], [a] + best[1])
+        return memo[(a, under)]
 
-    return go(root)
+    return go(root, frozenset())
 
 
 def short(name):
@@ -105,9 +136,16 @@ def short(name):
     return name if len(name) < 100 else "..." + name[-97:]
 
 
+def handler(funcs, suffix):
+    """A handler function by the end of its mangled name (`7ferrite` + `suffix`), if the image has it."""
+    hits = [a for a, f in funcs.items() if re.search(r"7ferrite" + suffix + r"$", f["name"])]
+    return hits[0] if hits else None
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a != "-v"]
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
     verbose = "-v" in sys.argv
+    nested = "--nested" in sys.argv
     elf = args[0] if args else ELF
     funcs = functions(elf)
     syms = subprocess.run(["arm-none-eabi-nm", elf], capture_output=True, text=True, check=True).stdout
@@ -141,6 +179,36 @@ def main():
         fail.append(f"the DSP task's path on every block is {steady[0]} B (at most {DSP_STEADY_MAX})")
     if afsk[0] > DSP_AFSK_SET_MAX:
         fail.append(f"the DSP task's path putting APRS's decoder in is {afsk[0]} B (at most {DSP_AFSK_SET_MAX})")
+    if nested:
+        print("nested interrupt levels (--nested):")
+        ui = deepest(funcs, root["ui"], not_under=NOT_UNDER)
+        rt = [a for a, f in funcs.items() if f["name"] == "main"] + [a for a in [handler(funcs, "18___cortex_m_rt_main")] if a is not None]
+        base = sum(funcs[a]["frame"] for a in rt) + 16  # main, its loop and the thread executor's poll
+        show("thread: main + UI task", base + ui[0], ui[1])
+        total, levels = base + ui[0], 0
+        for label, hs in LEVELS:
+            best = (0, [])
+            for suffix, task in hs:
+                h = handler(funcs, suffix)
+                if h is None:
+                    continue
+                d = deepest(funcs, h)
+                if task:
+                    t = deepest(funcs, root[task])
+                    d = (d[0] + t[0], d[1] + t[1])
+                best = max(best, d, key=lambda x: x[0])
+            if best[0]:
+                show(label, best[0], best[1])
+                total += best[0]
+                levels += 1
+        frames = levels * EXC_FRAME
+        room = top - end - NESTED_MARGIN
+        print(f"  {'exception frames':34s} {frames:6d} B ({levels} x {EXC_FRAME})")
+        print(f"  {'sum':34s} {total + frames:6d} B of {room} B (room {top - end} less a margin of {NESTED_MARGIN}): {room - total - frames:+d} B")
+        calm = total - deepest(funcs, root["dsp"])[0] + steady[0]
+        print(f"  {'sum, no decoder being set up':34s} {calm + frames:6d} B: {room - calm - frames:+d} B")
+        if total + frames > room:
+            fail.append(f"the nested worst case is {total + frames} B, over the {room} B the stack has")
     for f in fail:
         print("stackcheck: " + f, file=sys.stderr)
     print("stackcheck: " + ("FAIL" if fail else "ok"))

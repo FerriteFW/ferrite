@@ -700,3 +700,40 @@ fn pass_list_tunes_no_downlink() {
     let c = sat_cmds(&mut t);
     assert!(c.contains(&idle) && !down(&c[c.iter().position(|x| *x == idle).unwrap()..]), "back on the list: {c:?}");
 }
+
+/// SAT-28: a receive-only satellite listening outside 2 m and 70 cm (here 1260.5 MHz, a four-digit downlink) works
+/// as a beacon: the pass page and the pointing page draw it whole, the downlink is tuned there Doppler-corrected,
+/// and PTT never keys it.
+#[test]
+fn receive_only_downlink_outside_the_satellite_bands() {
+    let mut sats = crate::sat::sample();
+    sats[1].tps[0] = ferrite_core::sat::Transponder { up: 0, down: 126_050_000, tone: 0, arm: 0, kind: ferrite_core::sat::Kind::Beacon };
+    let p = a_pass(1);
+    let mut t = T::new();
+    t.app.set.backlight = 0;
+    t.app.set.extend_tx = true;
+    t.app.radio.tx_built = true;
+    t.app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(Live::new(crate::sat::SimSats::new(sats)))));
+    t.app.sat_clock(Some(p.aos + (p.los() - p.aos) / 2), true, Some(HERE));
+    let _ = ferrite_ui::clipcheck::take();
+    let mut fb = FrameBuffer::new();
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(1100);
+    t.render(&mut fb);
+    let down = sat_cmds(&mut t).into_iter().rev().find_map(|c| if let RadioCmd::SatRx(f) = c { Some(f) } else { None }).expect("the downlink tuned");
+    assert!(down.abs_diff(126_050_000) < 3_000, "1260.5 MHz, Doppler-corrected: {down}");
+    t.tap(Key::Digit(0));
+    t.wait(1100);
+    t.render(&mut fb);
+    t.tap(Key::Digit(0));
+    t.wait(1100);
+    t.render(&mut fb);
+    let clips = ferrite_ui::clipcheck::take();
+    assert!(clips.is_empty(), "cut off: {}", ferrite_ui::clipcheck::report(&clips));
+    let s = store();
+    t.app.key_down(Key::Ptt(ferrite_core::keys::PTT_A), t.t, &s);
+    t.wait(300);
+    assert!(!sat_cmds(&mut t).iter().any(|c| matches!(c, RadioCmd::Transmit { .. } | RadioCmd::SatUp(_))), "a beacon never transmits");
+    t.app.key_up(Key::Ptt(ferrite_core::keys::PTT_A), t.t, &s);
+}

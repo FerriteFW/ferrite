@@ -606,7 +606,8 @@ pub mod what {
     /// held; a `WRITE_MANY` record replaces the satellite at its index (the per-satellite choices stay with its
     /// catalogue number), length 0 deletes it, and length 0 at [`super::ADD`] deletes them all (one rewrite of the
     /// region, so the whole list's writes after it only program erased bytes). A transponder outside 144-148 or
-    /// 430-440 MHz is refused (`invalid`, SAT-13).
+    /// 430-440 MHz is refused (`invalid`, SAT-13), but a receive-only one's downlink may be 64-630 or 756-1300 MHz
+    /// (SAT-28).
     pub const SAT: u8 = 12;
     /// The satellites' info, index 0 (LINK-64, SAT-18, SAT-21): declination (i16, 0.1 degree, east positive, 0x7FFF
     /// none), 2 bytes 0, the satellite data's build time (u32, UTC seconds), when Console wrote it (u32), 4 bytes

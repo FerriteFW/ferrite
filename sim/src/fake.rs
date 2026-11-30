@@ -308,13 +308,13 @@ impl FakeRadio {
         match c {
             RadioCmd::ScanChans { slot, .. } => {
                 let s = &mut self.live.slots[slot as usize % 3];
-                (s.scanning, s.hits, s.skips) = (true, 0, 0);
+                (s.scanning, s.hits, s.skips, s.held) = (true, 0, 0, false);
             }
             RadioCmd::TuneSlot { slot, freq } => {
                 self.hint = self.hint.filter(|h| h.0 != slot); // TSRCH-14
                 let s = &mut self.live.slots[slot as usize % 3];
                 s.freq = freq;
-                s.scanning = false;
+                (s.scanning, s.held) = (false, false);
                 self.chans.off(slot as usize);
                 self.scans[slot as usize % 3].stop();
                 self.rx_path();
@@ -327,7 +327,7 @@ impl FakeRadio {
                 let now = self.ms();
                 let i = slot as usize % 3;
                 let s = &mut self.live.slots[i];
-                s.scanning = on;
+                (s.scanning, s.held) = (on, false);
                 self.chans.off(i); // a band scan, or stopped
                 if on {
                     s.hits = 0;
@@ -652,7 +652,7 @@ impl FakeRadio {
         }
         s.skips = self.scans[i].skips.max(s.skips);
         if o.ended {
-            s.scanning = false;
+            (s.scanning, s.held) = (false, o.hit.is_some()); // SCAN-28
             self.chans.off(i);
         }
     }

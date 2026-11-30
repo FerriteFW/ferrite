@@ -372,6 +372,11 @@ impl Radio {
 
     /// A slot's setting from the UI; the chip it is on retunes on the next tick.
     pub(super) fn param(&mut self, slot: u8, param: Param, value: i32) {
+        // SCAN-28: during a channel scan a mode, bandwidth or tone change is the slot's own, kept for the scan's end;
+        // the stop goes on receiving as its channel does
+        if (slot as usize) < SLOTS && self.scan_own.param(slot as usize, param, value) {
+            return self.scan_look(slot as usize);
+        }
         let Some(s) = self.slots.get_mut(slot as usize) else { return };
         match param {
             // NFM and NAM narrow, AM and NAM AM (VFO-4.2: NAM is AM through the narrow filter)
@@ -456,7 +461,7 @@ impl Radio {
     pub(super) fn scan(&mut self, slot: u8, on: bool) {
         let i = slot as usize % SLOTS;
         let sl = &mut self.live.slots[i];
-        sl.scanning = on;
+        (sl.scanning, sl.held) = (on, false);
         if on {
             (sl.hits, sl.skips) = (0, 0);
             // SCAN-27: a range preset set for this scan, or the band it's in (a band scan drops a preset's skips)
@@ -484,20 +489,28 @@ impl Radio {
     /// again keeps the first).
     pub(super) fn chans_start(&mut self, i: usize) {
         let s = &self.slots[i];
-        self.scan_own[i] = self.scan_own[i].or(Some((s.narrow, s.am, s.rx_tone)));
+        self.scan_own.start(i, (s.narrow, s.am, s.rx_tone));
     }
 
-    /// SCAN-28: the stop slot `i`'s channel scan just tuned receives as its channel does.
+    /// SCAN-28: the stop slot `i`'s channel scan just tuned receives as its channel does (the slot's own when its
+    /// channel's look didn't come).
     pub(super) fn scan_look(&mut self, i: usize) {
-        if let Some(l) = self.chans.look(i, &self.scans[i]) {
-            self.slot_rx(i, (l.narrow, l.am(), l.rx_tone));
+        if let Some(rx) = self.scan_own.at_stop(i, self.chans.look(i, &self.scans[i])) {
+            self.slot_rx(i, rx);
         }
     }
 
     /// Slot `i`'s channel scan ends: the slot's own mode, bandwidth and receive tone back (SCAN-28).
     pub(super) fn chans_off(&mut self, i: usize) {
+        self.chans_end(i, false);
+    }
+
+    /// Slot `i`'s channel scan ends, `on_hit` stopped on a hit (Resume "Stop"): the receiver stays there with that
+    /// channel's settings, and the UI moves the slot onto it ([`ferrite_core::msg::SlotLive::held`]);
+    /// otherwise the slot's own come back (SCAN-28).
+    pub(super) fn chans_end(&mut self, i: usize, on_hit: bool) {
         self.chans.off(i);
-        if let Some(own) = self.scan_own[i].take() {
+        if let Some(own) = self.scan_own.end(i, on_hit) {
             self.slot_rx(i, own);
         }
     }
@@ -520,7 +533,7 @@ impl Radio {
         }
         sl.skips = self.scans[i].skips.max(sl.skips);
         if o.ended {
-            sl.scanning = false;
+            (sl.scanning, sl.held) = (false, false);
             self.chans_off(i);
         } else if o.tune.is_some() {
             self.scan_look(i);

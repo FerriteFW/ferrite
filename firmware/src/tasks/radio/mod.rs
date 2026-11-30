@@ -301,8 +301,8 @@ struct Radio {
     /// SCAN-22; decision 86).
     chans: scan::ChanScans,
     /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
-    /// stops with theirs; put back when the scan ends.
-    scan_own: [Option<(bool, bool, u16)>; SLOTS],
+    /// stops with theirs; put back when the scan ends, unless it ended on a hit.
+    scan_own: scan::ScanOwn,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -519,8 +519,8 @@ struct Tx {
     /// Each slot's end tone (TONE-10: an index into `tonegen::END_TONES`, 0 off) and transmit tail elimination
     /// (TONE-5), the channel's over the radio's as the UI resolved them; the slot keyed now (index 3: HF mode).
     end: [u8; 4],
-    /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey (0 none).
-    end_heard: u8,
+    /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey.
+    end_heard: tonegen::EndHeard,
     tail: [bool; 4],
     slot: u8,
     /// 0 8 8 3's phase (0 55 Hz, 1-3 the CTCSS phase shifts), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey)
@@ -870,7 +870,7 @@ pub async fn task() {
         preset_n: 0,
         preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
         chans: scan::ChanScans::new(),
-        scan_own: [None; SLOTS],
+        scan_own: scan::ScanOwn::new(),
         tuned: [None; 2],
         maybe_awake: 0,
         settle: Settle::DEFAULT,
@@ -929,7 +929,7 @@ pub async fn task() {
             reg3b: [0; 2],
             adc: false,
             end: [0; 4],
-            end_heard: 0,
+            end_heard: tonegen::EndHeard::new(),
             tail: [false; 4],
             slot: 0,
             phase: 0,
@@ -1066,6 +1066,7 @@ pub async fn task() {
         let debug = DEBUG_REQ.receive();
         #[cfg(not(feature = "bench"))]
         let debug = core::future::pending::<core::convert::Infallible>();
+        let mut did_tick = false;
         match select4(RADIO.receive(), Timer::at(wake), debug, test).await {
             Either4::Fourth(_ev) => {
                 #[cfg(all(feature = "tx", feature = "bench"))]
@@ -1082,12 +1083,14 @@ pub async fn task() {
                     started = now_ms();
                     r.tick().await;
                     ticked = now_ms();
+                    did_tick = true;
                 }
             }
             Either4::Second(()) => {
                 started = now_ms();
                 r.tick().await;
                 ticked = now_ms();
+                did_tick = true;
             }
             #[cfg(not(feature = "bench"))]
             Either4::Third(never) => match never {},
@@ -1134,6 +1137,13 @@ pub async fn task() {
             }
             changed
         });
+        // TONE-8.1: a PTT over's end tone on the speaker once a tick has the receivers back and the UI the unkey
+        #[cfg(feature = "tx")]
+        if did_tick {
+            r.end_tone_heard().await;
+        }
+        #[cfg(not(feature = "tx"))]
+        let _ = did_tick;
     }
 }
 

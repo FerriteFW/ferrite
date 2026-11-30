@@ -110,10 +110,12 @@ impl Radio {
             if self.tx.data.is_some() && self.aprs_slots & 1 << slot != 0 {
                 self.watcher.after_tx(now_ms() as u32); // APRS-21.4: listen for its digipeat or ack
             }
+            // TONE-8.1: its end tone plays on the speaker after the next tick has the receivers back (the main loop)
+            self.tx.end_heard.ptt_unkeyed();
             self.unkeyed();
-            self.end_tone_heard().await;
             return;
         }
+        self.tx.end_heard.key_up(); // TONE-8.1: nothing from an earlier transmission plays after this one
         if let Some(c) = crate::chan::TX_CAL.try_take() {
             (self.tx.cal, self.tx.gauge) = c;
         }
@@ -461,18 +463,20 @@ impl Radio {
         radio_chip::tones_end(&mut self.chip(n));
     }
 
-    /// TONE-8.1 (ferrite#296): the end tone just sent on air, played again on the radio's own speaker once the
-    /// unkey is done, as stock's release beep is heard: each step through the local beep (SND-11, the MCU's DAC; a
-    /// signal already playing skips it, SND-13), silences as waits.
+    /// TONE-8.1 (ferrite#296): the end tone a PTT over just sent on air, played again on the radio's own speaker as
+    /// stock's release beep is heard, from the MCU's DAC at the key beeps' volume (SND-11; a signal already playing
+    /// skips it, SND-13). As the message chime: the amp on once and the notes back to back, so it sounds as on air
+    /// (a review of Nov 29, 2026: each note as its own beep switched the amp per note, with gaps). The main loop
+    /// plays it after the first tick past the unkey, so the receivers are back first and the UI has the unkey.
     pub(super) async fn end_tone_heard(&mut self) {
-        let e = core::mem::take(&mut self.tx.end_heard);
-        for &(hz, ms) in tonegen::END_TONES.get(e as usize).copied().unwrap_or(&[]) {
-            if hz == 0 {
-                Timer::after_millis(ms as u64).await;
-            } else {
-                self.beep(hz, ms).await;
-            }
+        let e = self.tx.end_heard.take_due();
+        let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
+        let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
+        if !ferrite_core::audioout::beep_plays(self.path.keyed().is_some(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
+            return;
         }
+        self.dac_notes(notes, self.beep_level, false).await;
+        log(b"end tone heard ", e as u32);
     }
 
     /// After any unkey: the chips back to their slots on the next tick, the UI told.
@@ -488,6 +492,7 @@ impl Radio {
             radio_chip::tx_test_restore(&mut self.chip(n), &r);
         }
         self.tx_release();
+        self.tx.end_heard.unkeyed(); // TONE-8.1: a transmit_cut's or a satellite uplink's end tone isn't played
         self.tuned = [None; 2];
         self.hf_resume = self.hf.is_some(); // HF-23.1: HF's receive back on the next tick
         self.sq_key = [None; 2]; // SQL-18.6: receive after the unkey starts closed, not as before the key-up

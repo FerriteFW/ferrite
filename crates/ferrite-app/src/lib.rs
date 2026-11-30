@@ -1491,6 +1491,19 @@ impl App {
                 store.used(c.num);
             }
         }
+        // SCAN-28, SCAN-5: a scan that ended itself on a hit (Resume "Stop") leaves the receiver there with that
+        // channel's settings: the slot moves onto it, as SIDE2 on a hit would (SCAN-6), so the slot, its card and
+        // the receiver agree; a hit it can't find puts the slot's own back.
+        for i in 0..SLOTS as u8 {
+            let lv = live.slots[i as usize];
+            if self.scan_mask & 1 << i != 0 && !lv.scanning && lv.held && lv.freq != 0 {
+                self.last_hit[i as usize] = lv.freq;
+                self.scan_move(i, lv.freq, store);
+                if self.slots[i as usize].freq() != lv.freq {
+                    self.send_slot(i);
+                }
+            }
+        }
         if relay != 0 && self.relay_mask == 0 {
             self.show_toast(b"Watch off", b"HF needs the relay", false); // WATCH-11.2
         }

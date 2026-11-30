@@ -405,7 +405,9 @@ pub struct SlotLive {
     /// shows the APRS slot's in `rssi` and keeps its own here.
     pub rssi_raw: i16,
     pub scanning: bool,
-    /// The scan is stopped on a hit (held there until it resumes), not just passing a busy step.
+    /// The scan is stopped on a hit (held there until it resumes), not just passing a busy step. With `scanning`
+    /// off: the scan ended itself on that hit (Resume "Stop", SCAN-5), the receiver stays there with its channel's
+    /// settings, and the UI moves the slot onto it (SCAN-28); cleared as a scan starts or is stopped.
     pub held: bool,
     /// Scan hits so far, and the last one.
     pub hits: u8,

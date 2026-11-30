@@ -19,8 +19,9 @@ AWAKE = 0xBFF1
 
 
 def quiet(t, watch="Off", bsave="Off"):
-    """Scans stopped, watch and Battery Save as asked: one chip in use, nothing hopping. Returns the scans to
-    restart (`t.put_back`)."""
+    """Scans stopped, watch and Battery Save as asked, APRS mode off (its slot C keeps a chip awake, APRS-16): one
+    chip in use, nothing hopping. Returns the scans to restart (`t.put_back`)."""
+    t.aprs_off()
     stopped = t.stop_scans()
     t.set("0 1 1", watch)
     t.set("0 7 7 1", bsave)
@@ -414,23 +415,24 @@ def scope_listen_tunes_the_chip(t):
         t.put_back(stopped)
 
 
-@test("APRS-16", "DEC-8", needs=("bench",), where="radio", pages=("Home",))
+@test("APRS-16", "DEC-8", needs=("bench", "tx-dry"), where="radio", pages=("Home",))
 def kept_chips_stay_awake(t):
     """APRS mode on with watch off: C (144.39) is watched, its chip kept awake beside the active one through
     Battery Save (REG_30 never 0 on it over a few seconds); a pager decoder running (0 4 2 2 Decode on, a slot on its
-    frequency) keeps its chip out of the sleep likewise."""
+    frequency) keeps its chip out of the sleep likewise. APRS mode is UNSAFE (it may ack a message): set as an owner
+    setting, so only with Dry TX on, and put back after."""
     t.bench()
     stopped = quiet(t, watch="Off", bsave="Level 1")
     try:
         t.cmd("slot A vfo 446.1")
         t.cmd("slot A active")
-        t.set("0 5 3", "On")
+        t.owner_set("0 5 3", "On")
         u = t.home()
         t.eq(u.cards["C"]["kind"], "aprs", "APRS mode: C is the APRS card")
         time.sleep(2)
         s = [t.bk(0, 0x30) for _ in range(30)]
         t.check(0 not in s, "C's chip (0) never asleep", s)
-        t.set("0 5 3", "Off")
+        t.owner_set("0 5 3", "Off")
         t.home()
         t.set("0 4 2 2", "On")
         f = t.get("0 4 2 3")
@@ -514,22 +516,26 @@ def swd_pins_never_remapped(t):
 
 @test("DISP-16.1", needs=("bench",), where="radio", pages=())
 def brightness_duty_table(t):
-    """Brightness 1-10 (0 7 4 2): the screen's PWM (TMR8 C1DT) reads 216, 312, 432, 600, 864, 1200, 1704, 2400, 3408
-    and 4800 (4.5 % to 100 % of 4800); the keypad light's (TMR2 C2DT, 0 7 4 5 "with the screen") the same curve at
-    half (DISP-22.1: thousandths x 500 / 1000, then of 4800)."""
+    """Brightness 1-10 (0 7 4 2): the screen's PWM (TMR8 C1DT) is 4.5, 6.5, 9, 12.5, 18, 25, 35.5, 50, 71 and 100 %
+    of its nominal period, 3787 counts at 120 MHz (757 in Low Power Mode; DISP-23.1, decision 472: the period is
+    dithered, the compare isn't, so level 10's compare is the nominal period); the keypad light's (TMR2 C2DT, 0 7 4 5
+    "with the screen") the same curve at half (DISP-22.1: thousandths x 500 / 1000) of its 2 kHz period (TMR2 PR + 1)."""
     t.bench()
     t.need(t.get("0 7 4 5") == "With screen", "the keypad light isn't 'with the screen'")
-    want = [216, 312, 432, 600, 864, 1200, 1704, 2400, 3408, 4800]
+    curve = [45, 65, 90, 125, 180, 250, 355, 500, 710, 1000]  # lights::BRIGHTNESS, thousandths
     got = []
     for n in range(1, 11):
         t.set("0 7 4 2", str(n))
         t.keys("UP")  # a key: the screen (and the keypad light) lit
         time.sleep(0.2)
-        got.append((t.mem32(0x40013434)[0] & 0xFFFF, t.mem32(0x40000038)[0] & 0xFFFF))
+        got.append((t.mem32(0x40013434)[0] & 0xFFFF, t.mem32(0x40000038)[0] & 0xFFFF, t.mem32(0x4000002C)[0] & 0xFFFF))
         t.keys("DOWN")
-    t.eq([g[0] for g in got], want, "the screen's duty")
-    curve = [45, 65, 90, 125, 180, 250, 355, 500, 710, 1000]  # lights::BRIGHTNESS, thousandths
-    t.eq([g[1] for g in got], [c * 500 // 1000 * 4800 // 1000 for c in curve], "the keypad light's (DISP-22.1)")
+    n = got[-1][0]
+    t.check(n in (3787, 757), "level 10: the screen's compare is the whole nominal period (3787, or 757 at 24 MHz)", n)
+    t.eq([g[0] for g in got], [c * n // 1000 if c < 1000 else n for c in curve], "the screen's duty")
+    kp = got[-1][2] + 1
+    t.check(kp in (60000, 12000), "the keypad light's period: 2 kHz (60000, or 12000 at 24 MHz)", kp)
+    t.eq([g[1] for g in got], [c * 500 // 1000 * kp // 1000 for c in curve], "the keypad light's (DISP-22.1)")
 
 
 @test("DISP-15.5", needs=("bench",), where="radio", slow=True, pages=("Home",))

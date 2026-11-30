@@ -25,7 +25,8 @@ def set_level(t, v):
 
 def quiet_slot(t):
     """Slot C active on a quiet 2 m VFO, every scan stopped (the simulator's fake radio puts carriers on A and B
-    now and then, never on C). Returns what `put_back` needs."""
+    now and then, never on C; APRS mode off, which would hold C: APRS-19). Returns what `put_back` needs."""
+    t.aprs_off()
     stopped = t.stop_scans()
     t.cmd(f"slot C vfo {QUIET} fm low tone off offset off")
     t.cmd("slot C active")

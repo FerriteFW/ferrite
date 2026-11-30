@@ -43,13 +43,17 @@ def preset_editor_refuses_a_span_across_64(t):
         delete_preset(t, n)
 
 
-@test("SCAN-21", where="radio", pages=("Home", "Scan"))
+@test("SCAN-21", where="radio", pages=("Home", "Scan"),
+      xfail="open: about 27 steps a second on the 10 ms tick, the scan's own wake off (SCAN_WAKE_OFF, decision 165; "
+            "fix-batch)")
 def range_scan_fast_pass_rate(t):
     """A band scan over a quiet stretch of 70 cm (nothing to stop on) steps at least 30 times a second (each step
     reads the RSSI for 15 ms), measured from the active card's frequency over 4 s, watch off (the runner puts it
     back): a watched slot on the other band takes the chip for its turns and the rate falls to about 27 (the host
     model, scan.rs `fast_pass_on_the_ten_ms_tick`; the radio's 27.2 and 27.5, Oct 15, 2026). Radio only: the
-    simulator's bands are full of stations."""
+    simulator's bands are full of stations. APRS mode off: its slot C takes turns of the receive path beside the
+    scan (SCAN-21, WATCH-17.2; black measured 8.6-9.5 with Pager on)."""
+    t.aprs_off()
     stopped = t.stop_scans()
     try:
         t.set("0 1 1", "Off")

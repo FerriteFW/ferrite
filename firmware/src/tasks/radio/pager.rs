@@ -3,12 +3,12 @@
 use super::*;
 use ferrite_core::pagerrx::PagerRx;
 
-/// The pager receiver: the speed asked (0: off), the chip and what it was set up for, the frame being read.
+/// The pager receiver: the speed asked (0: off), the chip and what it is tuned to (a change ends the frame), the frame
+/// being read. Whether the modem is set up is the owner table's (TX-49.2).
 pub(super) struct PagerState {
     pub(super) baud: u16,
     chip: Option<u8>,
     at: Option<(u8, Freq10)>,
-    armed: bool,
     /// Words of this frame still to read, and when the last came (ms).
     left: u16,
     last: u32,
@@ -22,7 +22,7 @@ pub(super) struct PagerState {
 
 impl PagerState {
     pub(super) const fn new() -> Self {
-        PagerState { baud: 0, chip: None, at: None, armed: false, left: 0, last: 0, at_sync: 0, read: 0, rx: PagerRx::new(1200) }
+        PagerState { baud: 0, chip: None, at: None, left: 0, last: 0, at_sync: 0, read: 0, rx: PagerRx::new(1200) }
     }
 }
 
@@ -30,8 +30,8 @@ impl PagerState {
 const GAP_MS: u32 = 1200;
 
 impl Radio {
-    /// DEC-23: each tick, the modem set up on slot C's chip after any retune or wake, then its flags: a sync starts
-    /// a frame (POCSAG's batches, each behind its own sync, read on in one frame), its words read as they fall due,
+    /// DEC-23: each tick, the modem set up on slot C's chip when the owner table gives it the chip (TX-49.2: after any
+    /// retune or wake, a key-up, the bench's test, an exclusive mode), then its flags: a sync starts a frame (POCSAG's batches, each behind its own sync, read on in one frame), its words read as they fall due,
     /// and the modem set up again where the transmission ended. Pages go to the UI task as the DSP task's did
     /// ([`crate::tasks::dsp::PAGES`]).
     pub(super) fn pager_tick(&mut self, now: u32) {
@@ -45,18 +45,25 @@ impl Radio {
         let chip = if baud != 0 { (0..2u8).find(|&n| tuned[n as usize].is_some_and(|(s, f)| c & 1 << s != 0 && f != 0)) } else { None };
         let at = chip.and_then(|n| tuned[n as usize]);
         if chip != self.pager.chip || at != self.pager.at || baud != self.pager.rx.baud() && chip.is_some() {
-            if let Some(old) = self.pager.chip.filter(|&o| self.tuned[o as usize].is_some()) {
-                self.chip(old).fsk_off();
+            // the frame in progress ends; at a new speed the modem is set up again (a new chip or frequency is
+            // set up again anyway: the claim, or the retune)
+            if let Some(n) = chip {
+                self.own.again(n, Use::Pager);
             }
             self.pager_end();
-            (self.pager.chip, self.pager.at, self.pager.armed, self.pager.left) = (chip, at, false, 0);
+            (self.pager.chip, self.pager.at, self.pager.left) = (chip, at, 0);
             self.pager.rx = PagerRx::new(baud.max(1200));
         }
+        // TX-49.2: the chip let go of (its modem off) or claimed
+        let acts = self.own_step(Use::Pager, [chip == Some(0), chip == Some(1)]);
         let Some(n) = chip else { return };
-        if !self.pager.armed {
-            radio_chip::pager_arm(&mut self.chip(n), baud);
-            self.pager.armed = true;
-            return;
+        match acts[n as usize] {
+            Act::SetUp(_) => {
+                self.pager.left = 0;
+                return radio_chip::pager_arm(&mut self.chip(n), baud);
+            }
+            Act::Keep => {}
+            _ => return, // someone else has it: set up when it comes free
         }
         let flags = self.chip(n).interrupts();
         if flags & int::FSK_SYNC != 0 {
@@ -100,29 +107,30 @@ impl Radio {
     /// the pager sets it up again next tick (without this it stayed deaf until slot C retuned).
     #[cfg(feature = "bench")]
     pub(super) fn pager_after_fsk(&mut self) {
-        (self.pager.armed, self.pager.left) = (false, 0);
+        self.pager.left = 0;
+        if let Some(n) = self.pager.chip {
+            self.own.again(n, Use::Pager);
+        }
     }
 
     /// DEC-23.1: an exclusive mode (HF, satellites, ACARS, the crossband repeater, the scope, the counter, tone
-    /// search) has the chips, and its tick runs instead of [`Self::pager_tick`]: the modem goes off on the pager's
-    /// chip (still tuned), so the mode doesn't receive through a chip armed for pages. The pager sets it up again on
-    /// the next tick back at home (its chip then differs).
-    /// TX-49.1: chip `n` is keyed; if it was the pager's, the page in progress ends and the modem is set up again
-    /// after the unkey.
-    #[cfg(feature = "tx")]
-    pub(super) fn pager_keyed(&mut self, n: u8) {
-        if self.pager.chip == Some(n) {
-            self.pager_park();
-        }
-    }
-
+    /// search) has the chips, and its tick runs instead of [`Self::pager_tick`]: the pager lets go of its chip (its
+    /// modem off; a chip asleep keeps it, not set up, until it wakes: this runs every tick of the mode), so the mode
+    /// doesn't receive through a chip armed for pages, and the decoders set up again once home is back
+    /// (`Owners::park`).
     pub(super) fn pager_park(&mut self) {
-        let Some(n) = self.pager.chip.take() else { return };
-        if self.tuned[n as usize].is_some() {
-            self.chip(n).fsk_off();
+        if let Some(n) = self.own.chip_of(Use::Pager) {
+            let awake = self.tuned[n as usize].is_some();
+            if let Some(off) = self.own.release(n, Use::Pager, awake).filter(|_| self.has(n)) {
+                radio_chip::own_off(&mut self.chip(n), off);
+            }
+        }
+        self.own.park();
+        if self.pager.chip.take().is_none() {
+            return;
         }
         self.pager_end();
-        (self.pager.at, self.pager.armed, self.pager.left) = (None, false, 0);
+        (self.pager.at, self.pager.left) = (None, 0);
     }
 
     /// The transmission ended: the page in progress to the UI task.

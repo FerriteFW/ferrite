@@ -84,6 +84,7 @@ impl Radio {
                         let mut bk = self.chip(n);
                         bk.set_freq(w * 10);
                         bk.rx_on();
+                        self.own.retuned(n); // TX-49.4: receive started again
                     }
                     let level = self.slots.get(s as usize).map_or(self.slots[self.active as usize].sq, |sl| sl.sq);
                     let regs = self.sqcal.regs(f, level);
@@ -433,10 +434,7 @@ impl Radio {
         }
         // 5. Audio (WATCH-3): the slot the engine picks, if its tone matches; a latched monitor on the active
         // slot opens it whatever it hears (SQL-2).
-        let heard_chip = |s: u8| (0..2u8).find(|&n| self.tuned[n as usize].is_some_and(|(t, _)| t == s));
-        let monitor_active = self.monitor & !(self.user_mute | self.user_off) & 1 << self.active != 0; // HOME-15: muted or off, not heard
-        let audio = if monitor_active { Some(self.active) } else { out.audio };
-        let audio_chip = audio.and_then(heard_chip).filter(|&n| monitor_active || toned[n as usize]);
+        // (`ferrite_core::audioout::home`, host-tested and run by the chip owner simulator)
         // APRS-21.1, APRS-16: a priority slot holding its chip for a packet with nothing on the speaker (muted, or
         // another slot's tone) still sends its audio to the decoder (EARO, PA2); the speaker stays off. Not beside a
         // broadcast, whose audio shares the speaker's path.
@@ -445,7 +443,19 @@ impl Radio {
         let aprs_arming = (0..2u8).find(|&n| {
             listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.aprs_slots & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
         });
-        let decode_chip = audio_chip.or(out.hold).or(aprs_arming).filter(|_| self.si.mode().is_none() || audio_chip.is_some());
+        let home = ferrite_core::audioout::Home {
+            tuned: self.tuned.map(|t| t.map(|(s, _)| s)),
+            toned,
+            watch_audio: out.audio,
+            hold: out.hold,
+            aprs_arming,
+            monitor: self.monitor,
+            user_mute: self.user_mute,
+            user_off: self.user_off,
+            active: self.active,
+            si_on: self.si.mode().is_some(),
+        };
+        let ferrite_core::audioout::Out { audio_chip, decode_chip } = ferrite_core::audioout::home(&home);
         for n in 0..2u8 {
             if self.tuned[n as usize].is_some() {
                 // TERM-42.1: a bench `bk rxaf` route (its top nibble) in place of the normal one

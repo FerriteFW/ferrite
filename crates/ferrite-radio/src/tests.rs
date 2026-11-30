@@ -527,32 +527,6 @@ fn heard_dcs_matches_the_full_search() {
     }
 }
 
-/// SND-11: a local beep on a chip: REG_30 to stock's beep value 0x0302 (AF and the tone DSP only: no PLL, no PA,
-/// no mic), the tone generator at stock's beep gain; a sleeping chip is woken first and put back to sleep after;
-/// a receiving one goes back to receive with its REG_48.
-#[test]
-fn beep_never_keys_and_restores() {
-    let mut b = Bk4829::new({
-        let mut r = RecBus::new();
-        r.regs[reg::AF_GAIN as usize] = 0x1234;
-        r
-    });
-    let gain = chip::beep_start(&mut b, 1000, 0x17, true);
-    assert_eq!(gain, 0x1234);
-    chip::beep_end(&mut b, gain, true);
-    let bus = b.release();
-    assert_eq!(bus.writes.first().map(|w| w.0), Some(reg::LDO), "woken first");
-    let p = bus.writes.iter().find(|w| w.0 == reg::POWER).unwrap().1;
-    assert_eq!(p, bk4829::POWER_BEEP);
-    assert_eq!(p & 0x80F8 & !0x0300, 0, "no PLL, PA or mic bits in 0x{p:04X}");
-    assert_eq!(bus.last(reg::AF_GAIN), Some(0x1234), "REG_48 back");
-    assert_eq!(bus.writes.last().map(|w| w.0), Some(reg::LDO), "asleep again last");
-    let mut b = bk();
-    let g = chip::beep_start(&mut b, 1000, 0x17, false);
-    chip::beep_end(&mut b, g, false);
-    assert_eq!(b.release().writes.last(), Some(&(reg::POWER, 0xBFF1)), "receive again");
-}
-
 /// SQL-15, SQL-16.1, SQL-16.3: the squelch thresholds go to REG_78 and REG_4F as computed (stock's 0x0801E64C), and
 /// nothing else.
 #[test]

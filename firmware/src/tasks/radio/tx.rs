@@ -193,7 +193,7 @@ impl Radio {
         let tone = self.tx.tone[s];
         // The keyed slot's bandwidth (HF mode's NFM is its mode 1).
         let narrow = if slot < SLOTS as u8 { self.slots[s].narrow } else { self.hf.is_some_and(|h| h.mode == 1) };
-        self.tx_chip_quiet(n);
+        self.tx_take(n);
         let setup = self.tx_chip_setup(f, narrow, tone, data.is_some() || testing);
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.tx.pre_raised = (setup.pre != ferrite_core::vox::PRE_STOCK).then_some(n); // VOX-15.3: put back at the unkey
@@ -408,15 +408,23 @@ impl Radio {
         self.tx.dial = Some(d);
     }
 
-    /// TX-49, TX-49.1: before any key-up of chip `n` (PTT, a beacon, a crossband pass), what shares REG_70 with the
-    /// tone generator is let go. DTMF detection (DEC-6), left armed, went out as 1000 and 3300 Hz tones under every
-    /// key-up (bench, Oct 27); the pager's and SAME's modems likewise. The transmit set-up turns REG_70 and the modem
-    /// off; each is armed again by the receive tick after the unkey's retune.
-    pub(super) fn tx_chip_quiet(&mut self, n: u8) {
-        self.chip(n).dtmf_rx(false);
-        self.dtmf_key[n as usize] = None;
-        self.pager_keyed(n);
-        self.same_keyed(n);
+    /// TX-49, TX-49.1, TX-49.2 (decision 492): before any key-up of chip `n` (PTT, a beacon, a crossband pass, a
+    /// satellite uplink) transmit takes the chip on the owner table from whoever had it, turning that set-up off:
+    /// DTMF detection (DEC-6), left on, went out as 1000 and 3300 Hz tones under every key-up (bench, Oct 27); the
+    /// pager's and SAME's modems as a steady tone (Nov 28). The transmit set-up turns REG_70 and the modem off too.
+    /// The owner sets up again on its tick after the unkey's retune ([`Radio::tx_release`]).
+    pub(super) fn tx_take(&mut self, n: u8) {
+        if let Some(off) = self.own.take_tx(n) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
+    }
+
+    /// TX-49.2: any unkey (release, cut, a refusal after the set-up, a pass's end): transmit lets go of its chip,
+    /// its tones off there (a cut in the middle of a burst, a DTMF digit or the end tone left the generator on).
+    pub(super) fn tx_release(&mut self) {
+        if let Some((n, off)) = self.own.release_tx().filter(|&(n, _)| self.has(n)) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
     }
 
     /// While keyed (TONE-13, DTMF-7, DTMF-11): the tone burst or a DTMF symbol on the keyed chip, as stock sends any
@@ -479,6 +487,7 @@ impl Radio {
         if let Some((n, r)) = self.tx.test_regs.take().filter(|(n, _)| self.has(*n)) {
             radio_chip::tx_test_restore(&mut self.chip(n), &r);
         }
+        self.tx_release();
         self.tuned = [None; 2];
         self.hf_resume = self.hf.is_some(); // HF-23.1: HF's receive back on the next tick
         self.sq_key = [None; 2]; // SQL-18.6: receive after the unkey starts closed, not as before the key-up

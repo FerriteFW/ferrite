@@ -152,16 +152,9 @@ pub const LDO_RX: u16 = 0x9F1F;
 const LDO_SLEEP: u16 = 0x1D00;
 const POWER_AF_ONLY: u16 = 0x0200;
 
-/// REG_30 for a local beep, stock's mode 3 (`analysis/audio_path.md` §4): AF DAC and Tx DSP only. The PLL/VCO
-/// (bits 7:4), the PA gain (bit 3) and the microphone ADC (bit 2) stay off, so nothing can radiate.
-pub const POWER_BEEP: u16 = 0x0302;
-/// Tone 1's gain for local beeps: stock V0.29's (V0.27 used 0x3C, louder).
-pub const BEEP_GAIN: u8 = 0x17;
-/// REG_47 and REG_48 while a local beep plays (stock's AF route 3: the tone to the speaker, Gain2 -21 dB, DAC 3).
-/// REG_47 without the route field (bits 11:8), as stock always writes it.
+/// REG_47 without the route field (bits 11:8), as stock always writes it. (Local beeps play from the MCU's DAC1,
+/// SND-11: the chip's own beep, stock's REG_30 mode 3 with tone 1, isn't used.)
 const AF_OUT_BASE: u16 = 0x6042;
-const AF_OUT_BEEP: u16 = 0x6342;
-const AF_GAIN_BEEP: u16 = 0xB0A3;
 /// REG_48 while receiving: stock's 0xB00F | (gain2 << 4) with gain2 = 0x2B (Gain1 0 dB, Gain2 -4.5 dB, AF DAC 15).
 /// Stock's loader forces the calibration's two gain bytes (0xF210[3], [4]) to 0x2B on every radio, so this is a
 /// constant (`analysis/audio_path.md` §4, `analysis/calibration.md`). The start-up 0xB3FF (Gain2 +3.5 dB) is 8 dB
@@ -644,33 +637,6 @@ impl<B: Bus> Bk4829<B> {
         self.write(0x42, r42);
         self.write(0x2A, r2a);
         self.write(reg::AF_FILTERS, r2b);
-    }
-
-    /// A local beep on the speaker, as stock (0x0801EB8C with 0): tone 1 at `hz` with [`BEEP_GAIN`], REG_30 to
-    /// [`POWER_BEEP`] (receiving stops meanwhile), AF route 3. Returns REG_48 for [`Bk4829::beep_off`].
-    pub fn beep_on(&mut self, hz: u32) -> u16 {
-        self.beep_on_gain(hz, BEEP_GAIN)
-    }
-
-    /// [`Bk4829::beep_on`] with tone 1's gain given (REG_70 bits 8-14, 0-0x7F; stock's beep is [`BEEP_GAIN`]),
-    /// for a beep volume setting.
-    pub fn beep_on_gain(&mut self, hz: u32, tone_gain: u8) -> u16 {
-        let gain = self.read(reg::AF_GAIN);
-        self.write(reg::TONE1_FREQ, tone_word(hz));
-        let t = self.read(reg::TONE);
-        self.write(reg::TONE, (t & 0x00FF) | 1 << 15 | ((tone_gain & 0x7F) as u16) << 8);
-        self.write(reg::POWER, POWER_BEEP);
-        self.write(reg::AF_OUT, AF_OUT_BEEP);
-        self.write(reg::AF_GAIN, AF_GAIN_BEEP);
-        gain
-    }
-
-    /// The beep's end (stock 0x0801EB4C): tone 1 off, AF muted, REG_48 back. REG_30 is left at the beep's value:
-    /// [`Bk4829::rx_on`] to receive again, or [`Bk4829::sleep`].
-    pub fn beep_off(&mut self, af_gain: u16) {
-        self.write(reg::TONE, 0);
-        self.write(reg::AF_GAIN, af_gain);
-        self.af_out(AfOut::Mute);
     }
 
     /// The frequency scan (frequency counter): on, it measures the strongest carrier the chip's front end hears

@@ -229,7 +229,7 @@ impl Radio {
         // Decision 95: the TX side's own bandwidth (stock takes the receiving channel's).
         let narrow = self.slots[to as usize].narrow;
         let setup = self.tx_chip_setup(f, narrow, tone, false); // the user's mic gain, as stock's repeater
-        self.tx_chip_quiet(n); // TX-49, TX-49.1: no decoder's tone under the relayed audio, and each armed again after
+        self.tx_take(n); // TX-49, TX-49.2: no decoder's tone under the relayed audio, and each set up again after
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one
         self.tuned[n as usize] = Some((to, f));
@@ -242,6 +242,7 @@ impl Radio {
         let mut st = Steps::default();
         if let Err(r) = self.tx.seq.key_xb(&req, &mut self.path, now, &mut st) {
             x.rep.refused(now);
+            self.tx_release(); // TX-49.2: the chip back to the receive side's decoders
             return log(b"xb refused ", r as u32);
         }
         self.run(&st).await;
@@ -271,6 +272,7 @@ impl Radio {
 
     /// After any unkey of a pass: the transmitting chip back to its side's receive settings on the next tick.
     fn xb_after_unkey(&mut self, _x: &XbRun) {
+        self.tx_release();
         if let Some(n) = self.tx.chip.take() {
             self.tuned[n as usize] = None;
         }

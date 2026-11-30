@@ -20,6 +20,21 @@ impl Radio {
         self.chips & 1 << n != 0
     }
 
+    /// TX-49.2, TX-49.3 (decision 492): `me`'s tick on the owner table (`ferrite_core::chipown::step`): the chips it
+    /// no longer wants let go, those it wants claimed, and what either turns off written here (the receive tasks'
+    /// one place for DTMF detection's and the modem's off). The caller writes its set-up on `Act::SetUp` and reads
+    /// on `Act::Keep`. A chip asleep isn't written (`awake`).
+    pub(super) fn own_step(&mut self, me: Use, want: [bool; 2]) -> [Act; 2] {
+        let awake = [self.tuned[0].is_some(), self.tuned[1].is_some()];
+        let acts = ferrite_core::chipown::step(&mut self.own, me, want, awake);
+        for n in 0..2u8 {
+            if let Some(o) = acts[n as usize].off().filter(|_| self.has(n)) {
+                radio_chip::own_off(&mut self.chip(n), o);
+            }
+        }
+        acts
+    }
+
     /// Carry out a path plan, waits included, before anything else reaches the pins (`ferrite_radio::run`,
     /// host-tested on a recording mock through [`ferrite_radio::Hw`] below).
     pub(super) async fn run(&mut self, steps: &Steps) {
@@ -83,6 +98,16 @@ impl Radio {
         if !self.has(n) || self.tuned[n as usize] == want && (want.is_some() || asleep || kept) {
             return None;
         }
+        // TX-49.2: REG_30 is transmit's while it owns the chip; owned with nothing keyed, an unkey path missed its
+        // release: let go now (logged), so the chip receives again
+        #[cfg(feature = "tx")]
+        if self.own.mode(n) == ferrite_core::chipown::Mode::Tx {
+            if self.path.keyed().is_some() {
+                return None;
+            }
+            log(b"tx owner left on chip ", n as u32);
+            self.tx_release();
+        }
         // A probe on the slot this chip had, or gets, ends: tuning sets the slot's own detector (TSRCH-12).
         for (s, _) in [self.tuned[n as usize], want].into_iter().flatten() {
             if let Some(h) = self.hints.get_mut(s as usize) {
@@ -92,8 +117,12 @@ impl Radio {
         // SQL-18.10: light only from a receive tune this chip is still in (awake, tuned, not since used otherwise)
         let old = self.tuned[n as usize];
         let from = old.is_some() || kept; // BCR-23.1: a kept chip returns light too
-        self.light[n as usize] = (from && !asleep && self.rx_set[n as usize].is_some()).then(|| old.map(|o| o.0) == want.map(|w| w.0));
+        let receiving = !asleep && self.rx_set[n as usize].is_some();
+        self.light[n as usize] = (from && receiving).then(|| old.map(|o| o.0) == want.map(|w| w.0));
+        // SQL-18.10 (decision 494): still receiving its last set-up, whatever reset `tuned` (an unkey, a mode's end)
+        self.receiving = self.receiving & !(1 << n) | (receiving as u8) << n;
         self.tuned[n as usize] = want;
+        self.own.retuned(n); // TX-49.4: its decoder sets up again after the tune
         #[cfg(feature = "bench")]
         self.turns.tuned(now_ms() as u32, n, want); // WATCH-17.1, WATCH-17.4: what the chip actually did
         if want.is_none() {
@@ -164,14 +193,14 @@ impl Radio {
         let regs = self.sqcal.regs(f, slot.sq);
         let sq = (self.sq_regs[n as usize] != Some(regs)).then_some(regs);
         self.sq_regs[n as usize] = Some(regs);
-        // SQL-18.10: only the frequency moved on a chip still receiving: no REG_30 off (the click)
+        // SQL-18.10 (decision 494): a chip still receiving keeps receive on when only the frequency moved, or when its
+        // audio is open (no REG_30 = 0: the AF DAC's click in the shared amplifier); else the full order
         let light = self.light[n as usize].take();
-        match (light, self.rx_set[n as usize]) {
-            (Some(same_slot), Some(p)) if radio_chip::light_ok(&p, &setup) => radio_chip::retune_light(&mut self.chip(n), &setup, sq, !same_slot),
-            // BCR-23.2 (ferrite#179): beside a broadcast a turn to a slot set up otherwise keeps receive on too
-            (Some(_), Some(p)) if self.beside_bcast(n) => radio_chip::retune_changed(&mut self.chip(n), &p, &setup, sq),
-            _ => radio_chip::tune_rest_sq(&mut self.chip(n), &setup, sq),
-        }
+        let open = radio_chip::audio_open(self.shadow[n as usize].route_open(), SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed), self.beside_bcast(n));
+        let was = self.rx_set[n as usize];
+        let receiving = self.receiving & 1 << n != 0;
+        let order = radio_chip::rx_order(light, receiving, was.as_ref(), &setup, open);
+        radio_chip::rx_retune(&mut self.chip(n), order, was.as_ref(), &setup, sq);
         self.rx_set[n as usize] = Some(setup);
         if self.data_rx[n as usize] != Some(data) {
             radio_chip::rx_data(&mut self.chip(n), data);

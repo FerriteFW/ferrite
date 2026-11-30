@@ -106,6 +106,11 @@ impl Radio {
         }
         let n = Sel::rx(r.down).chip();
         if r.down == ferrite_core::msg::SAT_IDLE || !self.has(n) || self.tx_chip() == Some(n) || self.tuned[n as usize] != Some((SAT_TUNED, r.down)) {
+            // SAT-1 (decision 503): nothing heard with no downlink (the pass list after a pass page: the amp the
+            // pass left on stayed on, as `sat_rx` turns it off only at the mode's start)
+            if !keyed && SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed) {
+                speaker(false);
+            }
             self.live.mode = ModeLive::Sat { rssi: -127, open: false };
             return;
         }

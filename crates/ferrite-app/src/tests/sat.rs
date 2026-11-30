@@ -665,3 +665,38 @@ fn downlink_starts_open_side1_squelches() {
     assert!(c.contains(&RadioCmd::SatRx(0)) && c.contains(&RadioCmd::Monitor { slot: 0, on: false }), "home: the latch off: {c:?}");
     assert_eq!(t.app.monitor & 1, 0);
 }
+
+/// SAT-1, SAT-25 (decision 503): the pass list tunes no downlink: opened with a pass left from an earlier visit
+/// (its satellite since deleted, as on black, Nov 29, 2026, or still there), and back from a pass page, the Radio
+/// task is told satellite mode with nothing tuned (`SAT_IDLE`), never left on home with the open downlink's monitor
+/// latched on the active slot (its route and the amp open on the noise); the pass page tunes its downlink again.
+#[test]
+fn pass_list_tunes_no_downlink() {
+    let idle = RadioCmd::SatRx(ferrite_core::msg::SAT_IDLE);
+    let down = |c: &[RadioCmd]| c.iter().any(|c| matches!(c, RadioCmd::SatRx(f) if *f > ferrite_core::msg::SAT_IDLE));
+    let p = a_pass(1);
+    // a satellite since deleted
+    let mut t = sat_app(p.aos + 120);
+    t.app.sat.cur = Some(Pass { sat: 200, ..p });
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(1100);
+    let c = sat_cmds(&mut t);
+    assert!(c.contains(&idle) && !down(&c), "the list, a gone satellite's pass left: {c:?}");
+    // a pass left that is still there
+    t.hold(Key::Exit);
+    t.app.sat.cur = Some(p);
+    let _ = t.cmds();
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(2100);
+    let c = sat_cmds(&mut t);
+    assert!(c.contains(&idle) && !down(&c), "the list, an earlier pass left: {c:?}");
+    // the pass page tunes it; back to the list, nothing tuned again
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(1100);
+    assert!(down(&sat_cmds(&mut t)), "the pass page: its downlink");
+    t.tap(Key::Exit);
+    assert!(matches!(t.app.screen, Screen::Sat(s) if !s.on_pass()), "the list");
+    t.wait(2100);
+    let c = sat_cmds(&mut t);
+    assert!(c.contains(&idle) && !down(&c[c.iter().position(|x| *x == idle).unwrap()..]), "back on the list: {c:?}");
+}

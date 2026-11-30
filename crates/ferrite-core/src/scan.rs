@@ -593,6 +593,68 @@ impl Look {
     }
 }
 
+/// SCAN-28: what a channel scan changes on its slot: (narrow, AM, receive tone), as the Radio task keeps them.
+pub type Rx = (bool, bool, u16);
+
+impl Look {
+    /// As the Radio task's slot settings.
+    pub fn rx(&self) -> Rx {
+        (self.narrow, self.am(), self.rx_tone)
+    }
+}
+
+/// `rx` with a [`crate::msg::Param`] the UI sent applied: Mode (NFM and NAM narrow, AM and NAM AM: VFO-4.2),
+/// Bandwidth or RxTone; `None` for any other.
+pub fn rx_param(rx: Rx, param: crate::msg::Param, value: i32) -> Option<Rx> {
+    use crate::msg::Param as P;
+    let (narrow, am, tone) = rx;
+    match param {
+        P::Mode => Some((value == 1 || value == 7, value == 2 || value == 7, tone)),
+        P::Bandwidth => Some((value == 1, am, tone)),
+        P::RxTone => Some((narrow, am, value as u16)),
+        _ => None,
+    }
+}
+
+/// SCAN-28: each slot's own (narrow, AM, receive tone), kept while its channel scan listens on each stop as that
+/// stop's channel is set up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanOwn([Option<Rx>; 3]);
+
+impl ScanOwn {
+    pub const fn new() -> Self {
+        ScanOwn([None; 3])
+    }
+
+    /// A channel scan starts on `slot`, set to `rx`: kept (a scan started again keeps the first).
+    pub fn start(&mut self, slot: usize, rx: Rx) {
+        let o = &mut self.0[slot % 3];
+        *o = o.or(Some(rx));
+    }
+
+    /// What a stop of `slot`'s channel scan receives with: its channel's look, or the slot's own when the look
+    /// didn't come (a lost or interleaved [`crate::msg::RadioCmd::ScanEntryLook`]), never the stop before's.
+    /// `None`: no channel scan on the slot.
+    pub fn at_stop(&self, slot: usize, look: Option<Look>) -> Option<Rx> {
+        let own = self.0[slot % 3]?;
+        Some(look.map_or(own, |l| l.rx()))
+    }
+
+    /// A Mode, Bandwidth or RxTone change for `slot` while its channel scan runs (the UI's): the own copy takes it,
+    /// so the scan's end doesn't undo it. False when no scan keeps the slot's own, or for another setting (the
+    /// change is then the slot's).
+    pub fn param(&mut self, slot: usize, param: crate::msg::Param, value: i32) -> bool {
+        let Some(own) = &mut self.0[slot % 3] else { return false };
+        rx_param(*own, param, value).map(|rx| *own = rx).is_some()
+    }
+
+    /// `slot`'s channel scan ends: the settings to put back, the slot's own; none when it ended on a hit
+    /// (Resume "Stop"): the slot stays there, and keeps that channel's (SCAN-5, SCAN-6).
+    pub fn end(&mut self, slot: usize, on_hit: bool) -> Option<Rx> {
+        self.0[slot % 3].take().filter(|_| !on_hit)
+    }
+}
+
 impl Entry {
     const NONE: Entry = Entry { slot: 0, look_mode: 0, pos: 0, rx: 0, tx: 0, look_tone: 0 };
 
@@ -1735,6 +1797,70 @@ mod tests {
         assert_eq!(Look::of(Look::UNKNOWN, 885), None);
         cs.off(1);
         assert_eq!(cs.look(1, &scans[1]), None, "no scan, no look");
+    }
+
+    /// SCAN-28 (a review of Nov 29, 2026): a channel scan with Resume "Stop" ends on a hit and the slot stays
+    /// there, so the hit keeps its own channel's mode and tone: the start channel's put back would mute a call
+    /// whose tone differs, or play an AM hit as FM.
+    #[test]
+    fn chan_scan_ended_on_a_hit_keeps_the_stops_look() {
+        use crate::msg::RadioCmd as C;
+        let mut cs = ChanScans::new();
+        let mut scans = [Scan::new(); 3];
+        let own: Rx = (true, false, 885); // the start channel: NFM, 88.5 Hz
+        let mut kept = ScanOwn::new();
+        cs.cmd(&C::ScanSet { slot: 0, len: 2 }, &mut scans, 0);
+        cs.cmd(&C::ScanResume { slot: 0, code: 12 }, &mut scans, 0);
+        cs.cmd(&C::ScanChans { slot: 0, from: 0, prio_s: 0 }, &mut scans, 0);
+        kept.start(0, own);
+        let air = mhz(118);
+        cs.cmd(&C::ScanEntryLook { slot: 0, pos: 0, mode: Look::byte(2, false), rx_tone: 0 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 0, pos: 0, rx: air }, &mut scans, 0);
+        let at = kept.at_stop(0, cs.look(0, &scans[0]));
+        assert_eq!(at, Some((false, true, 0)), "the stop receives as its AM channel");
+        let mut t = 0;
+        let o = loop {
+            t += 10;
+            let o = cs.tick(0, &mut scans[0], t, true);
+            if o.ended || t > 10_000 {
+                break o;
+            }
+        };
+        assert!(o.ended && o.hit.is_some(), "stopped on the hit");
+        assert_eq!(scans[0].pos(), 0);
+        assert_eq!(kept.end(0, o.hit.is_some()), None, "the hit's look stays");
+        // a scan that ends without a hit (nothing left, or stopped) gives the slot its own back
+        kept.start(0, own);
+        assert_eq!(kept.end(0, false), Some(own));
+    }
+
+    /// SCAN-28: a stop whose look didn't come receives with the slot's own settings, not the stop before's.
+    #[test]
+    fn chan_scan_stop_without_a_look_gets_the_slots_own() {
+        let own: Rx = (false, false, 1000);
+        let mut kept = ScanOwn::new();
+        assert_eq!(kept.at_stop(0, None), None, "no channel scan: nothing to set");
+        kept.start(0, own);
+        let am = Look { mode: 2, narrow: false, rx_tone: 0 };
+        assert_eq!(kept.at_stop(0, Some(am)), Some((false, true, 0)));
+        assert_eq!(kept.at_stop(0, None), Some(own), "the slot's own, not the AM stop's");
+    }
+
+    /// SCAN-28: a mode, bandwidth or tone change made during a channel scan is the slot's own at the scan's end.
+    #[test]
+    fn chan_scan_keeps_a_change_made_during_it() {
+        use crate::msg::Param as P;
+        let mut kept = ScanOwn::new();
+        assert!(!kept.param(1, P::RxTone, 670), "no scan: the change is the slot's own");
+        kept.start(1, (false, false, 0));
+        assert!(kept.param(1, P::RxTone, 670));
+        assert!(kept.param(1, P::Bandwidth, 1));
+        assert!(!kept.param(1, P::Squelch, 3), "not a setting the scan keeps");
+        assert_eq!(kept.at_stop(1, None), Some((true, false, 670)));
+        assert_eq!(kept.end(1, false), Some((true, false, 670)), "not undone at the end");
+        assert_eq!(rx_param((true, false, 5), P::Mode, 7), Some((true, true, 5)), "NAM: AM through the narrow filter");
+        assert_eq!(rx_param((true, true, 5), P::Mode, 0), Some((false, false, 5)));
+        assert_eq!(rx_param((true, true, 5), P::Power, 1), None);
     }
 
     /// A step onto a position whose frequency hasn't arrived waits (not ticked) and tunes when it comes; * and ▲▼

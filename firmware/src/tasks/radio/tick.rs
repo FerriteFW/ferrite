@@ -354,7 +354,7 @@ impl Radio {
                 self.scans[i].tick(&r, now, scan_open[i])
             };
             if o.ended {
-                self.chans_off(i);
+                self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
             } else if o.tune.is_some() {
                 self.scan_look(i); // SCAN-28: the stop receives as its channel does
             }
@@ -373,7 +373,7 @@ impl Radio {
             }
             sl.skips = self.scans[i].skips.max(sl.skips);
             if o.ended {
-                sl.scanning = false;
+                (sl.scanning, sl.held) = (false, o.hit.is_some());
             }
         }
         // 3. The watch turn, on the frequencies the scans just stepped to.

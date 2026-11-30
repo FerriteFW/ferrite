@@ -301,8 +301,8 @@ struct Radio {
     /// SCAN-22; decision 86).
     chans: scan::ChanScans,
     /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
-    /// stops with theirs; put back when the scan ends.
-    scan_own: [Option<(bool, bool, u16)>; SLOTS],
+    /// stops with theirs; put back when the scan ends, unless it ended on a hit.
+    scan_own: scan::ScanOwn,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -870,7 +870,7 @@ pub async fn task() {
         preset_n: 0,
         preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
         chans: scan::ChanScans::new(),
-        scan_own: [None; SLOTS],
+        scan_own: scan::ScanOwn::new(),
         tuned: [None; 2],
         maybe_awake: 0,
         settle: Settle::DEFAULT,

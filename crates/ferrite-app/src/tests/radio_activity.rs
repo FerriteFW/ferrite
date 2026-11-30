@@ -2423,6 +2423,35 @@ fn channel_scan_card_shows_names() {
     assert!(t.app.card_name(0, &t.live, &store()).is_empty(), "a band scan: the frequency");
 }
 
+/// SCAN-28, SCAN-5 (a review of Nov 29, 2026): a channel scan with Resume "Stop" that ends itself on a hit leaves the
+/// receiver there with the hit's channel settings: the slot moves onto that channel and is sent, so the slot, its
+/// card and the receiver agree; a scan that ended without a hit moves nothing.
+#[test]
+fn channel_scan_ended_on_a_hit_moves_the_slot() {
+    let mut t = T::new();
+    let (a, b) = on_named_zone(&mut t);
+    assert_eq!(t.app.slot(0).ch.unwrap().num, a.num);
+    t.tap(Key::Side(2));
+    t.live.slots[0] = SlotLive { freq: b.rx, scanning: true, chan: b.num + 1, ..Default::default() };
+    t.wait(100);
+    t.cmds();
+    // the Radio task ends the scan on b: the hit counted, scanning off, the receiver held there
+    t.live.slots[0] = SlotLive { freq: b.rx, scanning: false, held: true, hits: 1, last_hit: b.rx, squelch_open: true, carrier: true, ..Default::default() };
+    t.wait(100);
+    assert_eq!(t.app.slot(0).ch.unwrap().num, b.num, "the slot on the hit's channel");
+    assert!(t.cmds().contains(&RadioCmd::TuneSlot { slot: 0, freq: b.rx }), "and sent");
+    // once only: the next frames change nothing
+    t.wait(100);
+    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::TuneSlot { .. })));
+    // a scan that ends with nothing left: the slot stays where it is
+    t.tap(Key::Side(2));
+    t.live.slots[0] = SlotLive { freq: a.rx, scanning: true, ..Default::default() };
+    t.wait(100);
+    t.live.slots[0] = SlotLive { freq: a.rx, scanning: false, ..Default::default() };
+    t.wait(100);
+    assert_eq!(t.app.slot(0).ch.unwrap().num, b.num);
+}
+
 /// SCAN-23.1: a hit keeps how long its last stop lasted; a new stop starts it again.
 #[test]
 fn scan_hit_length() {

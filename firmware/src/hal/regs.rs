@@ -144,6 +144,7 @@ pub const TMR7: u32 = 0x4000_1400;
 pub const TMR8: u32 = 0x4001_3400;
 pub const TMR_CTRL1: u32 = 0x00;
 pub const TMR_CTRL2: u32 = 0x04;
+pub const TMR_STCTRL: u32 = 0x08; // slave mode (STIS, SMSEL)
 pub const TMR_IDEN: u32 = 0x0C; // interrupt enables
 pub const TMR_ISTS: u32 = 0x10; // flags, write 0 to clear
 pub const TMR_SWEVT: u32 = 0x14;

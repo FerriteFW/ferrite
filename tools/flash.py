@@ -133,7 +133,10 @@ def enter_bootloader(port, wait):
                 port.write(b"UPDATE")
                 time.sleep(0.1)
         port.write(probe)
-        r = read_reply(port, 0.012)
+        # 30 ms: on Linux (the Xeon's ch341 driver) the bootloader's reply arrives about 14 ms after the probe, past
+        # the 12 ms this once waited (Nov 29, 2026: "no answer from the bootloader" every time there); the boot
+        # window (~200 ms) still sees several probes
+        r = read_reply(port, 0.03)
         if r and r[0] == CMD_PROBE:                           # 06 in the boot window, E5 once inside
             time.sleep(0.1)
             port.reset_input_buffer()

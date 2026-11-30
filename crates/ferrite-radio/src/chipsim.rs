@@ -79,7 +79,7 @@ const TICK: u32 = 10;
 pub const SLOTS: u8 = 3;
 pub const C: u8 = 2;
 /// The slot an exclusive mode's or a key-up's tune stands for (not a home slot).
-const AWAY: u8 = 9;
+pub const AWAY: u8 = 9;
 
 /// A key-up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +95,8 @@ pub enum Key {
 pub enum Excl {
     Hf,
     Satellite,
+    /// Satellite mode's pass list (`SAT_IDLE`): both chips taken, nothing tuned, nothing heard (SAT-1, decision 503).
+    SatList,
     Crossband,
     Scope,
     Acars,
@@ -108,7 +110,7 @@ impl Excl {
     fn listens(self) -> (u8, bool) {
         match self {
             Excl::Hf => (1, true),
-            Excl::Counter | Excl::ToneSearch => (0, false),
+            Excl::Counter | Excl::ToneSearch | Excl::SatList => (0, false),
             _ => (0, true),
         }
     }
@@ -971,6 +973,17 @@ impl Sim {
         }
         if let Some(m) = self.excl {
             self.pager_park();
+            if m == Excl::SatList {
+                // `sat_tune` with `SAT_IDLE`: both chips asleep; `sat_tick`: the amp off with no downlink
+                for n in 0..2u8 {
+                    self.tune(n, None);
+                }
+                if self.speaker {
+                    self.speaker_set(false);
+                }
+                (self.si_heard, self.heard) = (false, audioout::Out::default());
+                return self.check_audio();
+            }
             // the mode's own tune (sat downlink, HF, the repeater's sides, the scope), through `tune_chip` too
             for n in 0..2u8 {
                 // the repeater listens on its sides' slots, as home does (`xb_tick`): back home, nothing retunes
@@ -1116,8 +1129,12 @@ impl Sim {
             Ev::Mode(m) => {
                 if self.keyed.is_none() && m != self.excl {
                     // every mode's start and end: the speaker off (`sat`, `acars`, `counter`, `hf`, `scope`, `xb_start`),
-                    // and the slots retuned on the next tick (`tuned` reset)
-                    self.speaker_set(false);
+                    // and the slots retuned on the next tick (`tuned` reset); not between a pass page and the pass
+                    // list, which is a retune within satellite mode (`sat_rx` with the mode already on)
+                    let sat = |m: Option<Excl>| matches!(m, Some(Excl::Satellite | Excl::SatList));
+                    if !(sat(m) && sat(self.excl)) {
+                        self.speaker_set(false);
+                    }
                     self.excl = m;
                     if m.is_some() {
                         self.fsk_stop();
@@ -1219,7 +1236,7 @@ pub fn event(b: u8, arg: u8) -> Ev {
         21 => Ev::Beep(arg & 1 != 0),
         22 => Ev::Sleep,
         23 => Ev::Wake,
-        24 => Ev::Mode([None, Some(Excl::Hf), Some(Excl::Satellite), Some(Excl::Crossband), Some(Excl::Scope), Some(Excl::Acars), Some(Excl::Counter), Some(Excl::ToneSearch), None, None][(arg % 10) as usize]),
+        24 => Ev::Mode([None, Some(Excl::Hf), Some(Excl::Satellite), Some(Excl::Crossband), Some(Excl::Scope), Some(Excl::Acars), Some(Excl::Counter), Some(Excl::ToneSearch), Some(Excl::SatList), None][(arg % 10) as usize]),
         25 => Ev::FskRx(arg & 1 != 0),
         26 => Ev::FskTx,
         27 => Ev::SameBurst,

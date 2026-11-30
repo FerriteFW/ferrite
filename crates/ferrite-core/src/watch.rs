@@ -392,9 +392,14 @@ impl Watch {
 
 /// WATCH-2, PWR-7 (decision 111): which chips stay awake after a watch turn. One BK4829 at a time, as stock: the
 /// chip whose receive path [`Hop`] selected; the other sleeps until the hop comes back to it. A chip on a slot in
-/// `keep` (APRS mode's C, APRS-16) stays awake beside it. A chip with no slot sleeps.
+/// `keep` (APRS mode's, Pager mode's or KISS's C, APRS-16) stays awake beside it, and so does the other chip while
+/// it has a slot (WATCH-17.2, decision 279: in APRS mode both chips are awake, so the active slot's turns of the
+/// receive path cost no wake or retune; decision 503: slept between its 100 ms looks, the active slot's chip was
+/// asleep four fifths of the time with Battery Save off). A chip with no slot sleeps, so Battery Save's sleep
+/// (which leaves only the kept slots) still sleeps the other chip (PWR-19).
 pub fn awake(out: &Out, path: Option<u8>, keep: u8) -> [bool; 2] {
-    let on = |n: usize| out.chip[n].is_some_and(|s| path == Some(n as u8) || keep & 1 << s != 0);
+    let kept = out.prio_chips != 0 || out.chip.iter().any(|c| c.is_some_and(|s| keep & 1 << s != 0));
+    let on = |n: usize| out.chip[n].is_some_and(|s| path == Some(n as u8) || keep & 1 << s != 0 || kept);
     [on(0), on(1)]
 }
 
@@ -951,7 +956,7 @@ mod tests {
         assert_eq!(awake(&both, Some(1), 0), [false, true], "the hop wakes the other chip, this one sleeps");
         let aprs = Out { chip: [Some(2), Some(1)], ..Out::default() };
         assert_eq!(awake(&aprs, Some(1), 0b100), [true, true], "APRS mode's C stays awake");
-        assert_eq!(awake(&aprs, Some(0), 0b100), [true, false]);
+        assert_eq!(awake(&aprs, Some(0), 0b100), [true, true], "and so does the other chip (decision 279, 503)");
         let one = Out { chip: [None, Some(1)], ..Out::default() };
         assert_eq!(awake(&one, Some(1), 0b100), [false, true], "no slot: asleep");
         assert_eq!(awake(&Out::default(), None, 0b111), [false, false]);
@@ -1075,6 +1080,33 @@ mod tests {
                 assert!(w.open(0), "A open at {t} ms (path {path:?})");
             }
         }
+    }
+
+    /// WATCH-17.2, PWR-7 (decisions 279, 503): Pager mode (or APRS mode) holding C on the UHF chip, A active on 2 m,
+    /// B off, Battery Save off: A's chip stays awake and tuned through C's turns of the receive path, never put to
+    /// sleep between A's looks (black, Nov 29, 2026: REG_30 0, REG_37 0x1D00 four fifths of the time).
+    #[test]
+    fn kept_slot_on_the_other_chip_keeps_the_active_chip_awake() {
+        for first in [true, false] {
+            let c = Cfg { set: 0b111, active: 0, freq: [mhz(145) + 49_500, mhz(443) + 47_500, mhz(439) + 98_750], off: 0b010, prio: 0b100, aprs: 0b100, first, ..cfg() };
+            let (mut w, mut hop) = (Watch::new(), Hop::new());
+            let (mut path, mut turns) = (None, 0);
+            for t in (0..3_000u32).step_by(10) {
+                let listened = [path == Some(0), path == Some(1)];
+                let out = w.turn(t, &c, [false; 2], listened, false);
+                let was = path;
+                path = hop.next(t, &out, c.active);
+                turns += (path != was) as u32;
+                assert_eq!(out.chip, [Some(0), Some(2)], "A on the VHF chip, C on the UHF one at {t} ms");
+                assert_eq!(awake(&out, path, c.prio), [true, true], "both chips awake at {t} ms (path {path:?}, first {first})");
+            }
+            assert!(turns > 4, "the receive path still takes turns: {turns}");
+        }
+        // Battery Save asleep leaves only the kept slot: A's chip sleeps (PWR-19)
+        let c = Cfg { set: 0b111, active: 0, freq: [mhz(145) + 49_500, mhz(443) + 47_500, mhz(439) + 98_750], off: 0b011, prio: 0b100, aprs: 0b100, first: true, ..cfg() };
+        let (mut w, mut hop) = (Watch::new(), Hop::new());
+        let out = w.turn(0, &c, [false; 2], [false; 2], false);
+        assert_eq!(awake(&out, hop.next(0, &out, 0), c.prio), [false, true]);
     }
 
     /// WATCH-3.2, SQL-14: a latched monitor holds the active slot open (`held`), as stock's squelch 0 never hops:

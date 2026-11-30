@@ -15,7 +15,7 @@ use bk4829::{reg, Bk4829};
 use ferrite_core::chipown::{self, ChipMode, Group, Off, Owners, Regs, Use, Writer};
 use ferrite_fuzzkit::{mutate, Fuzz, Rng};
 use ferrite_radio::chip::{self, TxExpect, TxSetup};
-use ferrite_radio::chipsim::{event, run_bytes, Ev, Excl, Key, Reach, Sim, SimBroken, Tone, C, REACH};
+use ferrite_radio::chipsim::{event, run_bytes, Ev, Excl, Key, Reach, Sim, SimBroken, Tone, AWAY, C, REACH};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 fn model(owner: Use, writer: Writer) -> ferrite_radio::chipsim::ModelBus {
@@ -228,6 +228,22 @@ fn xb_337_pager_after_the_repeater() {
     assert!(!s.regs(0).modem(), "parked");
     ok(&mut s, &[Ev::KeyUp(Key::Crossband, 0), Ev::Unkey, Ev::Mode(None), Ev::Tick, Ev::Tick]);
     assert_eq!(s.decoder_on(0), Some(Use::Pager));
+}
+
+/// SAT-1, SAT-25 (decision 503): the pass list tunes no downlink and hears nothing: from home with monitor latched
+/// (SAT-25's open downlink), and back from a pass page whose downlink was heard, no route open and the amp off.
+#[test]
+fn sat_list_hears_nothing() {
+    let mut s = Sim::new();
+    ok(&mut s, &home(0, false));
+    s.settle().unwrap();
+    ok(&mut s, &[Ev::Monitor(true), Ev::Tick, Ev::Mode(Some(Excl::SatList)), Ev::Tick, Ev::Tick]);
+    let quiet = |s: &Sim| !s.speaker && s.amp == [false; 2] && !s.regs(0).route_open() && !s.regs(1).route_open();
+    assert!(quiet(&s), "{}", s.state());
+    ok(&mut s, &[Ev::Mode(Some(Excl::Satellite)), Ev::Signal { slot: AWAY, open: true, toned: true }, Ev::Tick, Ev::Tick]);
+    assert!(s.speaker, "the pass's downlink heard: {}", s.state());
+    ok(&mut s, &[Ev::Mode(Some(Excl::SatList)), Ev::Tick]);
+    assert!(quiet(&s), "back on the list: {}", s.state());
 }
 
 /// TX-49.2: a satellite key-up takes SAME's chip too (before, only DTMF detection was turned off there, and SAME

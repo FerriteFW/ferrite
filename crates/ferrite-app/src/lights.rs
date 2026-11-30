@@ -40,6 +40,9 @@ const SWALLOW: u8 = 8;
 const TX_DARK: u8 = 16;
 /// A big link transfer was seen (DISP-30): [`App::xfer`] holds when.
 const XFER: u8 = 32;
+/// DISP-22.2 (decision 507): keyed (any key-up): the keypad light is off, whatever 0 7 4 5 says. Its 2 kHz PWM got
+/// into the transmitted audio (about 70 Hz deviation at full brightness, measured on black, Nov 29, 2026).
+const TX_KEYS: u8 = 64;
 
 /// DISP-30: the transfer flash goes on this long after the last frame of a big transfer.
 pub const XFER_LINGER_MS: u32 = 1000;
@@ -100,8 +103,11 @@ impl App {
     }
 
     /// The keypad light (0 7 4 5, DISP-22): with the screen, or for [`KEY_LIGHT_MS`] after any key or knob step
-    /// (the one that woke the screen too).
+    /// (the one that woke the screen too); never while keyed (DISP-22.2).
     pub fn keypad_lit(&self) -> bool {
+        if self.lit & TX_KEYS != 0 {
+            return false; // DISP-22.2: never while keyed
+        }
         let lit = !self.dark() && self.lit & TX_DARK == 0;
         match self.set.keypad_light {
             0 => false,
@@ -247,6 +253,11 @@ impl App {
             self.lit |= TX_DARK;
         } else {
             self.lit &= !TX_DARK;
+        }
+        if tx {
+            self.lit |= TX_KEYS; // DISP-22.2
+        } else {
+            self.lit &= !TX_KEYS;
         }
         let idle = now.wrapping_sub(self.seen);
         let bl = BACKLIGHT_TIMES[self.set.backlight as usize % BACKLIGHT_TIMES.len()] as u32 * 1000;

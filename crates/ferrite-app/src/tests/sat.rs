@@ -737,3 +737,22 @@ fn receive_only_downlink_outside_the_satellite_bands() {
     assert!(!sat_cmds(&mut t).iter().any(|c| matches!(c, RadioCmd::Transmit { .. } | RadioCmd::SatUp(_))), "a beacon never transmits");
     t.app.key_up(Key::Ptt(ferrite_core::keys::PTT_A), t.t, &s);
 }
+
+/// LINK-20.16: remote PTT on a satellite screen (the pass list, a pass page) is refused before anything is pressed:
+/// nothing keyed, no uplink tuned; the satellite's PTT is the radio's own. (It used to key the uplink for a moment,
+/// then let go: black, Nov 30, 2026.)
+#[test]
+fn remote_ptt_refused_on_the_satellite_screens() {
+    let p = a_pass(1);
+    let mut t = sat_app(p.aos + (p.los() - p.aos) / 2);
+    let s = store();
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(1100);
+    let _ = t.cmds();
+    let now = t.t;
+    let a = t.app.active();
+    assert_eq!(t.app.remote_key(a, crate::remote::BY_CABLE, now, &s), Err("satellites: PTT on the radio"));
+    assert!(t.app.radio.keyed.is_none(), "nothing keyed");
+    assert!(!sat_cmds(&mut t).iter().any(|c| matches!(c, RadioCmd::Transmit { .. } | RadioCmd::SatUp(_))), "nothing transmitted");
+}

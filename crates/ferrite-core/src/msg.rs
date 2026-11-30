@@ -106,6 +106,10 @@ pub enum RadioCmd {
     /// The answer to [`LiveAll::want`]: the receive frequency of the channel at the slot's position `pos` (0: not a
     /// stop: a Skip-flagged or HF channel, or none there now).
     ScanEntry { slot: u8, pos: u16, rx: Freq10 },
+    /// SCAN-28: how the channel at `pos` receives, just before its [`RadioCmd::ScanEntry`] (a stop only): `mode`
+    /// as [`Param::Mode`] with bit 7 its bandwidth (narrow), `rx_tone` as [`Param::RxTone`]. The scan tunes each
+    /// stop with them and puts the slot's own back when it ends.
+    ScanEntryLook { slot: u8, pos: u16, mode: u8, rx_tone: u16 },
     /// Its transmit frequency when it has a shift or split, after its [`RadioCmd::ScanEntry`] (SCAN-22, only while
     /// 0 1 6 3 is on).
     ScanEntryTx { slot: u8, pos: u16, tx: Freq10 },
@@ -401,7 +405,9 @@ pub struct SlotLive {
     /// shows the APRS slot's in `rssi` and keeps its own here.
     pub rssi_raw: i16,
     pub scanning: bool,
-    /// The scan is stopped on a hit (held there until it resumes), not just passing a busy step.
+    /// The scan is stopped on a hit (held there until it resumes), not just passing a busy step. With `scanning`
+    /// off: the scan ended itself on that hit (Resume "Stop", SCAN-5), the receiver stays there with its channel's
+    /// settings, and the UI moves the slot onto it (SCAN-28); cleared as a scan starts or is stopped.
     pub held: bool,
     /// Scan hits so far, and the last one.
     pub hits: u8,

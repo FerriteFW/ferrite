@@ -166,6 +166,12 @@ SECTIONS
     /* Live View's compact form and deltas (LINK-47): the link sessions', in the UI task. */
     *(.text.*12ferrite_core8liveview*);
     *(.text.*4chip10heard_tone*);
+    /* The chip owner table (TX-49.2, decision 492): a claim or a release once a tick for each decoder, and at each
+     * key-up and unkey; the Radio task's, never from an interrupt or per sample. */
+    *(.text.*12ferrite_core7chipown*);
+    *(.text.*5Radio8own_step*);
+    *(.text.*5Radio7tx_take*);
+    *(.text.*5Radio10tx_release*);
     /* FM broadcast's report (at most ten times a second) and its watch mask (BCR-2, BCR-23): the Radio task's,
      * never from an interrupt. */
     *(.text.*5Radio7fm_poll*);

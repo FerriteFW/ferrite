@@ -222,6 +222,7 @@ impl AprsSim {
             msg_to: Default::default(),
             fx25: (k == 1).then_some(3),
             device: (k == 2).then_some(6), // a Yaesu FT5D (APRS-5.2)
+            mic_e: if k == 1 { 2 } else { 0 }, // the car: En route (APRS-5.3)
         })
     }
 

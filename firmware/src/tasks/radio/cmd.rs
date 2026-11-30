@@ -27,25 +27,28 @@ impl Radio {
         if let Some((i, f)) = self.chans.cmd(&c, &mut self.scans, now) {
             self.slots[i].freq = f;
             self.live.slots[i].freq = f;
+            self.scan_look(i); // SCAN-28
         }
         match c {
             RadioCmd::ScanChans { slot, .. } => {
+                self.chans_start(slot as usize % SLOTS); // SCAN-28
                 let sl = &mut self.live.slots[slot as usize % SLOTS];
-                (sl.scanning, sl.hits, sl.skips) = (true, 0, 0);
+                (sl.scanning, sl.held, sl.hits, sl.skips) = (true, false, 0, 0);
                 log(b"scan start (channels) slot ", slot as u32);
             }
             RadioCmd::ScanSet { .. }
             | RadioCmd::ScanPrio { .. }
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }
+            | RadioCmd::ScanEntryLook { .. }
             | RadioCmd::ScanEntryTx { .. } => {}
             RadioCmd::TuneSlot { slot, freq } => {
                 let i = slot as usize % SLOTS;
                 (self.slots[i].freq, self.slots[i].clar) = (freq, 0); // VFO-22: a retune clears the clarifier
                 self.scans[i].stop();
-                self.chans.off(i);
+                self.chans_off(i);
                 let sl = &mut self.live.slots[i];
-                (sl.freq, sl.scanning) = (freq, false);
+                (sl.freq, sl.scanning, sl.held) = (freq, false, false);
                 if slot == self.active && self.hf.is_none() {
                     self.select_rx(freq, Cause::ActiveSlot).await; // the active slot may move the relay
                 }

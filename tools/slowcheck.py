@@ -31,6 +31,10 @@ SLOW_CALLS = {
     "chip::heard_tone": "heard-tone decode for the tone hint (TSRCH-12)",
     "gpspower": "GPS power decision, a few times a second (GPS-26 to -33)",
     "store::part_read": "the SSB patch read from SPI, once per switch to a sideband (HF-19)",
+    "chipown": "chip owner table: a claim or release once a tick per decoder, at a key-up and an unkey (TX-49.2)",
+    "Radio>::own_step": "chip owner table: a decoder's claim or release, once a tick (TX-49.2)",
+    "Radio>::tx_take": "chip owner table: a key-up takes its chip, once per key-up (TX-49.2)",
+    "Radio>::tx_release": "chip owner table: transmit lets go, once per unkey (TX-49.2)",
 }
 # Slow tables that interrupt context reads on purpose: none of them per sample or per tick. Each entry is (regex,
 # (min, max) size or None, reason). The regex is matched against the reading function and the functions inlined at

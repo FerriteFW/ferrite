@@ -308,13 +308,13 @@ impl FakeRadio {
         match c {
             RadioCmd::ScanChans { slot, .. } => {
                 let s = &mut self.live.slots[slot as usize % 3];
-                (s.scanning, s.hits, s.skips) = (true, 0, 0);
+                (s.scanning, s.hits, s.skips, s.held) = (true, 0, 0, false);
             }
             RadioCmd::TuneSlot { slot, freq } => {
                 self.hint = self.hint.filter(|h| h.0 != slot); // TSRCH-14
                 let s = &mut self.live.slots[slot as usize % 3];
                 s.freq = freq;
-                s.scanning = false;
+                (s.scanning, s.held) = (false, false);
                 self.chans.off(slot as usize);
                 self.scans[slot as usize % 3].stop();
                 self.rx_path();
@@ -327,7 +327,7 @@ impl FakeRadio {
                 let now = self.ms();
                 let i = slot as usize % 3;
                 let s = &mut self.live.slots[i];
-                s.scanning = on;
+                (s.scanning, s.held) = (on, false);
                 self.chans.off(i); // a band scan, or stopped
                 if on {
                     s.hits = 0;
@@ -504,7 +504,7 @@ impl FakeRadio {
     pub fn take_page(&mut self, wanted: bool) -> Option<ferrite_core::decoders::Page> {
         use ferrite_core::decoders::{Page, PAGE_TEXT};
         const PAGES: [(u32, u16, u8, &[u8]); 3] =
-            [(1_234_567, 1200, 3, b"STN 4 RESPOND MVC HWY 417 EB AT KM 120"), (1_234_570, 512, 0, b"5551234"), (1_234_571, 2400, 2, b"")];
+            [(1_234_567, 1200, 3, b"NET TONIGHT 1930 ON 146.520 ALL WELCOME"), (1_234_570, 512, 0, b"5551234"), (1_234_571, 2400, 2, b"")];
         if !wanted {
             self.paged_at = self.now;
             return None;
@@ -652,7 +652,7 @@ impl FakeRadio {
         }
         s.skips = self.scans[i].skips.max(s.skips);
         if o.ended {
-            s.scanning = false;
+            (s.scanning, s.held) = (false, o.hit.is_some()); // SCAN-28
             self.chans.off(i);
         }
     }

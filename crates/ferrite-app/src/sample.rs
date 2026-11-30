@@ -122,7 +122,7 @@ const STATIONS: [StationRow; 11] = [
 type EventRow = (Src, u32, Freq10, u8, bool, u32, u16, u16, Option<Pos>, &'static str, &'static str);
 const EVENTS: [EventRow; 6] = [
     (Src::Aprs, 120, mhz(144) + 39_000, 2, true, 0, 0, 0, None, "VE3KPW-9", "On my way"),
-    (Src::Pocsag, 380, mhz(439) + 98_750, 2, true, 1_234_567, 1200, 3, None, "", "STN 4 RESPOND MVC HWY 417 EB AT KM 120"),
+    (Src::Pocsag, 380, mhz(439) + 98_750, 2, true, 1_234_567, 1200, 3, None, "", "NET TONIGHT 1930 ON 146.520 ALL WELCOME"),
     (Src::Same, 840, mhz(162) + 55_000, 2, true, 0, 0, 0, None, "", "ZCZC-WXR-SVR-035001-035003+0045-2761410-KOTT/NWS-"),
     (Src::Pocsag, 2820, mhz(439) + 98_750, 2, false, 1_234_571, 1200, 0, None, "", "MEETING MOVED TO 1930"),
     (Src::Aprs, 4800, mhz(144) + 39_000, 2, false, 0, 0, 0, None, "VA3RTX", "Net at 8 tonight?"),
@@ -203,6 +203,8 @@ pub fn owner_card(s: &mut Settings) {
 
 /// The sample radio's records. Cells hold what requests change.
 pub struct Sample {
+    /// APRS-59.10: the packets dropped as malformed, and the last one's reason (tests set it).
+    pub malformed: Cell<(u16, &'static str)>,
     /// The sample channels, then room for the ones the app saves.
     chans: [Cell<Option<Channel>>; CHANNELS.len() + 16],
     /// Recent (CHAN-25).
@@ -217,6 +219,8 @@ pub struct Sample {
     lists: Cell<[u32; 3]>,
     dtmf: [Cell<Option<Dtmf>>; DTMF_MEMS as usize],
     dtmf_names: [Cell<Buf<10>>; DTMF_MEMS as usize],
+    /// ACARS-3.2: your own ACARS frequencies (none in the sample).
+    acars_own: Cell<[Freq10; crate::acars::OWN]>,
     events_read: Cell<u32>,
     /// Events logged since (DTMF heard, [`Sample::log_dtmf`]), newest first, ahead of the sample's.
     logged: Cell<u16>,
@@ -280,7 +284,7 @@ impl Sample {
 
     pub fn new() -> Self {
         let s = Self::blank();
-        crate::acars::sample::feed(&s.acars, usize::MAX, 0, 0);
+        crate::acars::sample::feed(&s.acars, usize::MAX, crate::acars::FREQS[0], 0);
         // APRS-59: Traffic's made-up packets, at their ages before the start
         let t = &s.aprs.traffic;
         for &(ago_s, kind, src, to, text, times) in &TRAFFIC {
@@ -311,6 +315,7 @@ impl Sample {
             // Two DTMF memories (chapter 17): a repeater's autopatch and a link code.
             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
+            acars_own: Cell::new([0; crate::acars::OWN]),
             events_read: Cell::new(0),
             logged: Cell::new(0),
             events_cleared: Cell::new(false),
@@ -336,6 +341,7 @@ impl Sample {
             skips_gone: Cell::new(0),
             kiss: Cell::new((0, 0)),
             heard_cleared: Cell::new(false),
+            malformed: Cell::new((0, "")),
             version: Cell::new(1),
             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false })),
             call: Cell::new(Some(txt("VA7FER-9"))),
@@ -592,7 +598,7 @@ impl Data for Sample {
         let Some(k) = i.checked_sub(self.aprs.stations()) else { return self.aprs.station(i) };
         let (call, sym, pos, ago_s, via, course, alt_m, times, comment) = STATIONS[k as usize];
         let ago_s = ago_s + self.aprs.now_s();
-        Some(Station { call: txt(call), sym, pos, ago_s, via: txt(via), course, alt_m, times, comment: txt(comment), msg: Buf::new(), msg_min: None, msg_to: Default::default(), fx25: None, device: None })
+        Some(Station { call: txt(call), sym, pos, ago_s, via: txt(via), course, alt_m, times, comment: txt(comment), msg: Buf::new(), msg_min: None, msg_to: Default::default(), fx25: None, device: None, mic_e: 0 })
     }
     fn callsign(&self) -> Option<Buf<10>> {
         self.call.get()
@@ -645,6 +651,9 @@ impl Data for Sample {
     }
     fn kiss_counts(&self) -> (u16, u16) {
         self.kiss.get()
+    }
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        self.malformed.get()
     }
 
     fn contacts(&self) -> u16 {
@@ -721,6 +730,9 @@ impl Data for Sample {
     }
     fn dtmf_name(&self, i: u8) -> Buf<10> {
         self.dtmf_names.get(i as usize).map_or(Buf::new(), |c| c.get())
+    }
+    fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
+        self.acars_own.get()
     }
 
     fn request(&self, op: Op) -> bool {
@@ -805,6 +817,10 @@ impl Data for Sample {
                 self.dtmf.get(i as usize).map(|c| c.set(d)).is_some()
             }
             Op::DtmfName(i, n) => self.dtmf_names.get(i as usize).map(|c| c.set(n)).is_some(),
+            Op::AcarsOwn(own) => {
+                self.acars_own.set(own);
+                true
+            }
             Op::NewPreset => match self.presets.iter().find(|p| p.get().is_none()) {
                 Some(c) => {
                     c.set(Some(RangePreset { name: txt("New range"), start: mhz(144), end: mhz(148), step: 10, mode: 0, narrow: true, skips: 0, resume: 0 }));

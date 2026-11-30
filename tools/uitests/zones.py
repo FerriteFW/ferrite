@@ -34,15 +34,20 @@ CHANNELS = [
 
 
 class Fixture:
-    """The test zone and channels, the fixed position; `close` takes them away again."""
+    """The test zone and channels, the fixed position; `close` takes them away again. `chans` (number, name, MHz,
+    extra `ch` words) gives other channels than CHANNELS, for a test that needs a zone of its own (V/M goes only to
+    a channel in a zone; a radio may have none); `placed=False` leaves the fixed position out of it."""
 
-    def __init__(self, t):
+    def __init__(self, t, chans=None, placed=True):
         self.t = t
         self.zone = None
         self.made = []
-        self.fixed_before = t.get("0 6 9")
-        t.need(self.fixed_before == "None", f"a fixed position is set ({self.fixed_before}): not touched")
-        for n in NUMS:
+        if chans is None:
+            chans = [(n, name, mhz, f"pos={pos}" if pos else "") for n, name, mhz, pos, _ in CHANNELS]
+        self.fixed_before = t.get("0 6 9") if placed else None
+        if placed:
+            t.need(self.fixed_before == "None", f"a fixed position is set ({self.fixed_before}): not touched")
+        for n, *_ in chans:
             ok, out = t.cmd_err(f"ch {n}")
             t.need(not ok and "no such channel" in out, f"channel {n} in use: {out.strip()}")
         ok, out = t.cmd_err(f'zone 254 "{ZONE}"')
@@ -51,12 +56,19 @@ class Fixture:
         self.zone = int(m.group(1))
         t.cmd(f'zone {self.zone} "{ZONE}"')
         try:
-            for n, name, mhz, pos, _ in CHANNELS:
-                t.cmd(f'ch {n} "{name}" {mhz} zone={self.zone}' + (f" pos={pos}" if pos else ""))
+            for n, name, mhz, extra in chans:
+                t.cmd(f'ch {n} "{name}" {mhz} zone={self.zone}' + (f" {extra}" if extra else ""))
                 self.made.append(n)
         except Exception:
             self.close()
             raise
+
+    def use(self):
+        """The active slot on the test zone (its first channel), by the zones page's OK (CHAN-27); home."""
+        self.open()
+        u = self.t.keys("MENU")
+        self.t.eq(u.id, "Home", "OK on the test zone: home")
+        return u
 
     def located(self, units="Metric"):
         """No GPS fix, the fixed position standing in (GPS-3)."""

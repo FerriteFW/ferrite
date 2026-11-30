@@ -61,6 +61,12 @@ impl SatScr {
     fn page(self) -> u8 {
         self.page & !TX
     }
+
+    /// A pass open (its page, pointing page, keyed, or their options): the downlink tuned (SAT-8). The list and its
+    /// alarm picker or options tune none (SAT-1, decision 503).
+    pub(crate) fn on_pass(self) -> bool {
+        self.page() != LIST
+    }
 }
 
 /// MENU 0 3 6 (SAT-1): the pass list; refused while transmitting or repeating, as HF mode.

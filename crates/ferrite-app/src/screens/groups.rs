@@ -110,7 +110,7 @@ const G4: [Entry; 5] = [
 const G5: [Entry; 9] = [
     Entry(concat!("Heard||", txtc!("Stations heard, newest first."))),
     Entry(concat!("Messages||", txtc!("Messages sent to you and by you."))),
-    Entry(concat!("APRS mode|Off|", txtc!("Off, Tracker (beacons only), On or KISS."))),
+    Entry(concat!("APRS mode|Off|", txtc!("Off, Tracker (beacons only), On, KISS or Pager."))),
     Entry(concat!("Frequency|144.390|", txtc!("OK types it; # the region's."))),
     Entry(concat!("My station|SSID 9|", txtc!("SSID, symbol, comment, position."))),
     Entry(concat!("Beacon|Off|", txtc!("When to beacon: manual, timed, smart."))),
@@ -286,7 +286,7 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 22] = [
         Entry(concat!("Shortcuts||", txtc!("What holding each digit on home does."))),
     ]),
     ((9, 2), &[
-        Entry(concat!("Bluetooth|Off|", txtc!("The Bluetooth link to the web app."))),
+        Entry(concat!("Bluetooth|Off|", txtc!("The Bluetooth link to Ferrite Console."))),
         Entry(concat!("Link status||", txtc!("Cable and Bluetooth now."))),
         Entry(concat!("Cable port|Auto|", txtc!("Auto, link or terminal; KISS is 0 5 8."))),
     ]),

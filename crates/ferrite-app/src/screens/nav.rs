@@ -433,10 +433,10 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::EventLog => Screen::Log(super::log::Log::new()),
         Dest::Pages => Screen::Log(super::log::Log::pages()), // DEC-22: the log on its pager filter
         Dest::EventDetail => Screen::Log(super::log::Log { detail: true, ..super::log::Log::new() }),
-        Dest::AprsHeard => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: false }),
-        Dest::AprsStation => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: true }),
+        Dest::AprsHeard => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: false, call: 0 }),
+        Dest::AprsStation => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: true, call: 0 }),
         Dest::AprsSent => Screen::AprsSent(super::aprs::Sent { cur: Default::default() }),
-        Dest::AprsTraffic => Screen::AprsTraffic(super::aprs::Traffic { cur: Default::default() }),
+        Dest::AprsTraffic => Screen::AprsTraffic(super::aprs::Traffic { cur: Default::default(), at: None }),
         Dest::AprsMessages => Screen::Msgs(super::msgs::Msgs { cur: Default::default(), open: false }),
         Dest::AprsMessage => Screen::Msgs(super::msgs::Msgs { cur: Default::default(), open: true }),
         Dest::Compose => {

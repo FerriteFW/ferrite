@@ -2277,6 +2277,33 @@ fn channel_positions_by_number() {
     assert_eq!(pc.ask(msg::USED, &[what::POSITION]).0, Status::BadArg as u8);
 }
 
+/// LINK-74, ACARS-3.2 (decision 490): your own ACARS frequencies as one record of 8 u32s: read from the store,
+/// written whole, a frequency outside the airband refusing the record.
+#[test]
+fn link_74_acars_own_reads_and_writes() {
+    let mut pc = Pc::new(true);
+    let read = |pc: &mut Pc| {
+        let (s, a) = pc.ask(msg::READ, &[what::ACARS_OWN, 0, 0, 0, 0, 200]);
+        assert_eq!(s, 0);
+        assert_eq!(u16::from_le_bytes([a[0], a[1]]) as usize, ferrite_core::link::ACARS_OWN_LEN);
+        (0..8).map(|i| u32::from_le_bytes(a[2 + 4 * i..6 + 4 * i].try_into().unwrap())).collect::<std::vec::Vec<_>>()
+    };
+    let write = |pc: &mut Pc, own: &[u32]| {
+        let mut p = std::vec![what::ACARS_OWN, 0, 0, 0, 0, 32, 0];
+        own.iter().for_each(|f| p.extend_from_slice(&f.to_le_bytes()));
+        pc.ask(msg::WRITE, &p).0
+    };
+    assert_eq!(read(&mut pc), [0; 8]);
+    let own = [12_935_000, 0, 13_112_500, 0, 0, 0, 0, 13_165_000];
+    assert_eq!(write(&mut pc, &own), 0);
+    assert_eq!(read(&mut pc), own);
+    assert_eq!(write(&mut pc, &[14_652_000, 0, 0, 0, 0, 0, 0, 0]), Status::Invalid as u8, "outside the airband");
+    assert_eq!(read(&mut pc), own, "unchanged by a refusal");
+    let mut p = std::vec![what::ACARS_OWN, 0, 0, 0, 0, 4, 0];
+    p.extend_from_slice(&12_935_000u32.to_le_bytes());
+    assert_eq!(pc.ask(msg::WRITE, &p).0, Status::BadArg as u8, "the whole record or nothing");
+}
+
 /// LINK-66 (decision 347): the radio record: Watch and Battery Save read and written as the menu changes them, a
 /// value past the menu's refused, the fixed position with no fix (GPS-3), and the rest of a write ignored.
 #[test]

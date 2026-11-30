@@ -261,6 +261,12 @@ pub fn not_sent(app: &mut App, what: &[u8], why: &[u8]) {
     app.show_toast(h.as_bytes(), w::fit(why, &ferrite_ui::assets::UI_12, w::toast_room(h.as_bytes(), false)), false);
 }
 
+/// TX-50: the Radio task's answer to a data key-up asked for when its refusal count was `at_key`: the refusal,
+/// once the count has moved (a refusal from before isn't this one's), else None (keyed, or no answer yet).
+pub fn data_refused(tx: &ferrite_core::msg::TxLive, at_key: u8) -> Option<Refusal> {
+    tx.refused.filter(|_| tx.refusals != at_key)
+}
+
 /// The data transmission's end (after [`data_key`]).
 pub fn data_unkey(app: &mut App, slot: u8) {
     app.out.push(RadioCmd::TransmitData { slot, power: 0, on: false });

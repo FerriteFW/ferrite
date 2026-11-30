@@ -448,6 +448,7 @@ version = "0.9.8"
 dependencies = [
  "bk4829",
  "ferrite-core",
+ "ferrite-fuzzkit",
  "ferrite-radio",
  "ferrite-store",
 ]

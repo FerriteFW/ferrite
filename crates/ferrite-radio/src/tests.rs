@@ -527,32 +527,6 @@ fn heard_dcs_matches_the_full_search() {
     }
 }
 
-/// SND-11: a local beep on a chip: REG_30 to stock's beep value 0x0302 (AF and the tone DSP only: no PLL, no PA,
-/// no mic), the tone generator at stock's beep gain; a sleeping chip is woken first and put back to sleep after;
-/// a receiving one goes back to receive with its REG_48.
-#[test]
-fn beep_never_keys_and_restores() {
-    let mut b = Bk4829::new({
-        let mut r = RecBus::new();
-        r.regs[reg::AF_GAIN as usize] = 0x1234;
-        r
-    });
-    let gain = chip::beep_start(&mut b, 1000, 0x17, true);
-    assert_eq!(gain, 0x1234);
-    chip::beep_end(&mut b, gain, true);
-    let bus = b.release();
-    assert_eq!(bus.writes.first().map(|w| w.0), Some(reg::LDO), "woken first");
-    let p = bus.writes.iter().find(|w| w.0 == reg::POWER).unwrap().1;
-    assert_eq!(p, bk4829::POWER_BEEP);
-    assert_eq!(p & 0x80F8 & !0x0300, 0, "no PLL, PA or mic bits in 0x{p:04X}");
-    assert_eq!(bus.last(reg::AF_GAIN), Some(0x1234), "REG_48 back");
-    assert_eq!(bus.writes.last().map(|w| w.0), Some(reg::LDO), "asleep again last");
-    let mut b = bk();
-    let g = chip::beep_start(&mut b, 1000, 0x17, false);
-    chip::beep_end(&mut b, g, false);
-    assert_eq!(b.release().writes.last(), Some(&(reg::POWER, 0xBFF1)), "receive again");
-}
-
 /// SQL-15, SQL-16.1, SQL-16.3: the squelch thresholds go to REG_78 and REG_4F as computed (stock's 0x0801E64C), and
 /// nothing else.
 #[test]
@@ -1487,4 +1461,31 @@ fn fsk_bench_tx_registers() {
     chip::fsk_bench_tx_end(&mut b, &c);
     let bus = b.release();
     assert_eq!((bus.last(reg::FSK_CTRL), bus.last(reg::TONE), bus.last(reg::FSK_MODE)), (Some(0x0078), Some(0), Some(0)));
+}
+
+/// TX-49.1: a receive decoder's set-up left on the keyed chip (the pager's FSK modem, with tone generator 2 on in
+/// REG_70) is turned off by the transmit set-up, as stock's "tones off": it went out as a steady tone under the voice.
+#[cfg(feature = "tx")]
+#[test]
+fn tx_setup_turns_the_tone_generators_and_the_modem_off() {
+    let mut b = bk();
+    chip::pager_arm(&mut b, 1200);
+    chip::tx_setup(&mut b, &setup(UHF, false, 0));
+    let bus = b.release();
+    assert_eq!(bus.last(reg::TONE), Some(0), "REG_70 off");
+    assert_eq!(bus.last(reg::FSK_MODE), Some(0), "the modem off");
+}
+
+/// HF-36 (ferrite#313): an HF retune keeps the speaker amplifier on only on the SI4732, from the SI4732, already up
+/// in the mode wanted; any change of receiver, a power-up or a change of mode goes quiet first.
+#[test]
+fn hf_36_same_mode_retune_keeps_the_speaker() {
+    use chip::{hf_keeps_speaker as keep, SiUp};
+    assert!(keep(true, true, SiUp::Am, false), "AM to AM on the SI4732: no click");
+    assert!(keep(true, true, SiUp::Ssb, true), "SSB/CW to SSB/CW with the patch up: no click");
+    assert!(!keep(true, true, SiUp::Am, true), "AM to SSB: the patch loads, quiet first");
+    assert!(!keep(true, true, SiUp::Ssb, false), "SSB to AM: quiet first");
+    assert!(!keep(true, true, SiUp::Other, false), "the SI4732 powering up (or in FM): quiet first");
+    assert!(!keep(true, false, SiUp::Am, false), "from a BK4829 onto the SI4732: quiet first");
+    assert!(!keep(false, true, SiUp::Am, false), "onto a BK4829 (18 MHz and up in AM): quiet first");
 }

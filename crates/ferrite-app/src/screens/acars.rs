@@ -7,7 +7,7 @@
 use super::lists::*;
 use super::shared::*;
 use super::{Cx, Hints, View};
-use crate::acars::FREQS;
+use crate::acars::SLOT;
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -106,9 +106,20 @@ fn airline_text(st: &impl ChannelStore, rows: u16, m: &Msg, b: &mut Buf<32>) {
     }
 }
 
-/// The frequency picked (ACARS-3), as "131.550".
-fn freq_text(app: &App, b: &mut Buf<16>) {
-    mhz_text(FREQS[app.set.acars_freq as usize % FREQS.len()], b);
+/// The frequency picked (ACARS-3), as "131.550"; the active slot's (ACARS-3.1) after its name, "Slot A 131.125", so
+/// it's plain the screen follows the slot; while a scan runs (ACARS-12), the one it is on.
+pub(crate) fn freq_text(app: &App, b: &mut Buf<16>) {
+    let scan = app.radio.acars_scan.is_some();
+    if app.set.acars_freq == SLOT && !scan {
+        b.push(b"Slot ");
+        b.push(&[b'A' + app.active() % 3, b' ']);
+    }
+    let mut f = Buf::<16>::new();
+    match if scan { app.acars_freq() } else { app.acars_pick() } {
+        0 => {} // ACARS-3.2: one of your own, the store not read yet (one turn)
+        n => mhz_text(n, &mut f),
+    }
+    b.push(f.as_bytes());
 }
 
 /// Text wrapped on words, and at each line feed, into lines `wd` px wide in UI_12; `f(k, line)` for each.
@@ -184,7 +195,15 @@ impl Acars {
         freq_text(app, &mut f);
         let _ = uwrite!(l, "{} AM \u{b7} {} {}", Txt(f.as_bytes()), shown, if only { "with text" } else if shown == 1 { "msg" } else { "msgs" });
         // ACARS-3: what the radio does: listening on the frequency shown (a signal now: "receiving"), or not
-        let state: &[u8] = [&b"not listening"[..], b"listening", b"receiving"][radio_state(app, cx.live) as usize];
+        // ACARS-3.1: on the slot's frequency outside the airband, a warning in its place (it still listens there)
+        let off_band = app.acars_slot_off_band() && app.radio.acars_scan.is_none();
+        let state: &[u8] = match (radio_state(app, cx.live), app.radio.acars_scan.is_some()) {
+            _ if off_band => b"not airband",
+            (2, _) => b"receiving",
+            (_, true) => b"scanning", // ACARS-12: not "not listening" for each step's retune
+            (1, false) => b"listening",
+            _ => b"not listening",
+        };
         if app.dirty(R_TOP, Mix::new().h(&l).h(&y0).h(state).get()) {
             head_at(lcd, y0, l.as_bytes(), state);
         }
@@ -328,7 +347,7 @@ impl Acars {
             age_text(age, &mut when);
             when.push(b" ago");
         }
-        mhz_text(FREQS[m.freq as usize % FREQS.len()], &mut f);
+        mhz_text(m.freq, &mut f);
         let _ = uwrite!(rows[3].1, "{} \u{b7} {}", Txt(when.as_bytes()), Txt(f.as_bytes()));
         if m.repeats > 0 {
             // ACARS-4.1: a repeat, the last time
@@ -407,11 +426,17 @@ impl View for Acars {
         let keep = kept(st, app.set.acars_text);
         match (e.key, e.press, self.detail) {
             (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
-            // ACARS-3: ◀▶ step through the frequencies (the radio retunes: App::reconcile_mode)
+            // ACARS-3: ◀▶ step through the frequencies, your own (ACARS-3.2), then the active slot's (ACARS-3.1); the
+            // radio retunes (App::reconcile_mode). A scan stops first (ACARS-12).
             (Key::Left | Key::Right, Short | Repeat, false) => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
-                app.set.acars_freq = (app.set.acars_freq as i32 + d).rem_euclid(FREQS.len() as i32) as u8;
+                app.radio.acars_scan = None;
+                let own = st.data().acars_own();
+                app.set.acars_freq = crate::acars::step(&own, app.set.acars_freq, d);
+                app.acars_own_load(&own);
             }
+            // ACARS-12: SIDE2 scans the ACARS frequencies, and stops (SCAN-1's key)
+            (Key::Side(2), Short, _) => app.acars_scan_toggle(st),
             // ACARS-7: ◀▶ the newer and older message
             (Key::Left | Key::Right, Short | Repeat, true) if n > 0 => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
@@ -481,7 +506,7 @@ impl View for Acars {
         }
         // the header's radio state (ACARS-3) redraws as it changes
         let radio = radio_state(app, cx.live);
-        if !app.gate((self, ver, (app.set.acars_freq, app.set.acars_text, radio), cx.dev.clock_min, tick)) {
+        if !app.gate((self, ver, (app.set.acars_freq, app.acars_freq(), app.radio.acars_scan.is_some(), app.set.acars_text, radio), cx.dev.clock_min, tick)) {
             return;
         }
         if self.detail {
@@ -495,7 +520,10 @@ impl View for Acars {
         if self.detail {
             Hints::new(&[(ARROWS_LR, "Prev/next"), (ARROWS_UD, "Scroll"), ("BACK", "List")])
         } else {
-            Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("*", if app.set.acars_text { "All" } else { "Text only" })])
+            // three at most (KEY-9): *'s hint (text only, ACARS-4.2) gives way to the scan's (ACARS-12); the header
+            // still says which messages are shown
+            let scan = if app.radio.acars_scan.is_some() { "Stop" } else { "Scan" };
+            Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("SIDE2", scan)])
         }
     }
 }

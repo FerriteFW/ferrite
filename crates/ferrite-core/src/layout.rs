@@ -54,14 +54,14 @@ pub const HEARD: Range<u32> = 0x06_0000..0x07_0000;
 pub const MESSAGES: Range<u32> = 0x07_0000..0x08_0000;
 /// GPS waypoints (GPS-10): 2,032, 127 a sector.
 pub const WAYPOINTS: Range<u32> = 0x08_0000..0x09_0000;
-/// The text pack (English): long text kept off the MCU's flash (planned).
+/// The text pack (English): long text kept off the MCU's flash, an SPI part in every update file (`text-en.bin`).
 pub const TEXT_PACK: Range<u32> = 0x09_0000..0x0A_0000;
 /// Held for the packet mailbox (chapter 38).
 pub const MAILBOX: Range<u32> = 0x0A_0000..0x0B_0000;
 /// Predictive text's words (decision 345): an SPI part, with room for a bigger dictionary.
 pub const DICTIONARY: Range<u32> = 0x0B_0000..0x0C_0000;
-/// The airline table (ACARS-6, on trial): IATA code to ICAO code and name, written by Console
-/// ([`crate::airlines`]). The first 32 KB of what was free.
+/// The airline table (ACARS-6, decision 495): IATA code to ICAO code and name ([`crate::airlines`]), an SPI part in
+/// every update file (`airlines.bin`), refreshed by Console from data.ferritefw.dev. The first 32 KB of what was free.
 pub const AIRLINES: Range<u32> = 0x0C_0000..0x0C_8000;
 /// Free (what goes here is for a later decision).
 pub const FREE: Range<u32> = 0x0C_8000..0x0E_0000;

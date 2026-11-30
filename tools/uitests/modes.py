@@ -34,13 +34,21 @@ def hf_type(t, mhz):
     return t.keys(seq, settle=0.3)
 
 
+def hf_loaded(t):
+    """The screen once HF mode's SSB patch is in (HF-19: a change from AM to a sideband streams it, a few seconds on
+    the radio; `hf loading=N` meanwhile, with no mode)."""
+    return t.wait(lambda u: "freq" in hf_line(u), timeout=20, what="HF loaded (the SSB patch streamed in)")
+
+
 def hf_mode(t, want, tries=6):
-    """SIDE2 until HF mode's mode is `want` (or it never comes: None; HF-12, decision 349)."""
-    u = t.ui()
+    """SIDE2 until HF mode's mode is `want` (or it never comes: None; HF-12, decision 349), each change waited out
+    past the patch's load."""
+    u = hf_loaded(t)
     for _ in range(tries):
         if hf_line(u).get("mode") == want:
             return u
-        u = t.keys("SIDE2", settle=0.25)
+        t.keys("SIDE2", settle=0.25)
+        u = hf_loaded(t)
     return u if hf_line(u).get("mode") == want else None
 
 
@@ -604,6 +612,9 @@ def hf_patch_streams_on_each_entry(t):
     t.need(u.row("SSB patch")["value"] == "Installed", "no SSB patch")
     vfo = HfVfo(t)
     try:
+        # A sideband to enter on: an HF VFO left in AM (by an earlier test or by hand) powers up without the patch.
+        hf_type(t, 7.1)
+        t.check(hf_mode(t, "USB") is not None, "USB on 7.1 MHz (the patch installed)", hf_line(t.ui()))
         for i in range(2):
             t.home()
             t.keys("MENU 0 3")

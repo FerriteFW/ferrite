@@ -17,6 +17,50 @@ pub const END_TONES: [&[Step]; 6] = [
     &[(2475, 250)],                           // Quindar
 ];
 
+/// TONE-8.1 (ferrite#296): the end tone a PTT over just sent on air, to play again on the radio's own speaker once
+/// receive is back. Only a PTT over's: a crossband pass's end tone (XB) or one from an earlier key-up is never
+/// played after a later release (a review of Nov 29, 2026: a pass left it set, and the next PTT release played it
+/// even on a slot with its end tone off).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EndHeard {
+    /// The end tone the unkey under way sent (an index into [`END_TONES`]), 0 none.
+    sent: u8,
+    /// The one to play locally, 0 none.
+    due: u8,
+}
+
+impl EndHeard {
+    pub const fn new() -> Self {
+        EndHeard { sent: 0, due: 0 }
+    }
+
+    /// A key-up: nothing from an earlier transmission is left to play.
+    pub fn key_up(&mut self) {
+        *self = Self::new();
+    }
+
+    /// The unkey under way sent end tone `e` on air.
+    pub fn sent(&mut self, e: u8) {
+        self.sent = e;
+    }
+
+    /// A PTT over's unkey is done: the end tone it sent, if any, is the one to play.
+    pub fn ptt_unkeyed(&mut self) {
+        self.due = core::mem::take(&mut self.sent);
+    }
+
+    /// Any unkey is done (a PTT over's after [`EndHeard::ptt_unkeyed`], a cut, a crossband pass, a satellite
+    /// uplink): what it sent is forgotten.
+    pub fn unkeyed(&mut self) {
+        self.sent = 0;
+    }
+
+    /// The end tone to play now (taken), 0 none.
+    pub fn take_due(&mut self) -> u8 {
+        core::mem::take(&mut self.due)
+    }
+}
+
 /// CW ID (VOX-12): 700 Hz at 20 wpm.
 pub const CW_HZ: u16 = 700;
 pub const CW_WPM: u16 = 20;
@@ -332,6 +376,39 @@ mod tests {
         assert_eq!((ms(1), ms(2), ms(3), ms(4), ms(5)), (150, 200, 200, 180, 250));
         assert_eq!(END_TONES[5], &[(2475, 250)], "Quindar");
         assert!(END_TONES.iter().flat_map(|t| t.iter()).all(|s| (300..=3000).contains(&s.0)), "inside the voice band");
+    }
+
+    /// TONE-8.1: a PTT over's end tone plays once after its own release; a crossband pass's, or one from an
+    /// earlier key-up, never after a later release (a review of Nov 29, 2026).
+    #[test]
+    fn end_heard_only_after_its_own_ptt_over() {
+        let mut h = EndHeard::new();
+        // a PTT over with Chirp: played once
+        h.key_up();
+        h.sent(4);
+        h.ptt_unkeyed();
+        h.unkeyed();
+        assert_eq!((h.take_due(), h.take_due()), (4, 0));
+        // a crossband pass sends Beep; its unkey isn't a PTT over's
+        h.key_up();
+        h.sent(1);
+        h.unkeyed();
+        // the next PTT over, on a slot with no end tone: nothing to play
+        h.key_up();
+        h.ptt_unkeyed();
+        h.unkeyed();
+        assert_eq!(h.take_due(), 0, "not the crossband pass's");
+        // a pass whose unkey never came (crossband stopped mid-pass), then a PTT over with no end tone
+        h.sent(5);
+        h.key_up();
+        h.ptt_unkeyed();
+        assert_eq!(h.take_due(), 0, "a key-up forgets it");
+        // a re-key before the tone played drops it
+        h.key_up();
+        h.sent(2);
+        h.ptt_unkeyed();
+        h.key_up();
+        assert_eq!(h.take_due(), 0);
     }
 
     #[test]

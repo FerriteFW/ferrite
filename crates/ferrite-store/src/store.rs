@@ -190,6 +190,9 @@ pub struct FlashStore<N: Nor, D: Data> {
     pub(crate) zcache: Cell<[(ZoneId, u16); ZCACHE]>,
     pub(crate) zcache_next: Cell<u8>,
     pub(crate) dirty: Cell<[u32; DIRTY_WORDS]>,
+    /// CHAN-36.1: some channel may name a zone past the last one (left by a deleted zone, or found at mount), so a
+    /// new zone's count needs a pass; false, a new zone holds none.
+    pub(crate) orphans: Cell<bool>,
     pub(crate) counts_at: Cell<Option<u32>>,
     counts_queued: Cell<bool>,
     pub(crate) at_all: Cell<At>,
@@ -218,6 +221,8 @@ pub struct FlashStore<N: Nor, D: Data> {
     checked_at: Cell<Option<u32>>,
     /// Writes are queued for the Storage task (the radio) instead of done at once.
     deferred: Cell<bool>,
+    /// LINK-60: a raw or picture write (or the raw writes' begin) failed on the chip and the link hasn't said so yet.
+    write_err: Cell<bool>,
     /// LINK-61: a raw write was made this power-on (the begin queued before it, decision 339), and the begin is
     /// done: raw writes run only after it (one that failed is queued again before the next).
     raw: Cell<bool>,
@@ -242,6 +247,8 @@ pub struct FlashStore<N: Nor, D: Data> {
     /// APRS-46.1: the message ring's deleted records, a bit per slot (seq % its capacity), kept from the
     /// records' marks at mount so the list skips them without reading flash.
     msgs_gone: Cell<[u32; MSGS_GONE_WORDS]>,
+    /// APRS-13.8: the number of our newest message stored with one, as found at mount.
+    last_out: Cell<Option<u8>>,
     /// The heard list's rows (APRS-4).
     heard: Ring,
     wps: Waypoints,
@@ -275,6 +282,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             zcache: Cell::new([(FREE, 0); ZCACHE]),
             zcache_next: Cell::new(0),
             dirty: Cell::new([0; DIRTY_WORDS]),
+            orphans: Cell::new(true), // until the mount's pass says
             counts_at: Cell::new(None),
             counts_queued: Cell::new(false),
             at_all: Cell::new(At::NONE),
@@ -291,6 +299,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             changed_at: Cell::new(0),
             checked_at: Cell::new(None),
             deferred: Cell::new(false),
+            write_err: Cell::new(false),
             raw: Cell::new(false),
             begun: Cell::new(false),
             ssb: Cell::new(None),
@@ -306,6 +315,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             events: Ring::new(EVENT_LOG.start, EVENT_LOG.end, logs::EVENT_END),
             msgs: Ring::new(MESSAGES.start, MESSAGES.end, logs::MSG_END),
             msgs_gone: Cell::new([0; MSGS_GONE_WORDS]),
+            last_out: Cell::new(None),
             heard: Ring::new(HEARD.start, HEARD.end, logs::HEARD_END),
             wps: Waypoints::new(WAYPOINTS.start),
             contacts: Contacts::new(CONTACTS.start),
@@ -383,12 +393,16 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 }
             }
         }
-        // APRS-46.1: which records were deleted
+        // APRS-46.1: which records were deleted; APRS-13.8: the newest number of ours, read in the same pass
         self.msgs_gone.set([0; MSGS_GONE_WORDS]);
+        self.last_out.set(None);
         for i in 0..self.msgs.len() {
             if let (Some(seq), Some(b)) = (self.msgs.seq(i), self.msgs.read(&self.f, i)) {
                 if logs::msg_deleted(&b) {
                     self.set_gone(seq, true);
+                }
+                if self.last_out.get().is_none() {
+                    self.last_out.set(logs::msg_out_id(&b));
                 }
             }
         }
@@ -883,12 +897,14 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if let Job::Data(w) = job {
             // LINK-60: raw writes go whatever the layout (that is when Console needs them), not on a failed chip
             let ok = self.mounted.get() != Mounted::Failed && self.begun.get() && self.data_job(w).await.is_ok();
+            self.write_err.set(self.write_err.get() || !ok);
             self.bump();
             return ok;
         }
         if let Job::DataBegin(from) = job {
             let ok = self.mounted.get() != Mounted::Failed && self.data_begin(from).await.is_ok();
             self.begun.set(ok);
+            self.write_err.set(self.write_err.get() || !ok);
             self.bump();
             return ok;
         }
@@ -947,7 +963,11 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Job::AprsSave => self.aprs_save(None).await.is_ok(),
             Job::Counts => self.write_counts().await.is_ok(),
             Job::Data(_) | Job::DataBegin(_) => false, // above
-            Job::Pic(w) => !matches!(w, DataWrite::Stamp) && self.data_job(w).await.is_ok(),
+            Job::Pic(w) => {
+                let ok = !matches!(w, DataWrite::Stamp) && self.data_job(w).await.is_ok();
+                self.write_err.set(self.write_err.get() || !ok);
+                ok
+            }
             Job::PicRow { addr, i } => {
                 let row = self.pic_rows.borrow()[i as usize % PIC_RING];
                 self.f.program(addr, &row).await.is_ok()
@@ -1258,6 +1278,81 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         net
     }
 
+    /// A range preset's header (`Op::Preset`) or a piece of its skip list (`Op::PresetSkips`, 12 at a time) written,
+    /// with the ops for the same preset queued right behind it in the same sector rewrite (decision 227, as channel
+    /// writes merge): a 48-frequency list from Console was 4 rewrites of the presets' sector, now 1 (black, Nov 19,
+    /// 2026: 16 lists 12.9 s, 128 erases). The ops are read from the queue as the rewrite goes (only this task takes
+    /// from the queue's head; new jobs join at its tail), then let go; only the header, worked out first (its CRC
+    /// covers the skip count), is held meanwhile.
+    async fn preset_rewrite(&self, first: Op) -> Result {
+        let of = |op: &Op| match *op {
+            Op::Preset(i, _) | Op::PresetSkips { preset: i, .. } => Some(i),
+            _ => None,
+        };
+        let i = of(&first).ok_or(NorError)?;
+        let k = self.preset_slot(i).ok_or(NorError)?;
+        let head = self.head.get() as usize;
+        let ops = |j: usize, jobs: &[Option<Job>; QUEUE]| match jobs[(head + j) % QUEUE] {
+            Some(Job::Op(op)) if of(&op) == Some(i) => Some(op),
+            _ => None,
+        };
+        // The run of ops for this preset behind it, and its header after them all
+        let mut p = self.read_preset(k).ok_or(NorError)?;
+        let mut m = 0;
+        {
+            let jobs = self.jobs.borrow();
+            let mut step = |op: &Op| match *op {
+                Op::Preset(_, q) => p = q,
+                Op::PresetSkips { count, .. } => p.skips = count,
+                _ => {}
+            };
+            step(&first);
+            while m < self.queued.get() as usize {
+                let Some(op) = ops(m, &jobs) else { break };
+                step(&op);
+                m += 1;
+            }
+        }
+        let header = preset_encode(&p);
+        let addr = preset_addr(k);
+        let sector = addr - addr % SECTOR;
+        let base = addr - sector;
+        scratch::rewrite(&self.f, sector, &|o, piece| {
+            let jobs = self.jobs.borrow();
+            for (n, b) in piece.iter_mut().enumerate() {
+                let a = o + n as u32;
+                if !(base..base + PRESET_LEN as u32).contains(&a) {
+                    continue;
+                }
+                let r = (a - base) as usize;
+                if r < 32 {
+                    *b = header[r];
+                    continue;
+                }
+                let j = (r - 32) / 4;
+                for op in core::iter::once(first).chain((0..m).filter_map(|x| ops(x, &jobs))) {
+                    if let Op::PresetSkips { at, count, f, .. } = op {
+                        if j >= at as usize && j < at as usize + f.len() && j < count as usize {
+                            *b = f[j - at as usize].to_le_bytes()[(r - 32) % 4];
+                        }
+                    }
+                }
+            }
+        })
+        .await?;
+        // The merged ops are done: let them go from the queue's head
+        if m > 0 {
+            let mut jobs = self.jobs.borrow_mut();
+            for j in 0..m {
+                jobs[(head + j) % QUEUE] = None;
+            }
+            drop(jobs);
+            self.head.set(((head + m) % QUEUE) as u8);
+            self.queued.set(self.queued.get() - m as u8);
+        }
+        Ok(())
+    }
+
     /// Decision 227: takes the plain channel writes (a put that doesn't move a channel, or a delete) from the
     /// front of the queue that land in `sector`, as the records they would write, in queue order; it stops at the
     /// first job of another kind, so nothing is reordered past it. Writes to other sectors stay queued.
@@ -1482,12 +1577,25 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             let sector = zone_addr(z) - zone_addr(z) % SECTOR;
             let first = ((sector - ZONES.start) / SECTOR * ZONES_PER_SECTOR) as ZoneId;
             let last = (first + ZONES_PER_SECTOR as ZoneId).min(MAX_ZONES);
-            let mut took = 0;
+            // Up to ZCACHE of the sector's zones counted: from RAM or a list where known, the rest by one pass
+            // between them (CHAN-36.1)
+            let (mut took, mut pass, mut np) = (0, [FREE; ZCACHE], 0);
             for k in first..last {
                 if self.dirty(k) && took < ZCACHE {
-                    let n = self.zone_len_of(k); // from RAM, its list, or a pass
-                    self.cache_count(k, n);
+                    match self.known_len(k) {
+                        Some(n) => self.cache_count(k, n),
+                        None => {
+                            pass[np] = k;
+                            np += 1;
+                        }
+                    }
                     took += 1;
+                }
+            }
+            if np > 0 {
+                let counts = self.tally_many(&pass);
+                for (k, n) in pass.iter().zip(counts).take(np) {
+                    self.cache_count(*k, n);
                 }
             }
             let snap = self.zcache.get();
@@ -1578,6 +1686,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             self.clear(zone_addr(z), ZONE_LEN as u32).await?;
             self.zones.set(z);
             self.set_dirty(z, false);
+            self.orphans.set(true); // CHAN-36.1: its channels may still name it
         } else if let Some((name, cfg)) = self.read_zone(z) {
             self.write_zone(z, name.as_bytes(), &cfg).await?; // its count, 0 now
         }
@@ -1586,7 +1695,14 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A zone record written with its channel count as it is now (CHAN-36), so it waits for no count write.
     async fn write_zone(&self, z: ZoneId, name: &[u8], cfg: &ZoneCfg) -> Result {
-        let n = if z < self.zones.get() { self.zone_len_of(z) } else { self.tally(z) };
+        // CHAN-36.1: a new zone holds no channel unless some channel names a zone past the last
+        let n = if z < self.zones.get() {
+            self.zone_len_of(z)
+        } else if self.orphans.get() {
+            self.tally(z)
+        } else {
+            0
+        };
         self.put_rec(zone_addr(z), &zone_encode(name, cfg, n)).await?;
         if self.zcache.get().iter().any(|e| e.0 == z && e.1 == n) || !self.dirty(z) {
             self.set_dirty(z, false);
@@ -1642,6 +1758,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::PutZone(z, ..) => z < MAX_ZONES && z <= self.zones.get(),
             Op::PutPreset(i, _) => self.preset_slot(i).is_some() || (i == self.presets() && self.presets() < MAX_PRESETS),
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
+            Op::AcarsOwn(_) => true,
             Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
             _ => return self.sat_accepts(op),
@@ -1687,10 +1804,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 let cfg = self.read_zone(z).map_or(NEW_ZONE, |x| x.1);
                 self.write_zone(z, name.as_bytes(), &cfg).await
             }
-            Op::Preset(i, p) => match self.preset_slot(i) {
-                Some(k) => self.put_rec(preset_addr(k), &preset_encode(&p)).await,
-                None => Err(NorError),
-            },
+            Op::Preset(..) => self.preset_rewrite(op).await,
             Op::NewPreset => {
                 self.new_preset(&RangePreset { name: Buf::from(b"New range"), start: mhz(144), end: mhz(148), step: 10, mode: 0, narrow: true, skips: 0, resume: 0 })
                     .await
@@ -1710,19 +1824,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             },
             // LINK-58: the skip list lives in the preset's own record, after its 32 bytes, so it stays with the preset
             // whatever its index becomes; the record is rewritten whole, once per op
-            Op::PresetSkips { preset, at, count, f } => match self.preset_slot(preset) {
-                Some(k) => {
-                    let mut b = [0xFFu8; PRESET_LEN];
-                    self.f.read(preset_addr(k), &mut b)?;
-                    let p = preset_decode(&b).ok_or(NorError)?;
-                    b[..32].copy_from_slice(&preset_encode(&RangePreset { skips: count, ..p }));
-                    for (j, v) in f.iter().enumerate().map(|(j, v)| (at as usize + j, v)).filter(|(j, _)| *j < count as usize) {
-                        b[32 + 4 * j..36 + 4 * j].copy_from_slice(&v.to_le_bytes());
-                    }
-                    self.put_rec(preset_addr(k), &b).await
-                }
-                None => Err(NorError),
-            },
+            Op::PresetSkips { .. } => self.preset_rewrite(op).await,
             Op::Dtmf(i, Some(m)) => self.put_rec(dtmf_addr(i), &dtmf_encode(&m)).await,
             Op::Dtmf(i, None) => {
                 self.clear(dtmf_addr(i), DTMF_LEN as u32).await?;
@@ -1730,6 +1832,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             }
             Op::DtmfName(i, n) if n.is_empty() => self.clear(dtmf_name_addr(i), DTMF_NAME_LEN as u32).await,
             Op::DtmfName(i, n) => self.put_rec(dtmf_name_addr(i), &dtmf_name_encode(n.as_bytes())).await,
+            // ACARS-3.2: into the erased record by programming; a change rewrites the sector (one erase)
+            Op::AcarsOwn(own) if own == [0; ferrite_app::acars::OWN] => self.clear(acars_own_addr(), ACARS_OWN_LEN as u32).await,
+            Op::AcarsOwn(own) => self.put_rec(acars_own_addr(), &acars_own_encode(&own)).await,
             Op::ReadAll => {
                 for i in 0..self.events.len() {
                     if let Some(seq) = self.events.seq(i) {
@@ -1846,8 +1951,23 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// An APRS message: for us (`inbound`, unread) or ours (pending, the APRS task tries it); `ago_s` dates it
     /// back from now (the simulator's sample).
+    /// APRS-13.8: ours keeps the number the APRS task gives it next (it is saved just before the task takes it),
+    /// in the same write: no write more per message.
     pub fn message_in(&self, inbound: bool, peer: &[u8], text: &[u8], ago_s: u32) -> bool {
-        self.ok() && self.submit(Job::Msg { inbound, peer: Buf::from(peer), text: Buf::from(text), id: Buf::new(), to: Buf::new(), ago_s })
+        let mut id = Buf::new();
+        if let Some(n) = self.extra.next_msg_id().filter(|_| !inbound) {
+            if n >= 10 {
+                id.push(&[b'0' + n / 10]);
+            }
+            id.push(&[b'0' + n % 10]);
+        }
+        self.ok() && self.submit(Job::Msg { inbound, peer: Buf::from(peer), text: Buf::from(text), id, to: Buf::new(), ago_s })
+    }
+
+    /// APRS-13.8: the number of our newest stored message that has one, as found at mount (deleted ones count:
+    /// their number was used), for the APRS task's numbers to go on from at power-on. None: none stored.
+    pub fn last_sent_id(&self) -> Option<u8> {
+        self.last_out.get()
     }
 
     /// A message to us with its sender's message number `id` (empty: none), kept for APRS-32's check after a power
@@ -2397,7 +2517,7 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
             s.via = r.via;
         }
         if missing & DET_COURSE != 0 {
-            (s.course, s.alt_m, s.device) = (r.course, r.alt_m, r.device);
+            (s.course, s.alt_m, s.device, s.mic_e) = (r.course, r.alt_m, r.device, r.mic_e);
         }
         if missing & DET_COMMENT != 0 {
             s.comment = r.comment;
@@ -2431,6 +2551,9 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     /// APRS-17.2: the KISS card's counts (RAM, kept by the APRS task's [`RadioData`](ferrite_app::radio_data::RadioData)).
     fn kiss_counts(&self) -> (u16, u16) {
         self.extra.kiss_counts()
+    }
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        self.extra.aprs_malformed()
     }
     fn messages(&self) -> u16 {
         (0..self.msgs.len()).filter(|&i| self.msgs.seq(i).is_some_and(|s| !self.gone(s))).count() as u16
@@ -2521,6 +2644,13 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.f.read(dtmf_addr(i), &mut b).ok()?;
         dtmf_decode(&b)
     }
+    fn acars_own(&self) -> [Freq10; ferrite_app::acars::OWN] {
+        let mut b = [0xFFu8; ACARS_OWN_LEN];
+        if !self.ok() || self.f.read(acars_own_addr(), &mut b).is_err() {
+            return [0; ferrite_app::acars::OWN];
+        }
+        acars_own_decode(&b)
+    }
     fn dtmf_name(&self, i: u8) -> Buf<10> {
         let mut b = [0xFFu8; DTMF_NAME_LEN];
         if !self.ok() || i >= DTMF_MEMS || self.f.read(dtmf_name_addr(i), &mut b).is_err() {
@@ -2574,6 +2704,11 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
             }
         }
         self.submit(Job::Data(w))
+    }
+
+    /// A failed write is told once (then cleared, so a write sent again can go); a failed chip every time.
+    fn write_failed(&self) -> bool {
+        self.mounted.get() == Mounted::Failed || self.write_err.replace(false)
     }
 
     fn picture_write(&self, w: DataWrite) -> bool {

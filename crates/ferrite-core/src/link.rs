@@ -626,6 +626,10 @@ pub mod what {
     pub const LIST_HASH: u8 = 15;
     /// How many [`LIST_HASH`] indexes there are.
     pub const LIST_SECTORS: u16 = 70;
+    /// Your own ACARS frequencies (ACARS-3.2, LINK-74, decision 490), index 0, by `READ` and `WRITE`: 8 × u32 (10 Hz
+    /// units, little-endian, 0 for none), [`super::ACARS_OWN_LEN`] bytes. A write takes each in the airband
+    /// (118.000-137.000 MHz) or 0, and refuses the record (`invalid`, with the reason) otherwise.
+    pub const ACARS_OWN: u8 = 16;
 }
 
 /// A satellite record's length (LINK-63).
@@ -634,6 +638,8 @@ pub const SAT_LEN: usize = crate::sat::wire::REC_LEN;
 pub const SAT_INFO_LEN: usize = crate::sat::wire::INFO_LEN;
 /// [`what::RADIO`]'s length.
 pub const RADIO_LEN: usize = 14;
+/// [`what::ACARS_OWN`]'s length.
+pub const ACARS_OWN_LEN: usize = 32;
 /// The most satellites (SAT-2).
 pub const SATS_MAX: u16 = 32;
 

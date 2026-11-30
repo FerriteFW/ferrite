@@ -20,6 +20,21 @@ impl Radio {
         self.chips & 1 << n != 0
     }
 
+    /// TX-49.2, TX-49.3 (decision 492): `me`'s tick on the owner table (`ferrite_core::chipown::step`): the chips it
+    /// no longer wants let go, those it wants claimed, and what either turns off written here (the receive tasks'
+    /// one place for DTMF detection's and the modem's off). The caller writes its set-up on `Act::SetUp` and reads
+    /// on `Act::Keep`. A chip asleep isn't written (`awake`).
+    pub(super) fn own_step(&mut self, me: Use, want: [bool; 2]) -> [Act; 2] {
+        let awake = [self.tuned[0].is_some(), self.tuned[1].is_some()];
+        let acts = ferrite_core::chipown::step(&mut self.own, me, want, awake);
+        for n in 0..2u8 {
+            if let Some(o) = acts[n as usize].off().filter(|_| self.has(n)) {
+                radio_chip::own_off(&mut self.chip(n), o);
+            }
+        }
+        acts
+    }
+
     /// Carry out a path plan, waits included, before anything else reaches the pins (`ferrite_radio::run`,
     /// host-tested on a recording mock through [`ferrite_radio::Hw`] below).
     pub(super) async fn run(&mut self, steps: &Steps) {
@@ -83,6 +98,16 @@ impl Radio {
         if !self.has(n) || self.tuned[n as usize] == want && (want.is_some() || asleep || kept) {
             return None;
         }
+        // TX-49.2: REG_30 is transmit's while it owns the chip; owned with nothing keyed, an unkey path missed its
+        // release: let go now (logged), so the chip receives again
+        #[cfg(feature = "tx")]
+        if self.own.mode(n) == ferrite_core::chipown::Mode::Tx {
+            if self.path.keyed().is_some() {
+                return None;
+            }
+            log(b"tx owner left on chip ", n as u32);
+            self.tx_release();
+        }
         // A probe on the slot this chip had, or gets, ends: tuning sets the slot's own detector (TSRCH-12).
         for (s, _) in [self.tuned[n as usize], want].into_iter().flatten() {
             if let Some(h) = self.hints.get_mut(s as usize) {
@@ -92,8 +117,12 @@ impl Radio {
         // SQL-18.10: light only from a receive tune this chip is still in (awake, tuned, not since used otherwise)
         let old = self.tuned[n as usize];
         let from = old.is_some() || kept; // BCR-23.1: a kept chip returns light too
-        self.light[n as usize] = (from && !asleep && self.rx_set[n as usize].is_some()).then(|| old.map(|o| o.0) == want.map(|w| w.0));
+        let receiving = !asleep && self.rx_set[n as usize].is_some();
+        self.light[n as usize] = (from && receiving).then(|| old.map(|o| o.0) == want.map(|w| w.0));
+        // SQL-18.10 (decision 494): still receiving its last set-up, whatever reset `tuned` (an unkey, a mode's end)
+        self.receiving = self.receiving & !(1 << n) | (receiving as u8) << n;
         self.tuned[n as usize] = want;
+        self.own.retuned(n); // TX-49.4: its decoder sets up again after the tune
         #[cfg(feature = "bench")]
         self.turns.tuned(now_ms() as u32, n, want); // WATCH-17.1, WATCH-17.4: what the chip actually did
         if want.is_none() {
@@ -164,14 +193,14 @@ impl Radio {
         let regs = self.sqcal.regs(f, slot.sq);
         let sq = (self.sq_regs[n as usize] != Some(regs)).then_some(regs);
         self.sq_regs[n as usize] = Some(regs);
-        // SQL-18.10: only the frequency moved on a chip still receiving: no REG_30 off (the click)
+        // SQL-18.10 (decision 494): a chip still receiving keeps receive on when only the frequency moved, or when its
+        // audio is open (no REG_30 = 0: the AF DAC's click in the shared amplifier); else the full order
         let light = self.light[n as usize].take();
-        match (light, self.rx_set[n as usize]) {
-            (Some(same_slot), Some(p)) if radio_chip::light_ok(&p, &setup) => radio_chip::retune_light(&mut self.chip(n), &setup, sq, !same_slot),
-            // BCR-23.2 (ferrite#179): beside a broadcast a turn to a slot set up otherwise keeps receive on too
-            (Some(_), Some(p)) if self.beside_bcast(n) => radio_chip::retune_changed(&mut self.chip(n), &p, &setup, sq),
-            _ => radio_chip::tune_rest_sq(&mut self.chip(n), &setup, sq),
-        }
+        let open = radio_chip::audio_open(self.shadow[n as usize].route_open(), SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed), self.beside_bcast(n));
+        let was = self.rx_set[n as usize];
+        let receiving = self.receiving & 1 << n != 0;
+        let order = radio_chip::rx_order(light, receiving, was.as_ref(), &setup, open);
+        radio_chip::rx_retune(&mut self.chip(n), order, was.as_ref(), &setup, sq);
         self.rx_set[n as usize] = Some(setup);
         if self.data_rx[n as usize] != Some(data) {
             radio_chip::rx_data(&mut self.chip(n), data);
@@ -343,6 +372,11 @@ impl Radio {
 
     /// A slot's setting from the UI; the chip it is on retunes on the next tick.
     pub(super) fn param(&mut self, slot: u8, param: Param, value: i32) {
+        // SCAN-28: during a channel scan a mode, bandwidth or tone change is the slot's own, kept for the scan's end;
+        // the stop goes on receiving as its channel does
+        if (slot as usize) < SLOTS && self.scan_own.param(slot as usize, param, value) {
+            return self.scan_look(slot as usize);
+        }
         let Some(s) = self.slots.get_mut(slot as usize) else { return };
         match param {
             // NFM and NAM narrow, AM and NAM AM (VFO-4.2: NAM is AM through the narrow filter)
@@ -427,7 +461,7 @@ impl Radio {
     pub(super) fn scan(&mut self, slot: u8, on: bool) {
         let i = slot as usize % SLOTS;
         let sl = &mut self.live.slots[i];
-        sl.scanning = on;
+        (sl.scanning, sl.held) = (on, false);
         if on {
             (sl.hits, sl.skips) = (0, 0);
             // SCAN-27: a range preset set for this scan, or the band it's in (a band scan drops a preset's skips)
@@ -448,7 +482,46 @@ impl Radio {
         } else {
             self.scans[i].stop();
         }
-        self.chans.off(i); // a band scan, or none
+        self.chans_off(i); // a band scan, or none
+    }
+
+    /// SCAN-28: a channel scan starts on slot `i`: its own mode, bandwidth and receive tone are kept (a scan started
+    /// again keeps the first).
+    pub(super) fn chans_start(&mut self, i: usize) {
+        let s = &self.slots[i];
+        self.scan_own.start(i, (s.narrow, s.am, s.rx_tone));
+    }
+
+    /// SCAN-28: the stop slot `i`'s channel scan just tuned receives as its channel does (the slot's own when its
+    /// channel's look didn't come).
+    pub(super) fn scan_look(&mut self, i: usize) {
+        if let Some(rx) = self.scan_own.at_stop(i, self.chans.look(i, &self.scans[i])) {
+            self.slot_rx(i, rx);
+        }
+    }
+
+    /// Slot `i`'s channel scan ends: the slot's own mode, bandwidth and receive tone back (SCAN-28).
+    pub(super) fn chans_off(&mut self, i: usize) {
+        self.chans_end(i, false);
+    }
+
+    /// Slot `i`'s channel scan ends, `on_hit` stopped on a hit (Resume "Stop"): the receiver stays there with that
+    /// channel's settings, and the UI moves the slot onto it ([`ferrite_core::msg::SlotLive::held`]);
+    /// otherwise the slot's own come back (SCAN-28).
+    pub(super) fn chans_end(&mut self, i: usize, on_hit: bool) {
+        self.chans.off(i);
+        if let Some(own) = self.scan_own.end(i, on_hit) {
+            self.slot_rx(i, own);
+        }
+    }
+
+    /// Sets slot `i`'s (narrow, AM, receive tone); its chip retunes when they changed.
+    fn slot_rx(&mut self, i: usize, (narrow, am, rx_tone): (bool, bool, u16)) {
+        let s = &mut self.slots[i];
+        if (s.narrow, s.am, s.rx_tone) != (narrow, am, rx_tone) {
+            (s.narrow, s.am, s.rx_tone) = (narrow, am, rx_tone);
+            self.retune(i as u8);
+        }
     }
 
     /// A scan's answer to ▲▼ or \*: the step it tuned, the end.
@@ -460,8 +533,10 @@ impl Radio {
         }
         sl.skips = self.scans[i].skips.max(sl.skips);
         if o.ended {
-            sl.scanning = false;
-            self.chans.off(i);
+            (sl.scanning, sl.held) = (false, false);
+            self.chans_off(i);
+        } else if o.tune.is_some() {
+            self.scan_look(i);
         }
     }
 }

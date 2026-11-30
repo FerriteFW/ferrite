@@ -130,6 +130,8 @@ pub struct Station {
     pub fx25: Option<u8>,
     /// APRS-5.2: the radio its Mic-E device codes named, an index into `uaprs::parse::MIC_E_DEVICES`.
     pub device: Option<u8>,
+    /// APRS-5.3: its Mic-E status ([`crate::aprs::mic_e_code`]; 0: not a Mic-E report).
+    pub mic_e: u8,
 }
 
 /// A message's state (APRS-6, APRS-13, APRS-34).
@@ -436,6 +438,8 @@ pub enum Op {
     Dtmf(u8, Option<Dtmf>),
     /// DTMF memory i's name, up to 10 characters (DTMF-12); empty clears it.
     DtmfName(u8, Buf<10>),
+    /// ACARS-3.2: your own ACARS frequencies, the whole list (0 for none; each in [`crate::acars::OWN_RANGE`]).
+    AcarsOwn([Freq10; crate::acars::OWN]),
     /// A waypoint typed as a grid square, at its centre, named with it (GPS-21).
     AddWaypoint(Pos, Buf<16>),
     /// From the link (LINK-58): range preset i's skipped frequencies `at`.. (up to [`SKIP_CHUNK`] of `f`, those
@@ -579,6 +583,10 @@ pub trait Data {
     fn kiss_counts(&self) -> (u16, u16) {
         (0, 0)
     }
+    /// APRS-59.10: APRS packets dropped as malformed since power-on, and the last one's reason. RAM only.
+    fn aprs_malformed(&self) -> (u16, &'static str) {
+        (0, "")
+    }
 
     /// APRS messages, newest first, inbox and sent together.
     fn messages(&self) -> u16 {
@@ -604,6 +612,10 @@ pub trait Data {
     /// APRS-13.3: the APRS task has room for one more of our messages (it tries four at once).
     fn send_room(&self) -> bool {
         true
+    }
+    /// APRS-13.8: the number the APRS task gives our next message, kept with it in the store; None: no APRS task.
+    fn next_msg_id(&self) -> Option<u8> {
+        None
     }
     /// Quick message i as the owner wrote it (TEXT-7), kept with the APRS store; None: the factory text.
     fn quick(&self, _i: usize) -> Option<Buf<67>> {
@@ -672,6 +684,10 @@ pub trait Data {
     fn dtmf_name(&self, _i: u8) -> Buf<10> {
         Buf::new()
     }
+    /// ACARS-3.2: your own ACARS frequencies (0 for none), read from flash when asked: no RAM while unused.
+    fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
+        [0; crate::acars::OWN]
+    }
 
     /// Satellite mode's records (SAT-2): which of the 32 places hold a satellite, a bit each.
     fn sat_places(&self) -> u32 {
@@ -725,6 +741,12 @@ pub trait Data {
     /// LINK-60: a raw write queued for the store's owner (false: no room, or no flash here). The link has checked
     /// the range and the shape.
     fn data_write(&self, _w: DataWrite) -> bool {
+        false
+    }
+
+    /// LINK-60: the flash failed a write the link asked for: the chip failed, or a raw or picture write didn't take
+    /// since this was last asked (it is told once, then cleared, so a write sent again can go).
+    fn write_failed(&self) -> bool {
         false
     }
 

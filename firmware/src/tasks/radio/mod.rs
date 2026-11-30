@@ -52,6 +52,7 @@ use ferrite_core::freq::{self, mhz, Freq10};
 #[cfg(feature = "bench")]
 use ferrite_core::msg::{bk_write_refused, DebugAns, DebugReq};
 use ferrite_core::msg::{BroadcastCmd, Event, Kind, LiveAll, ModeLive, Param, RadioCmd, SameDecoded, SiOpts, Source, SLOTS};
+use ferrite_core::chipown::{Act, Owners, Use};
 use ferrite_core::same_rx::{Assembler, Repeats, Step};
 #[cfg(feature = "bench")]
 use ferrite_core::path::Blocked;
@@ -222,6 +223,8 @@ struct Radio {
     /// a receive tune), and whether this tune may be the light one: `Some(same_slot)`.
     rx_set: [Option<radio_chip::RxSetup>; 2],
     light: [Option<bool>; 2],
+    /// SQL-18.10 (decision 494): each chip (bit n) was still receiving its last set-up when its tune started.
+    receiving: u8,
     /// BCR-23.1: the chips the watch let go of beside a broadcast, kept receiving (muted) instead of sleeping, so
     /// the hop back is a light retune with no power step; and whether the broadcast holds both band selects on.
     rx_kept: u8,
@@ -243,6 +246,9 @@ struct Radio {
     /// Bench: when each chip was last retuned, and whether its bit has read open since (the squelch timing log).
     #[cfg(feature = "bench")]
     sq_tuned: [(u32, bool); 2],
+    /// Bench: when each chip's squelch bit first read closed while receive was still open (the close timing log).
+    #[cfg(feature = "bench")]
+    sq_bit_shut: [Option<u32>; 2],
     /// SQL-18.8: each chip's tone match, held through a short loss.
     tone_hold: [ferrite_core::softsq::ToneHold; 2],
     /// SQL-17: each chip's squelch open delay as last written (true: 0, for a scan step or the strip's look; false:
@@ -294,6 +300,9 @@ struct Radio {
     /// Channel scans: each slot's set of channel numbers and the frequencies asked for (SCAN-3, SCAN-12,
     /// SCAN-22; decision 86).
     chans: scan::ChanScans,
+    /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
+    /// stops with theirs; put back when the scan ends, unless it ended on a hit.
+    scan_own: scan::ScanOwn,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -358,13 +367,14 @@ struct Radio {
     scope_cfg: (u8, u8, bool),
     /// SAME weather alerts (WX-4, DEC-19): on from the UI, and the BK4829 receiver's state.
     same_on: bool,
-    /// DEC-6: the DTMF detector wanted, what each chip was armed for, and each slot's digits.
+    /// DEC-6: the DTMF detector wanted, and each slot's digits.
     dtmf_on: bool,
-    dtmf_key: [Option<(u8, Freq10)>; 2],
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
     pager: pager::PagerState,
+    /// TX-49.2 (decision 492): who has each chip's tone register, modem and mode now.
+    own: Owners,
     /// TERM-42 (decision 305): `bk rxaf`'s REG_2B bits 10:8, written after every FM tune; None off. RAM only.
     #[cfg(feature = "bench")]
     rxaf: Option<u16>,
@@ -466,13 +476,11 @@ struct Counter {
 }
 
 /// The BK4829's SAME receiver (DEC-19): on the chip of a slot tuned to a weather channel, the burst being put
-/// together, and the headers already raised. 280 bytes.
+/// together, and the headers already raised. Whether the modem is set up is the owner table's (TX-49.2). 280 bytes.
 struct SameRx {
     chip: Option<u8>,
-    /// The slot and frequency it was set up for: a retune sets it up again.
+    /// The slot and frequency it listens on (an alert names them).
     at: Option<(u8, Freq10)>,
-    /// The modem is set up and listening for the sync word.
-    armed: bool,
     asm: Assembler,
     repeats: Repeats,
 }
@@ -511,8 +519,8 @@ struct Tx {
     /// Each slot's end tone (TONE-10: an index into `tonegen::END_TONES`, 0 off) and transmit tail elimination
     /// (TONE-5), the channel's over the radio's as the UI resolved them; the slot keyed now (index 3: HF mode).
     end: [u8; 4],
-    /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey (0 none).
-    end_heard: u8,
+    /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey.
+    end_heard: tonegen::EndHeard,
     tail: [bool; 4],
     slot: u8,
     /// 0 8 8 3's phase (0 55 Hz, 1-3 the CTCSS phase shifts), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey)
@@ -824,6 +832,7 @@ pub async fn task() {
         sq_regs: [None; 2],
         rx_set: [None; 2],
         light: [None; 2],
+        receiving: 0,
         rx_kept: 0,
         bcast_both: false,
         soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
@@ -836,6 +845,8 @@ pub async fn task() {
         chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
         #[cfg(feature = "bench")]
         sq_tuned: [(0, false); 2],
+        #[cfg(feature = "bench")]
+        sq_bit_shut: [None; 2],
         tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
         open_fast: [None; 2],
         data_rx: [None; 2],
@@ -859,6 +870,7 @@ pub async fn task() {
         preset_n: 0,
         preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
         chans: scan::ChanScans::new(),
+        scan_own: scan::ScanOwn::new(),
         tuned: [None; 2],
         maybe_awake: 0,
         settle: Settle::DEFAULT,
@@ -890,10 +902,10 @@ pub async fn task() {
         scope_cfg: (60, 100, false),
         same_on: false,
         dtmf_on: false,
-        dtmf_key: [None; 2],
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
-        same: SameRx { chip: None, at: None, armed: false, asm: Assembler::new(), repeats: Repeats::new() },
+        same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),
+        own: Owners::new(),
         #[cfg(feature = "bench")]
         rxaf: None,
         #[cfg(feature = "bench")]
@@ -917,7 +929,7 @@ pub async fn task() {
             reg3b: [0; 2],
             adc: false,
             end: [0; 4],
-            end_heard: 0,
+            end_heard: tonegen::EndHeard::new(),
             tail: [false; 4],
             slot: 0,
             phase: 0,
@@ -1054,6 +1066,7 @@ pub async fn task() {
         let debug = DEBUG_REQ.receive();
         #[cfg(not(feature = "bench"))]
         let debug = core::future::pending::<core::convert::Infallible>();
+        let mut did_tick = false;
         match select4(RADIO.receive(), Timer::at(wake), debug, test).await {
             Either4::Fourth(_ev) => {
                 #[cfg(all(feature = "tx", feature = "bench"))]
@@ -1070,12 +1083,14 @@ pub async fn task() {
                     started = now_ms();
                     r.tick().await;
                     ticked = now_ms();
+                    did_tick = true;
                 }
             }
             Either4::Second(()) => {
                 started = now_ms();
                 r.tick().await;
                 ticked = now_ms();
+                did_tick = true;
             }
             #[cfg(not(feature = "bench"))]
             Either4::Third(never) => match never {},
@@ -1122,6 +1137,13 @@ pub async fn task() {
             }
             changed
         });
+        // TONE-8.1: a PTT over's end tone on the speaker once a tick has the receivers back and the UI the unkey
+        #[cfg(feature = "tx")]
+        if did_tick {
+            r.end_tone_heard().await;
+        }
+        #[cfg(not(feature = "tx"))]
+        let _ = did_tick;
     }
 }
 

@@ -654,8 +654,13 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Options(o) => {
             let all = opts::rows(o.of);
+            let bad = opts::malformed(o.of, cx.store.data()); // APRS-59.10
             for (i, (label, act, _)) in all.iter().enumerate() {
-                let v: &[u8] = if matches!(act, opts::Act::Open(_)) { b">" } else { b"" };
+                let v: &[u8] = match act {
+                    opts::Act::Open(screens::nav::Dest::AprsTraffic) if bad.0 > 0 => bad.1.as_bytes(),
+                    opts::Act::Open(_) => b">",
+                    _ => b"",
+                };
                 row(d, i as u8 + 1, label.as_bytes(), v, i as u8 == o.row, false, false);
             }
             row(d, 0, b"Full menu", b">", false, false, false);
@@ -663,6 +668,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             let h = crate::text::load(h);
             if o.confirm {
                 ask(d, label.as_bytes(), b"?", h.as_bytes());
+            } else if bad.0 > 0 && matches!(all[o.row as usize % all.len()].1, opts::Act::Open(screens::nav::Dest::AprsTraffic)) {
+                help(d, opts::title(o.of), bad.2.as_bytes());
             } else {
                 help(d, opts::title(o.of), h.as_bytes());
             }
@@ -939,7 +946,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             let t = data.traffic();
             st.cur.rows(t.map_or(0, |t| t.len()), screens::lists::ROWS2C, &|_| true, |_, i| {
                 if let (Some(r), Some(l)) = (t.and_then(|t| t.get(i)), d.ln()) {
-                    let (title, sub, age) = aprs::traffic_row(&r, data);
+                    let (title, sub, age, _) = aprs::traffic_row(&r, data);
                     l.push(b"traffic ");
                     q(l, title.as_bytes());
                     l.push(b" ");
@@ -966,8 +973,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     }
 }
 
-/// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 strip=0 airlines=10 text=0 radio=1` (text:
-/// only messages with text listed, ACARS-4.2; radio: the decoder listening on the frequency, ACARS-11); on a
+/// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] [scan=131.725] strip=0 airlines=10 text=0 radio=1` (text:
+/// only messages with text listed, ACARS-4.2; slot: on the active slot's frequency, ACARS-3.1; scan: a scan on that frequency, ACARS-12; radio: the decoder listening on the frequency, ACARS-11); on a
 /// message's page also its fields: ` flight="AC0115" reg="C-FIUA" label="H1" up=0 crc=1 blocks=2 data=0 line=0`
 /// (data: a data report, ACARS-4.3).
 fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars, d: &mut Desc) {
@@ -978,8 +985,20 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     kn(l, "n", live.map_or(0, |a| a.len()) as u32);
     kn(l, "sel", s.cur.sel as u32);
     let mut f = Buf::<16>::new();
-    screens::lists::mhz_text(crate::acars::FREQS[app.set.acars_freq as usize % crate::acars::FREQS.len()], &mut f);
+    screens::lists::mhz_text(app.acars_pick(), &mut f);
     kq(l, "freq", f.as_bytes());
+    if app.set.acars_freq == crate::acars::SLOT {
+        kq(l, "slot", &[b'A' + app.active() % 3]); // ACARS-3.1: the active slot's frequency
+        if app.acars_slot_off_band() {
+            kq(l, "warn", b"not airband");
+        }
+    }
+    if app.radio.acars_scan.is_some() {
+        // ACARS-12: the frequency the scan is on
+        f.clear();
+        screens::lists::mhz_text(app.acars_freq(), &mut f);
+        kq(l, "scan", f.as_bytes());
+    }
     kn(l, "strip", s.strip as u32);
     if s.air != u16::MAX {
         kn(l, "airlines", s.air as u32);
@@ -1702,6 +1721,19 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             kn(l, "clock", dev.clock_min.is_some() as u32);
             kn(l, "bt_on", app.bt_on() as u32);
             kn(l, "bt", dev.bt as u32);
+        }
+        9 => {
+            // where the flash's time goes (counters since power-on)
+            let [r, rb, p, e, s, w, ps, lf] = ferrite_core::flashstats::all();
+            l.push(b"flashwork");
+            kn(l, "reads", r);
+            kn(l, "read_kb", rb / 1024);
+            kn(l, "programs", p);
+            kn(l, "erases", e);
+            kn(l, "suspends", s);
+            kn(l, "wait_ms", w / 1000);
+            kn(l, "passes", ps);
+            kn(l, "local_finds", lf);
         }
         8 => {
             l.push(b"restart");

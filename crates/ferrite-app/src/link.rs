@@ -510,13 +510,13 @@ impl Session {
             // LINK-30: on Bluetooth with the PIN lock on, nothing else until AUTH.
             _ if !self.authorised(app) => Status::NotAuthorised,
             msg::INFO => info(app, st, dev, &mut o),
-            msg::READ => read(app, st.data().fix(), p, &mut o),
+            msg::READ => read(app, st.data().fix(), &|| st.data().acars_own(), p, &mut o),
             msg::USED => used(st, p, &mut o),
             msg::READ_MANY => read_many(st, p, &mut o),
             msg::LOG_READ => log_read(st, p, &mut o),
             msg::WRITE | msg::DELETE | msg::BEGIN | msg::WRITE_MANY => match self.may_write(app) {
                 Status::Ok => match ty {
-                    msg::WRITE => self.write(app, p, &mut o),
+                    msg::WRITE => self.write(app, &|op| st.data().request(op), &|| st.data().acars_own(), p, &mut o),
                     msg::WRITE_MANY => self.write_many(p),
                     msg::DELETE => self.delete(app, st, p),
                     _ => self.begin(app, p),
@@ -871,7 +871,8 @@ impl Session {
         (self.session, self.cancelled, self.asm_len) = (false, false, 0);
     }
 
-    fn write(&mut self, app: &mut App, p: &[u8], o: &mut Out) -> Status {
+    /// `req` queues a store op, `own` reads your own ACARS frequencies (LINK-74).
+    fn write(&mut self, app: &mut App, req: &dyn Fn(Op) -> bool, own: &dyn Fn() -> [u32; crate::acars::OWN], p: &[u8], o: &mut Out) -> Status {
         if p.len() < 7 {
             return Status::BadArg;
         }
@@ -897,6 +898,7 @@ impl Session {
             what::SETTINGS if idx == 0 => apply_settings(app, rec),
             what::APRS if idx == 0 => sub::aprs_apply(app, rec, o), // LINK-43
             what::RADIO if idx == 0 => radio_apply(app, rec), // LINK-66
+            what::ACARS_OWN if idx == 0 => acars_own_apply(app, req, own, rec, o), // LINK-74
             _ => Status::Refused,
         };
         if s == Status::Ok && self.session {
@@ -1374,7 +1376,17 @@ fn data_write<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, bool) 
         DataWrite::Program { addr, len, .. } => ferrite_core::layout::in_pictures(addr, len as u32),
         DataWrite::Stamp => false,
     };
+    // A write the chip failed is said so, not `busy`. On the radio a write fails after its answer, so the next one
+    // tells it (and isn't queued); Console sends that one again for a while, as for `busy` (it once helped).
+    if st.data().write_failed() {
+        o.put(b"flash: a write failed");
+        return (Status::Invalid, false);
+    }
     if !if pic { st.data().picture_write(w) } else { st.data().data_write(w) } {
+        if st.data().write_failed() {
+            o.put(b"flash: a write failed");
+            return (Status::Invalid, false);
+        }
         return (Status::Busy, false);
     }
     (Status::Ok, w == DataWrite::Stamp)
@@ -1577,7 +1589,7 @@ fn record<S: ChannelStore>(st: &S, w: u8, idx: u16, win: &mut Window) -> Status 
     Status::Ok
 }
 
-fn read(app: &App, fix: Option<crate::data::Fix>, p: &[u8], o: &mut Out) -> Status {
+fn read(app: &App, fix: Option<crate::data::Fix>, own: &dyn Fn() -> [u32; crate::acars::OWN], p: &[u8], o: &mut Out) -> Status {
     if p.len() < 6 {
         return Status::BadArg;
     }
@@ -1589,6 +1601,8 @@ fn read(app: &App, fix: Option<crate::data::Fix>, p: &[u8], o: &mut Out) -> Stat
         what::SETTINGS if idx == 0 => _ = settings_record(app, &mut win),
         what::APRS if idx == 0 => sub::aprs_record(app, &mut win), // LINK-43
         what::RADIO if idx == 0 => radio_record(app, fix, &mut win), // LINK-66
+        // LINK-74: your own ACARS frequencies, from flash
+        what::ACARS_OWN if idx == 0 => own().iter().for_each(|f| win.put(&f.to_le_bytes())),
         _ => return Status::BadArg,
     }
     let total = win.n;
@@ -1800,6 +1814,26 @@ fn apply_settings(app: &mut App, rec: &[u8]) -> Status {
     if new.lpm != old.lpm {
         app.set_lpm_mode(new.lpm); // PWR-24.1: as the menu turns it (On goes in, Off comes out)
     }
+    Status::Ok
+}
+
+/// LINK-74, ACARS-3.2: your own ACARS frequencies written: each in the airband or 0, else the whole record refused
+/// with the reason; queued for the store only when it changes, and the ACARS screen's pick follows at once.
+fn acars_own_apply(app: &mut App, req: &dyn Fn(Op) -> bool, cur: &dyn Fn() -> [u32; crate::acars::OWN], rec: &[u8], o: &mut Out) -> Status {
+    use crate::acars::{OWN, OWN_RANGE};
+    if rec.len() != ferrite_core::link::ACARS_OWN_LEN {
+        return Status::BadArg;
+    }
+    let own: [u32; OWN] = core::array::from_fn(|i| le32(&rec[4 * i..]));
+    if own.iter().any(|f| *f != 0 && !OWN_RANGE.contains(f)) {
+        o.put(b"ACARS: 118.000 to 137.000 MHz");
+        return Status::Invalid;
+    }
+    // the same list again costs no erase (a change rewrites the sector: one erase)
+    if cur() != own && !req(Op::AcarsOwn(own)) {
+        return Status::Busy;
+    }
+    app.acars_own_load(&own);
     Status::Ok
 }
 

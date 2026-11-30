@@ -321,6 +321,11 @@ pub struct App {
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
     pub(crate) last_page: (u32, u32),
+    /// DEC-4.3: the pages shown lately, to hide one sent again: a hash of each (capcode, function and text) and
+    /// when, in seconds (wrapping), oldest replaced first.
+    pub(crate) page_seen: ([u32; crate::pager::SEEN], [u16; crate::pager::SEEN]),
+    /// DEC-20.1: the pages hidden since power-on (DEC-4.2, DEC-4.3), for C's pager card (RAM only).
+    pub(crate) pages_hidden: u16,
     /// The event log's unread entries (INBOX-7): the log's own count, not the mail badge's (INBOX-3.1).
     pub(crate) log_unread: u8,
     /// An unread alert (the bar's alert mark); [`ALERT_WAIT`]: one came in while the crossband repeater ran,
@@ -387,6 +392,9 @@ pub struct App {
     recent: [Option<Item>; 3],
     keys: KeyTracker,
     now: u32,
+    /// PIN-3: when the wait owed ([`Settings::pin_wait`]) began counting in this power-on (app ms, never 0; 0 not
+    /// yet).
+    pub(crate) pin_wait_at: u32,
     last_input: u32,
     /// HOME-13: the last knob step, while home holds its heavier redraws ([`App::knob_busy`]).
     pub(crate) knob_at: Option<u32>,
@@ -526,6 +534,8 @@ impl App {
             pages_unread: 0,
             pages_boot: 0,
             last_page: (0, 0),
+            page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
+            pages_hidden: 0,
             log_unread: 0,
             alert: 0,
             vox_on: false,
@@ -559,6 +569,7 @@ impl App {
             recent: [None; 3],
             keys: KeyTracker::new(),
             now: 0,
+            pin_wait_at: 0,
             last_input: 0,
             knob_at: None,
             paused_until: None,
@@ -1440,6 +1451,7 @@ impl App {
         chanscan::answer(self, live, store);
         self.lights_tick(now, live);
         self.lpm_tick(); // PWR-24
+        self.pin_wait_tick(); // PIN-3
         self.meter_peak_tick(now, live);
         let mut rx = 0;
         let mut scan = 0;
@@ -1477,6 +1489,19 @@ impl App {
             }
             if opened & 1 << i != 0 || self.radio.keyed == Some(i as u8) && store.recent(0) != Some(c.num) {
                 store.used(c.num);
+            }
+        }
+        // SCAN-28, SCAN-5: a scan that ended itself on a hit (Resume "Stop") leaves the receiver there with that
+        // channel's settings: the slot moves onto it, as SIDE2 on a hit would (SCAN-6), so the slot, its card and
+        // the receiver agree; a hit it can't find puts the slot's own back.
+        for i in 0..SLOTS as u8 {
+            let lv = live.slots[i as usize];
+            if self.scan_mask & 1 << i != 0 && !lv.scanning && lv.held && lv.freq != 0 {
+                self.last_hit[i as usize] = lv.freq;
+                self.scan_move(i, lv.freq, store);
+                if self.slots[i as usize].freq() != lv.freq {
+                    self.send_slot(i);
+                }
             }
         }
         if relay != 0 && self.relay_mask == 0 {
@@ -1536,6 +1561,7 @@ impl App {
             self.knob_at = None; // HOME-13: rested; home draws what it held
         }
         screens::qmenu::expire(self); // HOME-17: 5 s idle, dark, locked or away from home
+        self.acars_scan_tick(live, store); // ACARS-12
         self.reconcile_mode(); // MODE-2: however the screen or a setting changed
     }
 

@@ -84,6 +84,7 @@ impl Radio {
                         let mut bk = self.chip(n);
                         bk.set_freq(w * 10);
                         bk.rx_on();
+                        self.own.retuned(n); // TX-49.4: receive started again
                     }
                     let level = self.slots.get(s as usize).map_or(self.slots[self.active as usize].sq, |sl| sl.sq);
                     let regs = self.sqcal.regs(f, level);
@@ -263,6 +264,25 @@ impl Radio {
                     if o != was {
                         log(if o { b"sq open (chip), rssi dBm + 200 " } else { b"sq shut (chip), rssi dBm + 200 " }, (rssi + 200).max(0) as u32);
                     }
+                    // The close timing (the squelch tail): the chip's bit closing (after its own close delay), then
+                    // receive ending after the debounce (SQL-18.7), and the poll period that sets the debounce's
+                    // readings.
+                    #[cfg(feature = "bench")]
+                    {
+                        let i = n as usize;
+                        if st.squelch_open {
+                            self.sq_bit_shut[i] = None;
+                        } else if was && self.sq_bit_shut[i].is_none() {
+                            self.sq_bit_shut[i] = Some(now);
+                            log(b"sq bit shut, rssi dBm + 200 ", (rssi + 200).max(0) as u32);
+                        }
+                        if was && !o {
+                            if let Some(t) = self.sq_bit_shut[i].take() {
+                                log(b"sq shut, ms after the bit ", now.wrapping_sub(t));
+                                log(b"  poll ms ", dt as u32);
+                            }
+                        }
+                    }
                     o
                 }
             };
@@ -334,7 +354,9 @@ impl Radio {
                 self.scans[i].tick(&r, now, scan_open[i])
             };
             if o.ended {
-                self.chans.off(i);
+                self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
+            } else if o.tune.is_some() {
+                self.scan_look(i); // SCAN-28: the stop receives as its channel does
             }
             let sl = &mut self.live.slots[i];
             if let Some(f) = o.tune {
@@ -351,7 +373,7 @@ impl Radio {
             }
             sl.skips = self.scans[i].skips.max(sl.skips);
             if o.ended {
-                sl.scanning = false;
+                (sl.scanning, sl.held) = (false, o.hit.is_some());
             }
         }
         // 3. The watch turn, on the frequencies the scans just stepped to.
@@ -412,10 +434,7 @@ impl Radio {
         }
         // 5. Audio (WATCH-3): the slot the engine picks, if its tone matches; a latched monitor on the active
         // slot opens it whatever it hears (SQL-2).
-        let heard_chip = |s: u8| (0..2u8).find(|&n| self.tuned[n as usize].is_some_and(|(t, _)| t == s));
-        let monitor_active = self.monitor & !(self.user_mute | self.user_off) & 1 << self.active != 0; // HOME-15: muted or off, not heard
-        let audio = if monitor_active { Some(self.active) } else { out.audio };
-        let audio_chip = audio.and_then(heard_chip).filter(|&n| monitor_active || toned[n as usize]);
+        // (`ferrite_core::audioout::home`, host-tested and run by the chip owner simulator)
         // APRS-21.1, APRS-16: a priority slot holding its chip for a packet with nothing on the speaker (muted, or
         // another slot's tone) still sends its audio to the decoder (EARO, PA2); the speaker stays off. Not beside a
         // broadcast, whose audio shares the speaker's path.
@@ -424,7 +443,19 @@ impl Radio {
         let aprs_arming = (0..2u8).find(|&n| {
             listening == Some(n) && self.tuned[n as usize].is_some_and(|(s, _)| self.aprs_slots & 1 << s != 0) && (sq[n as usize] || self.aprs_sq[n as usize].arming())
         });
-        let decode_chip = audio_chip.or(out.hold).or(aprs_arming).filter(|_| self.si.mode().is_none() || audio_chip.is_some());
+        let home = ferrite_core::audioout::Home {
+            tuned: self.tuned.map(|t| t.map(|(s, _)| s)),
+            toned,
+            watch_audio: out.audio,
+            hold: out.hold,
+            aprs_arming,
+            monitor: self.monitor,
+            user_mute: self.user_mute,
+            user_off: self.user_off,
+            active: self.active,
+            si_on: self.si.mode().is_some(),
+        };
+        let ferrite_core::audioout::Out { audio_chip, decode_chip } = ferrite_core::audioout::home(&home);
         for n in 0..2u8 {
             if self.tuned[n as usize].is_some() {
                 // TERM-42.1: a bench `bk rxaf` route (its top nibble) in place of the normal one

@@ -357,8 +357,8 @@ pub struct Msg {
     pub blocks: u8,
     /// Characters with bad parity, all blocks.
     pub parity: u8,
-    /// The frequency it came on, as the caller numbers them.
-    pub freq: u8,
+    /// The frequency it came on (10 Hz units; ACARS-3.1: the slot's frequency is any).
+    pub freq: crate::freq::Freq10,
     /// When it came (the caller's seconds; ages wrap); for a repeat, the last time.
     pub at_s: u32,
     /// Times heard again after the first ([`Log`]'s repeats: a message without text merged into its aircraft's
@@ -380,7 +380,7 @@ pub const GAP: u8 = 8;
 pub const DATA: u8 = 16;
 
 impl Msg {
-    fn of(f: &Frame, freq: u8, now_s: u32) -> Msg {
+    fn of(f: &Frame, freq: crate::freq::Freq10, now_s: u32) -> Msg {
         let flags = if f.crc_ok { 0 } else { CRC_BAD } | if f.up() { UP } else { 0 } | if data_kind(f.label, f.text()).is_some() { DATA } else { 0 };
         Msg {
             reg: f.reg_raw,
@@ -542,7 +542,7 @@ impl<const N: usize, const POOL: usize> Log<N, POOL> {
     }
 
     /// A frame heard at `now_s` on frequency `freq`: kept, joined to the message it continues, or dropped as a copy.
-    pub fn push(&mut self, f: &Frame, freq: u8, now_s: u32) {
+    pub fn push(&mut self, f: &Frame, freq: crate::freq::Freq10, now_s: u32) {
         self.tick(now_s);
         self.frames = self.frames.saturating_add(1);
         if !f.crc_ok {

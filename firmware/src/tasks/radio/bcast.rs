@@ -23,7 +23,7 @@ impl Radio {
             self.si_heard = si_heard;
             self.live.bcast_heard = si_heard;
         }
-        speaker((slot_heard || si_heard) && !self.muted);
+        speaker(ferrite_core::audioout::speaker(slot_heard, si_heard, self.muted));
     }
 
     /// HF mode's report: frequency, signal and which receiver (ModeLive::Hf).

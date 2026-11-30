@@ -110,10 +110,12 @@ impl Radio {
             if self.tx.data.is_some() && self.aprs_slots & 1 << slot != 0 {
                 self.watcher.after_tx(now_ms() as u32); // APRS-21.4: listen for its digipeat or ack
             }
+            // TONE-8.1: its end tone plays on the speaker after the next tick has the receivers back (the main loop)
+            self.tx.end_heard.ptt_unkeyed();
             self.unkeyed();
-            self.end_tone_heard().await;
             return;
         }
+        self.tx.end_heard.key_up(); // TONE-8.1: nothing from an earlier transmission plays after this one
         if let Some(c) = crate::chan::TX_CAL.try_take() {
             (self.tx.cal, self.tx.gauge) = c;
         }
@@ -193,11 +195,7 @@ impl Radio {
         let tone = self.tx.tone[s];
         // The keyed slot's bandwidth (HF mode's NFM is its mode 1).
         let narrow = if slot < SLOTS as u8 { self.slots[s].narrow } else { self.hf.is_some_and(|h| h.mode == 1) };
-        // TX-49 (decision 306): DTMF detection (DEC-6) shares REG_70 with the tone generator; left armed, it went
-        // out as 1000 and 3300 Hz tones under every key-up (bench, Oct 27). Off on the keyed chip, always; the
-        // receive tick arms it again after the unkey's retune.
-        self.chip(n).dtmf_rx(false);
-        self.dtmf_key[n as usize] = None;
+        self.tx_take(n);
         let setup = self.tx_chip_setup(f, narrow, tone, data.is_some() || testing);
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.tx.pre_raised = (setup.pre != ferrite_core::vox::PRE_STOCK).then_some(n); // VOX-15.3: put back at the unkey
@@ -412,6 +410,25 @@ impl Radio {
         self.tx.dial = Some(d);
     }
 
+    /// TX-49, TX-49.1, TX-49.2 (decision 492): before any key-up of chip `n` (PTT, a beacon, a crossband pass, a
+    /// satellite uplink) transmit takes the chip on the owner table from whoever had it, turning that set-up off:
+    /// DTMF detection (DEC-6), left on, went out as 1000 and 3300 Hz tones under every key-up (bench, Oct 27); the
+    /// pager's and SAME's modems as a steady tone (Nov 28). The transmit set-up turns REG_70 and the modem off too.
+    /// The owner sets up again on its tick after the unkey's retune ([`Radio::tx_release`]).
+    pub(super) fn tx_take(&mut self, n: u8) {
+        if let Some(off) = self.own.take_tx(n) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
+    }
+
+    /// TX-49.2: any unkey (release, cut, a refusal after the set-up, a pass's end): transmit lets go of its chip,
+    /// its tones off there (a cut in the middle of a burst, a DTMF digit or the end tone left the generator on).
+    pub(super) fn tx_release(&mut self) {
+        if let Some((n, off)) = self.own.release_tx().filter(|&(n, _)| self.has(n)) {
+            radio_chip::own_off(&mut self.chip(n), off);
+        }
+    }
+
     /// While keyed (TONE-13, DTMF-7, DTMF-11): the tone burst or a DTMF symbol on the keyed chip, as stock sends any
     /// internal tone: the generator set, REG_30 to tone transmit (mode 4, 0xC3FA: the microphone off) and the
     /// sidetone heard (DTMF-8, for DTMF as 0 8 5 4 says); both None goes back to
@@ -446,18 +463,20 @@ impl Radio {
         radio_chip::tones_end(&mut self.chip(n));
     }
 
-    /// TONE-8.1 (ferrite#296): the end tone just sent on air, played again on the radio's own speaker once the
-    /// unkey is done, as stock's release beep is heard: each step through the local beep (SND-11, the MCU's DAC; a
-    /// signal already playing skips it, SND-13), silences as waits.
+    /// TONE-8.1 (ferrite#296): the end tone a PTT over just sent on air, played again on the radio's own speaker as
+    /// stock's release beep is heard, from the MCU's DAC at the key beeps' volume (SND-11; a signal already playing
+    /// skips it, SND-13). As the message chime: the amp on once and the notes back to back, so it sounds as on air
+    /// (a review of Nov 29, 2026: each note as its own beep switched the amp per note, with gaps). The main loop
+    /// plays it after the first tick past the unkey, so the receivers are back first and the UI has the unkey.
     pub(super) async fn end_tone_heard(&mut self) {
-        let e = core::mem::take(&mut self.tx.end_heard);
-        for &(hz, ms) in tonegen::END_TONES.get(e as usize).copied().unwrap_or(&[]) {
-            if hz == 0 {
-                Timer::after_millis(ms as u64).await;
-            } else {
-                self.beep(hz, ms).await;
-            }
+        let e = self.tx.end_heard.take_due();
+        let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
+        let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
+        if !ferrite_core::audioout::beep_plays(self.path.keyed().is_some(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
+            return;
         }
+        self.dac_notes(notes, self.beep_level, false).await;
+        log(b"end tone heard ", e as u32);
     }
 
     /// After any unkey: the chips back to their slots on the next tick, the UI told.
@@ -472,6 +491,8 @@ impl Radio {
         if let Some((n, r)) = self.tx.test_regs.take().filter(|(n, _)| self.has(*n)) {
             radio_chip::tx_test_restore(&mut self.chip(n), &r);
         }
+        self.tx_release();
+        self.tx.end_heard.unkeyed(); // TONE-8.1: a transmit_cut's or a satellite uplink's end tone isn't played
         self.tuned = [None; 2];
         self.hf_resume = self.hf.is_some(); // HF-23.1: HF's receive back on the next tick
         self.sq_key = [None; 2]; // SQL-18.6: receive after the unkey starts closed, not as before the key-up

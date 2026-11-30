@@ -161,7 +161,11 @@ pub struct Settings {
     pub pin_mode: u8,
     pub pin: u32,
     pub pin_len: u8,
-    /// Not settings: wrong PINs so far, and the wait's end in seconds of app time (0 none: PIN-3).
+    /// Not settings, but kept with them so a power cycle doesn't undo them (PIN-3, decision 498): wrong PINs so
+    /// far, and the wait owed in seconds (0 none; at most the rule's 30 s, so an older record's end time in
+    /// seconds of uptime reads as a full wait, never more). Set at the third miss and cleared once the wait has
+    /// run with the radio on: never written while it counts down (flash wear), so a power cycle meanwhile owes
+    /// the whole wait again.
     pub pin_misses: u8,
     pub pin_wait: u16,
     /// 0 9 2 1.
@@ -338,8 +342,10 @@ pub struct Settings {
     /// VOX-15.1 (decision 436): the record was written by 0.9.6 or later. False after loading an older one, whose
     /// Mic gain at the old default (5) then goes to the new one (8): those radios were the quiet ones.
     pub mic_v2: bool,
-    /// ACARS-3 (on trial): the ACARS frequency, an index into [`crate::acars::FREQS`] (◀▶ on the ACARS screen).
-    /// Stored at the record's end: an older record reads the default, 131.550.
+    /// ACARS-3 (on trial): the ACARS frequency, an index into [`crate::acars::FREQS`] (◀▶ on the ACARS screen), or
+    /// [`crate::acars::SLOT`] for the active slot's frequency (ACARS-3.1), or one of your own (ACARS-3.2: from
+    /// [`crate::acars::OWN_BASE`], the store's list). Stored at the record's end: an older record reads the default,
+    /// 131.550.
     pub acars_freq: u8,
     /// ACARS-4.2 (on trial): the ACARS list shows only messages with text (* on the list). A bit of its own after
     /// scan_tx's: an older record reads all shown.
@@ -651,7 +657,7 @@ impl Settings {
         if self.scan_prio >= SCAN_PRIOS {
             self.scan_prio = Self::DEFAULT.scan_prio;
         }
-        if self.acars_freq as usize >= crate::acars::FREQS.len() {
+        if self.acars_freq > crate::acars::OWN_END {
             self.acars_freq = Self::DEFAULT.acars_freq;
         }
         if self.fm_agc > AGC_MAX {

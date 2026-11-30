@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fuzz the packet decoders (digimodes/FUZZING.md): APRS parsing, AX.25 frames, KISS, FX.25, HDLC, AFSK audio and the
-# radio's receive path. Host only, nightly (the pinned toolchain), cargo-fuzz (`cargo install cargo-fuzz --locked`).
+# radio's receive path; and the chip owner layer (chip_owner). Host only, nightly (the pinned toolchain), cargo-fuzz
+# (`cargo install cargo-fuzz --locked`).
 #
 #   tools/fuzz.sh [SECONDS] [TARGET...]    each target for SECONDS (default 60), one after another
 #   tools/fuzz.sh list                     the targets
@@ -13,7 +14,7 @@ set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 OUT="$ROOT/target/fuzz"
-TARGETS="aprs_parse ax25_frame kiss fx25_block fx25_bits hdlc_bits afsk_audio aprs_live acars acars_audio acars_screen"
+TARGETS="aprs_parse ax25_frame kiss fx25_block fx25_bits hdlc_bits afsk_audio aprs_live acars acars_audio acars_screen chip_owner aprs_screen"
 TESTDATA=$(tools/testdata.sh) # TESTDATA, ../testdata-private or ../testdata
 
 seeds() {

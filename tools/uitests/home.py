@@ -77,7 +77,9 @@ def layouts_keep_the_keys(t):
 
 @test("HOME-5", "SBAR-16", pages=("Quick", "Status"))
 def watch_cards_and_bar(t):
-    """Watch A+B+C: TW (watch=3) on home only; A+B: DW (2); Off: nothing; the watched cards show a state."""
+    """Watch A+B+C: TW (watch=3) on home only; A+B: DW (2); Off: nothing; the watched cards show a state. APRS mode
+    off: its C is watched whatever Watch says (APRS-16)."""
+    t.aprs_off()
     for val, n in (("A+B+C", 3), ("A+B", 2), ("Off", 0)):
         t.set("0 1 1", val)
         u = t.home()

@@ -547,8 +547,11 @@ class T:
 
     def owner_set(self, path, value):
         """A setting UNSAFE keeps from tests (Bluetooth, the PIN lock), changed where the test needs it and put back
-        after it whatever happens (the cable is never asked for the PIN: TERM-3). Only the settings named here."""
-        allowed = {"0 9 2 1": self.sim, "0 9 3 1": True, "0 9 3 3": True, "0 9 9 5": True}
+        after it whatever happens (the cable is never asked for the PIN: TERM-3). Only the settings named here. APRS
+        mode (0 5 3): Off anywhere (it sends nothing), another value only on the simulator or with Dry TX on (PA held
+        at 0): On may ack a message."""
+        allowed = {"0 9 2 1": self.sim, "0 9 3 1": True, "0 9 3 3": True, "0 9 9 5": True,
+                   "0 5 3": self.sim or self.build in DRY or value == "Off"}
         if not allowed.get(path):
             raise Fail(f"{path} is never changed by a test here")
         if not hasattr(self, "_owner"):
@@ -559,6 +562,13 @@ class T:
         ok, out = self.cmd_err(f"set {path} {value}")
         if not ok:
             self.fail(f"set {path} {value}: {out}")
+
+    def aprs_off(self):
+        """APRS mode Off for the test, put back after (an owner setting): with it on (Pager, Tracker, On, KISS) slot C
+        is held (APRS-19) and its chip takes turns (APRS-16, WATCH-17.2), which tests of C, the chips' turns or a
+        scan's rate don't expect."""
+        if self.get("0 5 3") != "Off":
+            self.owner_set("0 5 3", "Off")
 
     def bench(self):
         self.need(self.r.bench and not self.sim, "not a bench build: bk, gpio, mem are in tx-dry and bring-up")

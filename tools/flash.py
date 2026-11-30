@@ -10,6 +10,7 @@
     python3 tools/flash.py PORT stock.BTF --backup flash.bin                  # back to stock, marker put back
     python3 tools/flash.py PORT ferrite-0.9.ffw --backup flash.bin           # an update file (decision 335)
     python3 tools/flash.py PORT target/ferrite-tx.ffw --backup flash.bin --dev-unsigned   # a local build's
+    python3 tools/flash.py PORT FILE.ffw --parts-only --part airlines.bin    # one part (the airline table: any build)
     python3 tools/flash.py PORT FILE.ffw --parts-only                         # only the SPI parts, radio running
 
 A `.ffw` (tools/ffw.py, UPD-20 - UPD-24) is checked whole before anything is written: the release key's signature
@@ -274,6 +275,9 @@ def main():
                     help="take an unsigned .ffw (a local build): releases are signed with the release key")
     ap.add_argument("--parts-only", action="store_true",
                     help="a .ffw's SPI parts only, to a radio already running that build (no MCU flash)")
+    ap.add_argument("--part", action="append", metavar="NAME",
+                    help="with --parts-only: write only this part (e.g. airlines.bin; repeat for more). Any build's "
+                         "radio takes the airline table; the other parts only a radio running the file's build")
     ap.add_argument("--pin", help="the radio's PIN, if it has a PIN lock (for writing the SPI parts)")
     a = ap.parse_args()
     if not a.dry_run:
@@ -283,12 +287,14 @@ def main():
         except ferrite_link.PortError as e:
             sys.exit(str(e))
 
+    if a.part and not a.parts_only:
+        sys.exit("--part goes with --parts-only")
     parts = []
     if a.file.lower().endswith(".ffw"):
         import ffw
         try:
             m, entries, signed = ffw.check(open(a.file, "rb"), a.dev_unsigned)
-            parts = ffw.spi_parts(m, entries)
+            parts = ffw.pick(ffw.spi_parts(m, entries), a.part)
         except ffw.Refused as e:
             sys.exit("refusing the update file:\n  " + "\n  ".join(e.problems))
         print(ffw.describe(m, signed))

@@ -61,6 +61,15 @@ impl Radio {
         if self.path.keyed().is_some() {
             return;
         }
+        self.dac_notes(notes, level.clamp(1, 11), packet).await; // 0 7 5 6, its own volume
+        log(b"chime ", i as u32);
+    }
+
+    /// Notes from DAC1 with the amp on throughout (DAC on, 30 ms, amp on; the notes back to back, up to the first of
+    /// 0 ms, Hz 0 a silence; amp off, 30 ms, DAC off): the chips' and the SI4732's audio muted under them and put
+    /// back after (SND-13). `packet`: APRS-6.1's fake 1200 Bd burst first. The caller checks it isn't keyed.
+    #[inline(never)]
+    pub(super) async fn dac_notes(&mut self, notes: &[tonegen::Step], level: u8, packet: bool) {
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
         for n in 0..2u8 {
             if self.has(n) && self.tuned[n as usize].is_some() {
@@ -71,7 +80,6 @@ impl Radio {
         if si_playing {
             let _ = self.si.mute(true, &mut BusyDelay);
         }
-        let level = level.clamp(1, 11); // 0 7 5 6, its own volume
         crate::hal::tone::start(if packet { 1200 } else { notes[0].0.max(1) as u32 }, level);
         Timer::after_millis(30).await;
         if !playing {
@@ -105,7 +113,6 @@ impl Radio {
         if playing && self.hf.is_some_and(|h| !h.si) {
             self.chip(1).af_out(AfOut::Normal);
         }
-        log(b"chime ", i as u32);
     }
 
     /// BOOT-18: the boot sound under the boot animation that started at `at` (ms since power-on), step by step from

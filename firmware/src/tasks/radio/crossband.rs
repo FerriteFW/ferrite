@@ -277,6 +277,7 @@ impl Radio {
             self.tuned[n as usize] = None;
         }
         self.tx.data = None;
+        self.tx.end_heard.unkeyed(); // TONE-8.1: a pass's end tone isn't played after a later PTT release
         self.live.tx.keyed = false;
     }
 }

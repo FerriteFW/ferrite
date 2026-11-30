@@ -229,7 +229,7 @@ fn dictionary_is_small() {
 
 /// TONE-12, SND-11: tones that go on air come from the BK4829's generator; only local beeps use DAC1, as stock's
 /// key beeps do (decision 100). The DAC tone (`hal::tone`) is used by the board's reset, the bring-up build and
-/// the Radio task's `beep`, `chime` and `boot_sound` only; the tone code (`ferrite_core::tonegen`) never touches the DAC,
+/// the Radio task's `beep`, `dac_notes` (the chime, TONE-8.1's end tone) and `boot_sound` only; the tone code (`ferrite_core::tonegen`) never touches the DAC,
 /// and the Radio task never uses the audio DAC's DMA path (`audio::`). BOOT-18.2 (decision 321): the boot sound is a
 /// local sound like the key beeps, played once at power-on before anything can key, so it joins them; it is the Radio
 /// task's (not the UI's boot path's) because that task owns the speaker amp, which its tick switches every pass.
@@ -246,7 +246,8 @@ fn tones_never_use_the_dac() {
         let at = radio.find(name).expect(name);
         (at, at + radio[at..].find("\n    }\n").expect("its end"))
     };
-    let (beep, chime) = (span("async fn beep"), span("async fn chime")); // APRS-6.1: the message sound
+    // APRS-6.1's message sound and TONE-8.1's local end tone, through `dac_notes`
+    let (beep, chime) = (span("async fn beep"), span("async fn dac_notes"));
     let boot = span("async fn boot_sound"); // BOOT-18.2: the boot sound
     // TERM-54: the bench builds' `dac` command plays the tone on request (debug.rs, `DebugReq::Dac`'s arm).
     let dac = {
@@ -255,7 +256,7 @@ fn tones_never_use_the_dac() {
         (at, ans + radio[ans..].find('\n').expect("the answer's line"))
     };
     let inside = |i: usize| [beep, chime, boot, dac].iter().any(|s| i > s.0 && i < s.1);
-    assert!(uses.iter().all(|&i| inside(i)), "only the beep, the chime, the boot sound and the bench's dac use the DAC tone");
+    assert!(uses.iter().all(|&i| inside(i)), "only the beep, the chime and end tone, the boot sound and the bench's dac use the DAC tone");
 }
 
 /// BCR-14: PA7/PC5, the SI4732's input switch, are set only by the Radio task's path state.

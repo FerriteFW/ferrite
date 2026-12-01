@@ -347,6 +347,7 @@ pub enum DecoderKind {
     Dsc,
     /// SONDE-7 (local build): RS41 radiosonde frames from the audio, while the Sondes page is up.
     Sonde,
+    Flex,
 }
 
 /// Who announced it.

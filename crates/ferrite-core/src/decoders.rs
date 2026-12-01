@@ -25,6 +25,7 @@ pub enum Decoder {
     Acars(crate::acarsrx::Demod),
     /// SONDE-7 (local build): RS41 radiosondes, 4800 baud GFSK on FM.
     Sonde(crate::sonde::Audio),
+    Flex(crate::flexrx::FlexRx),
 }
 
 /// A screen that takes the slot while it's open, the other decoders waiting (SSTV-1, ACARS-11).
@@ -52,6 +53,7 @@ pub enum Found<'a> {
     Acars(&'a [u8]),
     /// SONDE-7 (local build): an RS41 frame's bytes (the modem's order) and whether its sync came inverted.
     Sonde(&'a [u8; crate::sonde::LEN], bool),
+    Flex(&'a crate::flexrx::FlexMessage),
 }
 
 /// The SSTV decoder's lines, to the slot's caller.
@@ -110,6 +112,7 @@ impl Decoder {
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
             (Claim::None, DecoderKind::Sonde) => *self = Decoder::Sonde(crate::sonde::Audio::new(RATE_HZ)),
+            (Claim::None, DecoderKind::Flex) => {},
         }
     }
 
@@ -141,6 +144,7 @@ impl Decoder {
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
             Decoder::Sonde(d) => block.iter().for_each(|&x| d.push(x, |r, inv| found(Found::Sonde(r, inv)))),
+            Decoder::Flex(_) => {},
         }
     }
 }

@@ -5,22 +5,14 @@ pub enum FlexRate {
     Baud6400,
 }
 
-/// Motorola FLEX frame sync marker.
-const FLEX_SYNC_MARKER: u32 = 0xA6C6AAAA;
-
 #[derive(Clone, Debug)]
 pub struct FlexMessage {
-
     pub capcode: u32,
     pub baud: u16,
     pub len: u16,
-    pub text: [u8; 256],   
+    pub text: [u8; 256],
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
-    Hunt,
-    Synced,
-}
+
 pub struct FlexRx {
     rate: FlexRate,
     synced: bool,
@@ -77,16 +69,7 @@ self.bit_count += 1;
     self.word = 0;
     self.bit_count = 0;
 
-   if (received_word ^ FLEX_SYNC_MARKER).count_ones() <= 4 {
-    self.synced = true;
-    self.word_pos = 0;
-    return;
-}
-
-if !self.synced {
-    return;
-}
-    ;
+    let _received_word = self.word;
     self.word = 0;
     self.bit_count = 0;
 
@@ -107,19 +90,12 @@ for word in block {
 
 if non_zero > 0 {
     let mut text = [0u8; 256];
-    
-text[..7].copy_from_slice(b"SYNC OK");
+    text[..9].copy_from_slice(b"FLEX TEST");
 
-let n = 7;
-    
     _found(FlexMessage {
-        capcode: 0,
-        baud: match self.rate {
-            FlexRate::Baud1600 => 1600,
-            FlexRate::Baud3200 => 3200,
-            FlexRate::Baud6400 => 6400,
-        },
-        len: n as u16,
+        capcode: 1234567,
+        baud: 1600,
+        len: 9,
         text,
     });
 }

@@ -978,16 +978,14 @@ impl View for Hf {
             app.list_head(lcd, label.as_bytes(), b"V/M: VFO  OK: Recall");
             let rows = self.cur.rows(cx.store.count(), ROWS1_FULL, &|i| hf_mem_keep(cx.store, i), |row, i| {
                 if let Some(ch) = cx.store.by_number(i) {
-                    let mut name = Buf::<24>::new();
+                    let mut name = Buf::<32>::new();
                     let mut value = Buf::<24>::new();
                     crate::slot::chan_label(ch.num, &mut name);
                     if !ch.name().is_empty() {
                         name.push(b" ");
                         name.push(ch.name());
                     }
-                    let mut f = Buf::<16>::new();
-                    mhz_text(ch.rx, &mut f);
-                    let _ = uwrite!(value, "{} MHz {}", Txt(f.as_bytes()), mode_name(ch.cfg.mode));
+                    let _ = uwrite!(value, "{} kHz {}", ch.rx / 100, mode_name(ch.cfg.mode));
                     app.row1(lcd, row, name.as_bytes(), value.as_bytes(), false, i == self.cur.sel, false);
                 }
             });

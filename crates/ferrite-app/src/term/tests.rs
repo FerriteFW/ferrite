@@ -274,10 +274,10 @@ fn auto_starts_on_enter_with_the_banner() {
     assert_eq!(r.term.page(), Page::Splash);
     assert!(r.vt.asked_size, "asks the terminal's size (TERM-15)");
     let top = r.vt.line(0);
-    assert!(top.starts_with(" Ferrite 0.9.8") && top.contains("RT-950 Pro") && top.contains("cable 115200"), "{top}");
+    assert!(top.starts_with(" Ferrite 0.9.9") && top.contains("RT-950 Pro") && top.contains("cable 115200"), "{top}");
     assert!(top.ends_with("14:32"), "the clock at the far right: {top}");
     assert!(r.vt.rev[0].iter().all(|&v| v), "the top line is reverse video, full width");
-    assert!(r.vt.has("FERRITE 0.9.8 - free firmware for the RT-950 Pro"));
+    assert!(r.vt.has("FERRITE 0.9.9 - free firmware for the RT-950 Pro"));
     assert!(r.vt.has("Press Enter for the menu, ? for help"));
     assert!(r.vt.line(23).contains("Enter Menu"), "keys on the bottom line");
     // No ASCII art: nothing but the banner's three lines in the body.
@@ -607,7 +607,7 @@ fn frequencies() {
 /// a typed value as long as an APRS message (67 characters, TERM-49) 44 more. Bench builds 32 more: their debug
 /// commands' kinds (a memory read's address and length, 20 bytes) and `bk dump`'s row of eight registers (16), less
 /// 4 of padding (never counted: the release CI's bench test run would have failed, found Nov 4, 2026).
-/// 0.9.8's bench jobs (`dac`'s tone, `fsk`'s framing options, `lcd`'s hardware readback) 16 more (found by the
+/// 0.9.9's bench jobs (`dac`'s tone, `fsk`'s framing options, `lcd`'s hardware readback) 16 more (found by the
 /// release CI's bench run, Nov 26, 2026).
 #[test]
 fn small() {
@@ -981,7 +981,7 @@ fn command_lists() {
 fn dump_format() {
     let r = Rig::main();
     let d = dump(&r.app, &r.store, &r.dev);
-    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.8");
+    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.9");
     for l in [
         "set 0 7 1 Dark                    # Theme",
         "set 0 6 6 24 h, GPS               # Clock",

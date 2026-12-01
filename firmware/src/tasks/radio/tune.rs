@@ -161,6 +161,12 @@ impl Radio {
     }
 
     /// [`Radio::tune_chip`] after the settle wait: REG_37's supplies off for a chip going to sleep; for one tuned,
+    /// 0 8 8 7 Full for a chip tuned to `s`: a slot's own receive only, never the crossband repeater's (it passes the
+    /// received audio on, whose sub-tone the high-pass keeps out) nor the scope's, satellite's, ACARS's or HF mode's.
+    pub(super) fn voice_rx_full(&self, s: u8) -> bool {
+        self.rx_full && (s as usize) < SLOTS && !matches!(self.live.mode, ModeLive::Xb(_))
+    }
+
     /// the receive set-up and receive on, then its squelch thresholds.
     #[inline(never)]
     fn tune_finish(&mut self, n: u8) {
@@ -187,7 +193,9 @@ impl Radio {
         // CAL-12: the chip tunes the word with the factory crystal trim; everything else keeps `f`.
         // APRS-55: the APRS slot's FM receive gets the data set-up; any other tune puts the voice one back.
         let data = (s as usize) < SLOTS && self.aprs_slots & 1 << s != 0 && !slot.am;
-        let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data };
+        // 0 8 8 7: Full on a slot's voice FM (the chip keeps the high-pass in with a receive tone, `radio_chip::rx_af`)
+        let full = self.voice_rx_full(s);
+        let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data, full };
         // SQL-1: stock's thresholds for this frequency and the slot's level (stock writes them at each receive
         // setup); only when they differ from what the chip has; before receive on (SQL-18.9).
         let regs = self.sqcal.regs(f, slot.sq);

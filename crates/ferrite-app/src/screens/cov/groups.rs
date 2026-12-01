@@ -89,3 +89,21 @@ fn dry_tx_reasons_fit() {
         t.shows(why);
     }
 }
+
+/// 0 8 8 6: TX bass is greyed in a receive-only build (UI-RULES 2: shown, not hidden): its reason on the help line,
+/// a turn only toasts it and leaves Normal; RX bass still turns.
+#[test]
+fn tx_audio_greyed_without_transmit() {
+    let mut t = T::ready();
+    t.dev.tx_built = false; // the app's copy follows the device's each tick
+    t.app.radio.tx_built = false;
+    t.app.screen = Screen::Group(Group { g: 8, sub: 8, row: 5 });
+    t.draw();
+    t.shows("not in this build");
+    t.knob(1);
+    assert!(t.toast().ends_with("not in this build"), "{}", t.toast());
+    assert!(!t.app.set.tx_full, "still Normal");
+    t.app.screen = Screen::Group(Group { g: 8, sub: 8, row: 6 });
+    t.knob(1);
+    assert!(t.app.set.rx_full, "RX bass turns");
+}

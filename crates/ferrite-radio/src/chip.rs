@@ -22,6 +22,36 @@ pub struct RxSetup {
     /// APRS-55 (decision 309): the APRS slot's receive data set-up: an FM tune writes [`DATA_RX_AF`] into REG_2B.
     /// REG_28's noise gate and REG_73's AFC are [`rx_data`]'s.
     pub data: bool,
+    /// 0 8 8 7 Full: voice FM with no receive tone or tail elimination leaves the 300 Hz high-pass out ([`rx_af`]).
+    pub full: bool,
+}
+
+/// REG_2B for an FM receive set-up when it isn't the demodulator's 0x0000 (every filter in): the APRS data set-up
+/// ([`DATA_RX_AF`]), or Full voice ([`RX_FULL_AF`]: the 300 Hz high-pass out) with no receive tone and no tail
+/// elimination, since the high-pass is what keeps a CTCSS tone, a DCS code or a 55 Hz tail out of the speaker. None
+/// for AM, whose REG_2B is its own.
+pub fn rx_af(s: &RxSetup) -> Option<u16> {
+    if s.am {
+        None
+    } else if s.data {
+        Some(DATA_RX_AF)
+    } else if s.full && s.rx_tone == 0 && !s.rx_tail {
+        Some(RX_FULL_AF)
+    } else {
+        None
+    }
+}
+
+/// 0 8 8 7 changed on a chip receiving `was`: only REG_2B's receive high-pass bit, live (no retune: no click, a
+/// packet not cut), and only where [`rx_af`] changes with it (voice FM with no receive tone or tail); everything else
+/// in the register stays. Returns the set-up as it is now.
+pub fn rx_full_switch<B: Bus>(bk: &mut Bk4829<B>, was: &RxSetup, full: bool) -> RxSetup {
+    let now = RxSetup { full, ..*was };
+    if rx_af(was) != rx_af(&now) {
+        let r = bk.read(bk4829::reg::AF_FILTERS);
+        bk.write(bk4829::reg::AF_FILTERS, if rx_af(&now).is_some() { r | RX_FULL_AF } else { r & !RX_FULL_AF });
+    }
+    now
 }
 
 /// Tune a chip to receive with no settle wait (stock's order): [`wake`], then [`tune_rest`]. The Radio task does
@@ -51,9 +81,9 @@ pub fn tune_rest_sq<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
         squelch(bk, r);
     }
     bk.demod(if s.am { Demod::Am } else { Demod::Fm });
-    if s.data && !s.am {
-        // APRS-55: over demod's FM REG_2B (0x0000), so no read.
-        bk.write(bk4829::reg::AF_FILTERS, DATA_RX_AF);
+    if let Some(af) = rx_af(s) {
+        // APRS-55, 0 8 8 7: over demod's FM REG_2B (0x0000), so no read.
+        bk.write(bk4829::reg::AF_FILTERS, af);
     }
     subtone(bk, s.rx_tone, s.rx_tail);
     bk.af_gain_rx(); // REG_48 0xB2BF, stock's receive level (RX-* / SND-2: the knob is the volume)
@@ -93,10 +123,10 @@ pub fn retune_changed<B: Bus>(bk: &mut Bk4829<B>, was: &RxSetup, s: &RxSetup, sq
     if let Some(r) = sq {
         squelch(bk, r);
     }
-    if was.am != s.am || was.data != s.data {
+    if was.am != s.am || was.data != s.data || rx_af(was) != rx_af(s) {
         bk.demod(if s.am { Demod::Am } else { Demod::Fm });
-        if s.data && !s.am {
-            bk.write(bk4829::reg::AF_FILTERS, DATA_RX_AF);
+        if let Some(af) = rx_af(s) {
+            bk.write(bk4829::reg::AF_FILTERS, af);
         }
     }
     subtone(bk, s.rx_tone, s.rx_tail);
@@ -156,6 +186,8 @@ pub fn light_ok(was: &RxSetup, next: &RxSetup) -> bool {
 /// de-emphasis. The 3 kHz low-pass (bit 9) stays on: the chip's fixed receive wall near 3.1 kHz is there either way,
 /// and the recorded-audio study (`ferrite-app/tests/rxaf_study.rs`) decoded the same with or without it.
 pub const DATA_RX_AF: u16 = 1 << 10 | 1 << 8;
+/// 0 8 8 7 Full: REG_2B with only the receive 300 Hz high-pass (bit 10) out; the 3 kHz low-pass and de-emphasis stay.
+pub const RX_FULL_AF: u16 = 1 << 10;
 /// REG_28<8>: the receive AF noise gate, on from the start-up's 0x0B40; stock's flat mode 8 clears it.
 pub const NOISE_GATE: u16 = 1 << 8;
 /// REG_73<4>: AFC, 1 = off. Never written otherwise (reset 0x4682: on, at the widest range); stock's flat mode 8
@@ -432,6 +464,20 @@ pub struct TxSetup {
     /// REG_2C[5:0], the pre-emphasis gain (VOX-15.3: `vox::pre_gain`): written only above stock's 34 (Mic gain 10 to
     /// 12), and put back by [`pre_gain_stock`] at the unkey.
     pub pre: u8,
+    /// 0 8 8 6 Full: the mic's voice leaves the 300 Hz high-pass ([`TX_HPF_OFF`]) out, with no sub-tone only.
+    pub full: bool,
+}
+
+/// 0 8 8 6: REG_2B's TX high-pass in (`on`) or out (Full). Full is never with a sub-tone: the high-pass keeps the
+/// voice's low end out of the CTCSS/DCS band, where it makes decoders drop out (talk-off). Only bit 2; written only
+/// when it changes. Also for a sub-tone that comes on while keyed (a satellite's access tone, SAT-10): `on`.
+#[cfg(feature = "tx")]
+pub fn tx_hpf<B: Bus>(bk: &mut Bk4829<B>, on: bool) {
+    let af = bk.read(bk4829::reg::AF_FILTERS);
+    let want = if on { af & !TX_HPF_OFF } else { af | TX_HPF_OFF };
+    if want != af {
+        bk.write(bk4829::reg::AF_FILTERS, want);
+    }
 }
 
 /// REG_2C as stock writes it at start-up (0x0800A114) and Ferrite's start-up copies: the pre-emphasis gain 34
@@ -448,8 +494,9 @@ pub fn pre_gain_stock<B: Bus>(bk: &mut Bk4829<B>) {
 /// TX audit F1, F2, F7, F14): out of receive (REG_30 0, stock's 50 us), REG_47 0x6142 (stock's AF route while
 /// keyed), the TX frequency, REG_43 with it (0x3028 wide, 0x4008 narrow; 0x0801DE38-0x0801DE52:
 /// with one chip awake at a time, decision 111, a cross-band split's TX chip was last set for another slot, M7),
-/// the sub-tone with the calibration's deviation, the mic gain (REG_7D), then stock's REG_40 deviation
-/// (`(R & 0xF000) | 0x50A`). The chip keeps its last receive mode bits (REG_31 scrambler off).
+/// the sub-tone with the calibration's deviation, REG_2B's TX high-pass (out for 0 8 8 6 Full with no sub-tone,
+/// [`TxSetup::full`]), the mic gain (REG_7D), then stock's REG_40 deviation (`(R & 0xF000) | 0x50A`). The chip keeps
+/// its last receive mode bits (REG_31 scrambler off).
 #[cfg(feature = "tx")]
 pub fn tx_setup<B: Bus>(bk: &mut Bk4829<B>, s: &TxSetup) {
     bk.wake(); // SQL-18.9: REG_37 0x9D1F first, as stock's transmit set-up (0x0801EB04); receive leaves 0x9F1F
@@ -469,6 +516,7 @@ pub fn tx_setup<B: Bus>(bk: &mut Bk4829<B>, s: &TxSetup) {
     if s.tone != 0 {
         bk.subtone_gain(s.tone_dev);
     }
+    tx_hpf(bk, !(s.full && s.tone == 0));
     bk.mic_gain(s.mic);
     if s.pre != ferrite_core::vox::PRE_STOCK {
         bk.write(0x2C, (REG2C_STOCK & !0x3F) | (s.pre as u16 & 0x3F)); // VOX-15.3: Mic gain 10 to 12

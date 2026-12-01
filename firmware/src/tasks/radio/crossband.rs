@@ -228,7 +228,9 @@ impl Radio {
         self.ldo_on(n);
         // Decision 95: the TX side's own bandwidth (stock takes the receiving channel's).
         let narrow = self.slots[to as usize].narrow;
-        let setup = self.tx_chip_setup(f, narrow, tone, false); // the user's mic gain, as stock's repeater
+        // the user's mic gain, as stock's repeater; never Full (0 8 8 6): it passes on received audio, whose
+        // sub-tone the high-pass keeps out
+        let setup = radio_chip::TxSetup { full: false, ..self.tx_chip_setup(f, narrow, tone, false) };
         self.tx_take(n); // TX-49, TX-49.2: no decoder's tone under the relayed audio, and each set up again after
         radio_chip::tx_setup(&mut self.chip(n), &setup);
         self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one

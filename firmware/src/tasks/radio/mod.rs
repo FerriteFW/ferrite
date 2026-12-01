@@ -341,6 +341,9 @@ struct Radio {
     /// the `tx` build's).
     scan_tx: bool,
     tone_level: u8,
+    /// 0 8 8 6 and 0 8 8 7 Full ([`RadioCmd::VoiceAudio`]): the 300 Hz high-pass out on voice TX and RX.
+    tx_full: bool,
+    rx_full: bool,
     /// The beep volume's tone gain (SND-3, 0 7 5 2: `tonegen::beep_gain`).
     beep_gain: u8,
     /// The DAC beep's level (1-11, `hal::tone`), from the beep volume (SND-3: Low, Mid, High -> 5, 7, 9).
@@ -888,6 +891,8 @@ pub async fn task() {
         hints: [Hint::new(); SLOTS],
         scan_tx: false,
         tone_level: 1,
+        tx_full: false,
+        rx_full: false,
         beep_gain: tonegen::beep_gain(3), // Mid
         beep_level: 7,
         hf: None,

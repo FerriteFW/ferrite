@@ -52,7 +52,7 @@ impl Radio {
             }
             self.pager_end();
             (self.pager.chip, self.pager.at, self.pager.left) = (chip, at, 0);
-            self.pager.rx = PagerRx::new(baud.max(1200));
+            self.pager.rx = PagerRx::new(baud);
         }
         // TX-49.2: the chip let go of (its modem off) or claimed
         let acts = self.own_step(Use::Pager, [chip == Some(0), chip == Some(1)]);

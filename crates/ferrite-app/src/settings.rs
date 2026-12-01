@@ -124,7 +124,7 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// 0 5 3's values (APRS-29.2): what slot C does for APRS. Off, Tracker (beacons only), On (APRS mode), KISS (a TNC
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
-pub const PAGER_SPEEDS: [&str; 2] = ["1200", "2400"];
+pub const PAGER_SPEEDS: [&str; 3] = ["512", "1200", "2400"];
 /// 0 4 2 6 (local build): the pages' life, and its minutes (0: kept until the log's ring turns).
 pub const PAGE_TTLS: [&str; 5] = ["Off", "1 min", "5 min", "15 min", "30 min"];
 pub const PAGE_TTL_MIN: [u32; 5] = [0, 1, 5, 15, 30];

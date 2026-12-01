@@ -17,7 +17,7 @@ const SYNC_ERRS: u32 = 4;
 pub const SYNC_BYTES: [u8; 4] = [0x7C, 0xD2, 0x15, 0xD8];
 /// The speeds 0 4 2 5 offers (DEC-23): the chip's FSK 1.2K and 2.4K. 512 is not a mode of the modem, and ham
 /// paging (DAPNET) is 1200.
-pub const BAUDS: [u16; 2] = [1200, 2400];
+pub const BAUDS: [u16; 3] = [512, 1200, 2400];
 
 /// One batch's words in, codewords to the decoder, pages out.
 pub struct PagerRx {

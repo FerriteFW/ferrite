@@ -35,18 +35,14 @@ impl Pos {
 pub enum Src {
     Aprs,
     Pocsag,
+    Flex,
     Same,
     Dsc,
     Ais,
     Dtmf,
     Selcall,
-    /// Arriving at a waypoint (GPS-12): the waypoint's name, and "Arrived, N m" as the text.
     Gps,
-    /// SONDE-4 (local build): a radiosonde heard (its first frame, then every 30 s, and its burst): the serial, its
-    /// position, height and climb.
     Sonde,
-    /// ACARS-1 (local build): an aircraft's message (the owner, Nov 25, 2026): registration and flight in `name`,
-    /// the label in `x` (two characters), the block check in `y` (1 matched), the text's first 64 characters.
     Acars,
 }
 

@@ -288,6 +288,7 @@ fn title(e: &Event, b: &mut Buf<24>, row: bool) {
         }
         Src::Sonde => b.push(b"Sonde"),
         Src::Acars => b.push(b"ACARS"),
+        Src::Flex => b.push(b"FLEX"),
     }
 }
 
@@ -403,6 +404,9 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
     let mut b = Buf::<40>::new();
     let mut body: &[u8] = b"";
     match e.src {
+        Src::Flex =>  {
+            // temporaire
+        }
         Src::Aprs => {
             add("From", e.name.as_bytes());
             body = e.text.as_bytes();
@@ -501,6 +505,7 @@ impl Event {
     /// The detail's sub line: the source's long name.
     fn src_text(&self) -> &'static [u8] {
         match self.src {
+            Src::Flex => b"FLEX pager",
             Src::Aprs => b"APRS message",
             Src::Pocsag => b"POCSAG pager",
             Src::Same => b"Weather alert (SAME)",

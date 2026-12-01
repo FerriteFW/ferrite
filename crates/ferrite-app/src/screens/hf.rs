@@ -17,6 +17,7 @@ use super::activity::Mode;
 use super::groups::agc_text;
 use super::transmit::{self, HF_SLOT};
 use super::nav::Dest;
+use super::lists::{Cursor, ROW1_H, ROWS1_FULL};
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
@@ -587,7 +588,7 @@ pub struct Hf {
 
 impl Hf {
     pub fn new() -> Self {
-        Hf { loaded: false, menu: false, row: 0, n: 0, point: 0, heard: 0 }
+        Hf { loaded: false, menu: false, memory: false, cur: Cursor::default(), row: 0, n: 0, point: 0, heard: 0 }
     }
 
     fn put(self, app: &mut App) {
@@ -716,6 +717,19 @@ impl Hf {
     }
 }
 
+/// HF memories: all saved channel records below 64 MHz, regardless of zone.
+fn hf_mem_keep(store: &impl ChannelStore, i: u16) -> bool {
+    store.by_number(i).is_some_and(|c| c.is_hf())
+}
+
+fn hf_mem_count(store: &impl ChannelStore) -> u16 {
+    (0..store.count()).filter(|&i| hf_mem_keep(store, i)).count() as u16
+}
+
+fn hf_mem_at(store: &impl ChannelStore, i: u16) -> Option<crate::chan::Channel> {
+    (0..store.count()).filter(|&n| hf_mem_keep(store, n)).nth(i as usize).and_then(|n| store.by_number(n))
+}
+
 impl View for Hf {
     fn own_side1(self) -> bool {
         true
@@ -747,7 +761,7 @@ impl View for Hf {
         b.set(b"HF"); // HF-5
     }
 
-    fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
+    fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         use Press::*;
         if !self.loaded {
             if (e.key, e.press) == (Key::Exit, Short) {
@@ -791,6 +805,24 @@ impl View for Hf {
                     Hf { n: 0, point: 0, ..self }.put(app);
                 }
                 (Key::Left, Short) | (Key::Exit, Short) => Hf { n: 0, point: 0, ..self }.put(app),
+                _ => {}
+            }
+            return;
+        }
+        if self.memory {
+            match (e.key, e.press) {
+                (Key::Up | Key::Down, Short | Repeat) => {
+                    let d = if e.key == Key::Up { -1 } else { 1 };
+                    let cur = self.cur.step(d, store.count(), ROWS1_FULL, &|i| hf_mem_keep(store, i));
+                    Hf { cur, ..self }.put(app);
+                }
+                (Key::Menu, Short) => {
+                    if let Some(ch) = hf_mem_at(store, self.cur.sel) {
+                        super::hf::recall(app, &ch);
+                        Hf { memory: false, ..self }.put(app);
+                    }
+                }
+                (Key::Exit, Short) | (Key::VfoMem, Short) => Hf { memory: false, ..self }.put(app),
                 _ => {}
             }
             return;
@@ -855,18 +887,24 @@ impl View for Hf {
                 app.screen = Screen::Save(super::save::Save::hf());
             }
             // HF-13; hold V/M too (KEY-23: no zones in HF mode)
-            (Key::Slot | Key::VfoMem, Short) | (Key::VfoMem, Long) => app.show_toast(b"Not in HF mode", b"BACK leaves", false),
+            (Key::VfoMem, Short) => Hf { memory: true, cur: Cursor::first(store.count(), &|i| hf_mem_keep(store, i)), ..self }.put(app),
+            (Key::Slot, Short) | (Key::VfoMem, Long) => app.show_toast(b"Not in HF mode", b"BACK leaves", false),
             (Key::Exit, Short) => app.back(), // HF-4: BACK leaves HF mode, one level back
             _ => {}
         }
     }
 
-    fn knob(self, app: &mut App, d: i32, _: &impl ChannelStore) {
+    fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
         if !self.loaded {
             return;
         }
         if self.menu {
             return self.option(app, d);
+        }
+        if self.memory {
+            let cur = self.cur.step(d, store.count(), ROWS1_FULL, &|i| hf_mem_keep(store, i));
+            Hf { cur, ..self }.put(app);
+            return;
         }
         let h = app.set.hf;
         let big = app.keys.is_held(Key::Side(2));
@@ -931,6 +969,33 @@ impl View for Hf {
             let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
             app.menu_row(lcd, 6, 23 + 25 * 6, 25, &r);
             app.help_txt(lcd, 204, 46, OPTIONS[self.row as usize % OPTIONS.len()].1, b"HF MENU");
+            return;
+        }
+        if self.memory {
+            let count = hf_mem_count(cx.store);
+            let mut label = Buf::<24>::new();
+            let _ = uwrite!(label, "{} HF memories", count);
+            app.list_head(lcd, label.as_bytes(), b"V/M: VFO  OK: Recall");
+            let rows = self.cur.rows(cx.store.count(), ROWS1_FULL, &|i| hf_mem_keep(cx.store, i), |row, i| {
+                if let Some(ch) = cx.store.by_number(i) {
+                    let mut name = Buf::<24>::new();
+                    let mut value = Buf::<24>::new();
+                    crate::slot::chan_label(ch.num, &mut name);
+                    if !ch.name().is_empty() {
+                        name.push(b" ");
+                        name.push(ch.name());
+                    }
+                    let mut f = Buf::<16>::new();
+                    mhz_text(ch.rx, &mut f);
+                    let _ = uwrite!(value, "{} MHz {}", Txt(f.as_bytes()), mode_name(ch.cfg.mode));
+                    app.row1(lcd, row, name.as_bytes(), value.as_bytes(), false, i == self.cur.sel, false);
+                }
+            });
+            app.rows_end(lcd, rows, ROWS1_FULL, ROW1_H);
+            app.list_cue(lcd, self.cur, cx.store.count(), ROWS1_FULL, ROW1_H, rows, &|i| hf_mem_keep(cx.store, i));
+            if count == 0 {
+                app.empty(lcd, b"No HF memories", b"Save an HF channel with hold 9");
+            }
             return;
         }
         // HF-15 (decision 349): the "rig" layout.
@@ -1058,6 +1123,8 @@ impl View for Hf {
     fn hints(self, _: &App) -> Hints {
         if !self.loaded {
             Hints::new(&[("BACK", "Cancel")])
+        } else if self.memory {
+            Hints::new(&[("Knob", "Select"), ("OK", "Recall"), ("V/M", "VFO"), ("BACK", "Back")])
         } else if self.menu {
             Hints::new(&[("Knob", "Change"), ("0", "Full menu"), ("BACK", "Back")])
         } else if self.n > 0 && self.point > 1 {

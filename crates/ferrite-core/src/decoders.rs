@@ -109,6 +109,7 @@ impl Decoder {
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
+            (Claim::None, DecoderKind::Sonde) => *self = Decoder::Sonde(crate::sonde::Audio::new(RATE_HZ)),
         }
     }
 
@@ -139,6 +140,7 @@ impl Decoder {
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
+            Decoder::Sonde(d) => block.iter().for_each(|&x| d.push(x, |r, inv| found(Found::Sonde(r, inv)))),
         }
     }
 }

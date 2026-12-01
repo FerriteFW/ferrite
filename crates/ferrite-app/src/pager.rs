@@ -27,9 +27,106 @@ fn page_hash(p: &Page) -> u32 {
     }
     h | 1
 }
+fn page_at(d: &dyn crate::data::Data, i: u16) -> (Option<(u16, Event)>, u16) {
+    let mut k = 0u16;
+    let mut hit = None;
+
+    for j in 0..d.events() {
+        if let Some(e) = d.event(j).filter(|e| e.src == Src::Pocsag) {
+            if k == i {
+                hit = Some((j, e));
+            }
+            k += 1;
+        }
+    }
+
+    (hit, k)
+}
 
 impl App {
-    /// The pager slot: C in Pager mode (DEC-20; PWR-24: never in Low Power Mode).
+    /// Local build (the owner, Dec 1, 2026): ▼ (older) or ▲ (newer) on C in Pager mode:
+    /// the page shown over C's card steps through the pages kept.
+    pub fn page_step(&mut self, d: &dyn crate::data::Data, older: bool) {
+    let shown = self.page_show_at.is_some_and(|t| {
+        self.now.wrapping_sub(t) < crate::PAGE_SHOW_MS
+    });
+
+    let i = if !shown {
+        0
+    } else if older {
+        self.page_pick.1.saturating_add(1)
+    } else {
+        self.page_pick.1.saturating_sub(1)
+    };
+
+
+        let (hit, n) = page_at(d, i);
+
+let (hit, i) = match hit {
+    Some(h) => (Some(h), i),
+    None if n > 0 => (page_at(d, n - 1).0, n - 1),
+    None => (None, 0),
+};
+
+let Some((_, e)) = hit else {
+    self.show_toast(b"Pages", b"none kept", false);
+    return;
+};
+
+self.page_text = e.text;
+self.page_pick = (e.id, i, n);
+self.page_show_at = Some(self.now);
+self.page_del_armed = false;
+
+    }
+
+    pub fn page_delete(&mut self, d: &dyn crate::data::Data) {
+        let shown = self.page_show_at.is_some_and(|t| self.now.wrapping_sub(t) < crate::PAGE_SHOW_MS);
+
+        if !shown {
+            return self.show_toast(b"Pages", b"\x18\x19 first", false);
+        }
+
+        if !self.page_del_armed {
+            self.page_del_armed = true;
+            self.page_show_at = Some(self.now);
+            return self.show_toast(b"Delete it?", b"\x1b again", false);
+        }
+
+        self.page_del_armed = false;
+
+        let i = self.page_pick.1;
+        let (hit, _) = page_at(d, i);
+
+        let Some((j, e)) = hit.filter(|(_, e)| e.id == self.page_pick.0) else {
+            return self.show_toast(b"Pages", b"already gone", false);
+        };
+
+        let Some(seq) = d.event_seq(j) else {
+            return;
+        };
+
+        if !d.request(crate::data::Op::DeleteEvent(seq)) {
+            return self.show_toast(b"Not deleted", b"try again", false);
+        }
+
+        self.log_unread = self.log_unread.saturating_sub(e.unread as u8);
+        self.pages_unread = self.pages_unread.saturating_sub(e.unread as u8);
+        self.pages_gone(1);
+        self.show_toast(b"Page", b"deleted", false);
+
+        let (next, n) = page_at(d, i);
+
+        match next.or_else(|| i.checked_sub(1).and_then(|k| page_at(d, k).0)) {
+            Some((_, e)) => {
+                self.page_text = e.text;
+                self.page_pick = (e.id, if next.is_some() { i } else { i - 1 }, n);
+                self.page_show_at = Some(self.now);
+            }
+            None => self.page_show_at = None,
+        }
+    }
+
     pub fn pager_slot(&self, _live: &LiveAll) -> Option<u8> {
         self.pager_on().then_some(crate::aprs::APRS_SLOT)
     }

@@ -444,17 +444,17 @@ impl View for Acars {
             (Key::Left | Key::Right, Short | Repeat, true) if n > 0 => {
                 let d = if e.key == Key::Left { -1 } else { 1 };
                 let cur = self.cur.step(d, n, self.rows(), &keep);
-                app.screen = Screen::Acars(Acars { cur, line: 0, ..me });
+                app.screen = Screen::Acars(Acars { cur, line: 0, ..self });
             }
-            (Key::Menu, Short, false) if self.cur.sel < n && keep(self.cur.sel) => app.screen = Screen::Acars(Acars { detail: true, line: 0, ..me }),
-            (Key::Hash, Short, false) => app.screen = Screen::Acars(Acars { strip: !self.strip, cur: self.cur.shown(n, if self.strip { ROWS2C } else { ROWS2C - 1 }, &keep), ..me }),
+            (Key::Menu, Short, false) if self.cur.sel < n && keep(self.cur.sel) => app.screen = Screen::Acars(Acars { detail: true, line: 0, ..self }),
+            (Key::Hash, Short, false) => app.screen = Screen::Acars(Acars { strip: !self.strip, cur: self.cur.shown(n, if self.strip { ROWS2C } else { ROWS2C - 1 }, &keep), ..self }),
             // ACARS-4.2: * shows only the messages with text, or all again (kept in the settings)
             (Key::Star, Short, false) => {
                 app.set.acars_text = !app.set.acars_text;
                 let cur = Cursor::first(n, &kept(st, app.set.acars_text));
-                app.screen = Screen::Acars(Acars { cur, ..me });
+                app.screen = Screen::Acars(Acars { cur, ..self });
             }
-            (Key::Exit, Short, true) => app.screen = Screen::Acars(Acars { detail: false, ..me }),
+            (Key::Exit, Short, true) => app.screen = Screen::Acars(Acars { detail: false, ..self }),
             (Key::Exit, Short, false) => app.back(),
             _ => {}
         }

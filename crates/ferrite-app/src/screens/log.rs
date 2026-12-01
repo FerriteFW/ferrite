@@ -282,10 +282,12 @@ fn title(e: &Event, b: &mut Buf<24>, row: bool) {
         Src::Dsc => {
             let _ = uwrite!(b, "MMSI {}", e.id);
         }
-        Src::Dtmf => b.push(e.text.as_bytes()),
+                Src::Dtmf => b.push(e.text.as_bytes()),
         Src::Selcall => {
             let _ = uwrite!(b, "{} {}", Txt(e.name.as_bytes()), e.id);
         }
+        Src::Sonde => b.push(b"Sonde"),
+        Src::Acars => b.push(b"ACARS"),
     }
 }
 

@@ -458,7 +458,7 @@ fn draw(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>, tx: Opt
     // when its look changes; when the level alone moves, only the columns where the pointer, the needle or the bars
     // were and now are (a full strip, 224 px by 32 and more, took tens of ms at the panel's clock)
     let look = Mix::new().h(&style).h(&open).h(&mix).h(&face.arc).get();
-    let prev = app.drawn.meter[0].map(|(v, _)| v as i32);
+    let prev = app.drawn.meter[0].map(|(v, _, _)| v as i32);
     if app.dirty(3, look) || prev.is_none() {
         region3(lcd, &face, x, lit, open, mix, X0 - 12, X1 + 12);
     } else if let Some(p) = prev.filter(|&p| p != x) {
@@ -485,7 +485,8 @@ fn draw(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>, tx: Opt
             region3(lcd, &face, x, lit, open, mix, p.min(x) - 7, p.max(x) + 7);
         }
     }
-    app.drawn.meter[0] = Some((x as u8, open));
+    app.drawn.meter[0] = Some((x as u8, open, 0));
+
     // the slot's head: its letter, what it is, its state
     let (state, sc) = if tx.is_some() { ("TX", RED) } else { app.state(a, live) };
     let mut h = Buf::<32>::new();

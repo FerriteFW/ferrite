@@ -89,7 +89,9 @@ pub struct AcarsFrame {
 /// ACARS-11: frames heard, to the UI task: two deep (476 B; bursts come a few seconds apart at the most).
 pub static ACARS_RX: Channel<M, AcarsFrame, 2> = Channel::new();
 /// Pages heard, to the UI task (DEC-7): two deep, 144 B.
+/// Pages heard, to the UI task (DEC-7): two deep, 144 B.
 pub static PAGES: Channel<M, Page, 2> = Channel::new();
+pub static FLEX_RX: Channel<M, ferrite_core::flexrx::FlexMessage, 2> = Channel::new();
 /// LINK-13.4: blocks made; dropped (the queue below full: the cable's ring had no room for 128 ms); and the times
 /// a block waited (the ring full, or a thread-mode writer mid-frame). The readback's `audio` line.
 pub static AUDIO_MADE: AtomicU32 = AtomicU32::new(0);
@@ -347,16 +349,18 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 /// the capture began, until data is first heard. Out of line: the live path, the backlog and the drain share it.
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
-    slot.push(x, |f| match f {
-        Found::Frame(b) => frame_found(b),
-        Found::Fx25(b) => fx25_found(b),
-        Found::Miss(m) => miss_found(m, level),
-        Found::Call(_) => {} // DSC: roadmap 6c
-        Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
-        Found::Acars(b) => acars_found(b),
-        Found::Sonde(_, _) => {},
-        Found::Flex(_) => {},
-    });
+         slot.push(x, |f| match f {
+         Found::Frame(b) => frame_found(b),
+         Found::Fx25(b) => fx25_found(b),
+         Found::Miss(m) => miss_found(m, level),
+         Found::Call(_) => {}
+         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
+         Found::Acars(b) => acars_found(b),
+         Found::Sonde(_, _) => {},
+         Found::Flex(m) => {
+    let _ = FLEX_RX.try_send(m);
+},
+  });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
         *s += x.len() as u32;

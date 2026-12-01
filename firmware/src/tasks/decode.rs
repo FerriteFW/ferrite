@@ -9,7 +9,7 @@
 //!   (DEC-18: APRS's AFSK keeps the slot first); each page it decodes goes through the capcode filter into the
 //!   event log, the inbox and, with popups on, a toast (DEC-4, DEC-7).
 
-use super::dsp::PAGES;
+use super::dsp::{PAGES, FLEX_RX};
 use crate::chan::{DSP, RADIO};
 use crate::store::Store;
 use ferrite_app::data::{Event, Src};
@@ -88,15 +88,26 @@ impl Decode {
             app.sonde_counts(crate::chan::SONDE_SYNCS.load(Relaxed), crate::chan::SONDE_DONES.load(Relaxed));
             app.sonde_audio(crate::chan::SONDE_AUDIO.load(Relaxed));
         }
-        while let Ok(r) = crate::chan::SONDES.try_receive() {
+               while let Ok(r) = crate::chan::SONDES.try_receive() {
             if let Some(e) = app.sonde_raw(&r) {
-                store.log(&e); // SONDE-4: kept in the event log, its position with it
+                store.log(&e);
             }
         }
+
         while let Ok(p) = PAGES.try_receive() {
             if let Some(e) = app.pager_hit(&p, live) {
                 store.log(&e);
             }
+        }
+
+        while let Ok(f) = FLEX_RX.try_receive() {
+            let e = ferrite_app::flex::flex_hit(
+                f.capcode,
+                f.baud,
+                &f.text[..f.len as usize],
+            );
+
+            store.log(&e);
         }
     }
 

@@ -39,6 +39,7 @@ pub mod local;
 pub mod lpm;
 pub mod link;
 pub mod pager;
+pub mod flex;
 pub mod persist;
 pub mod ports;
 pub mod radio_data;

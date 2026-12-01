@@ -354,6 +354,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
+        Found::Sonde(_, _) => {},
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
@@ -473,11 +474,22 @@ pub async fn task() {
         let test = core::future::pending::<Option<core::convert::Infallible>>();
         match select4(DSP.receive(), audio::ADC_HALF.wait(), select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
+            Either4::First(cmd @ (
+    DspCmd::Decoder(_)
+    | DspCmd::Audio(_)
+    | DspCmd::Meter(_)
+    | DspCmd::Squelch(_)
+    | DspCmd::Sstv(_)
+    | DspCmd::Acars(_)
+    | DspCmd::Sonde(_)
+    | DspCmd::SstvWatch(_)
+)) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
                     DspCmd::Decoder(k) => aprs = k,
+                    DspCmd::Sonde(on) => sonde = on,
+                    DspCmd::SstvWatch(on) => watch = on,
                     DspCmd::Audio(mode) => {
                         if mode != listen {
                             stream.set(mode);

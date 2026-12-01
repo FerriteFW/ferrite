@@ -1125,7 +1125,7 @@ impl View for Hf {
         if !self.loaded {
             Hints::new(&[("BACK", "Cancel")])
         } else if self.memory {
-            Hints::new(&[("Knob", "Select"), ("OK", "Recall"), ("V/M", "VFO"), ("BACK", "Back")])
+            Hints::new(&[("Knob", "Select"), ("OK", "Recall"), ("V/M", "VFO")])
         } else if self.menu {
             Hints::new(&[("Knob", "Change"), ("0", "Full menu"), ("BACK", "Back")])
         } else if self.n > 0 && self.point > 1 {

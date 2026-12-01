@@ -13,12 +13,10 @@ pub struct FlexMessage {
     pub text: [u8; 256],
 }
 
-pub struct FlexRx {
-    rate: FlexRate,
-}
+pub struct FlexRx;
 
 impl FlexRx {
-    pub fn new(rate: FlexRate) -> Self {
-        Self { rate }
+    pub fn new() -> Self {
+        Self
     }
 }

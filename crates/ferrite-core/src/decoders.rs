@@ -105,15 +105,21 @@ impl Decoder {
         *self = Decoder::Off; // the old one dropped first (nothing of it is kept)
         // ferrite#73: each kind built in a frame of its own, as large as that decoder: one frame for all held SSTV's
         // 11 KB for any change, APRS's on or off too, on top of whatever the DSP task's interrupt preempted.
-        match (claim, kind) {
-            (Claim::Sstv, _) => set_sstv(self),
-            (Claim::Acars, _) => set_acars(self),
-            (Claim::None, DecoderKind::Off) => {}
-            (Claim::None, DecoderKind::Afsk) => set_afsk(self),
-            (Claim::None, DecoderKind::Dsc) => set_dsc(self),
-            (Claim::None, DecoderKind::Sonde) => *self = Decoder::Sonde(crate::sonde::Audio::new(RATE_HZ)),
-            (Claim::None, DecoderKind::Flex) => {},
-        }
+      match (claim, kind) {
+    (Claim::Sstv, _) => set_sstv(self),
+    (Claim::Acars, _) => set_acars(self),
+    (Claim::None, DecoderKind::Off) => {}
+    (Claim::None, DecoderKind::Afsk) => set_afsk(self),
+    (Claim::None, DecoderKind::Dsc) => set_dsc(self),
+    (Claim::None, DecoderKind::Sonde) => *self = Decoder::Sonde(crate::sonde::Audio::new(RATE_HZ)),
+    (Claim::None, DecoderKind::Flex) => {
+        *self = Decoder::Flex(
+            crate::flexrx::FlexRx::new(
+                crate::flexrx::FlexRate::Baud1600
+            )
+        );
+    },
+}
     }
 
     /// SSTV-2.5: a mode started by hand (its VIS code; 0 stops the picture being received).

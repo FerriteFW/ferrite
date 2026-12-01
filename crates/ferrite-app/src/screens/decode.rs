@@ -1,3 +1,6 @@
+
+
+
 //! DEC-20 (local build, Nov 23, 2026): the Sondes screen (MENU 0 3 9): one slot on top (the active one: its letter,
 //! frequency and S-meter), the page under it for what the decoder chosen with ◀▶ hears: RS41 radiosondes (SONDE-1
 //! to SONDE-13), or SSTV pictures. 0.9.8 (the owner, Nov 27, 2026): ACARS and POCSAG are Ferrite's own now (MENU 0
@@ -21,11 +24,16 @@ use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
 /// The decoders, in ◀▶'s order.
-pub const MODES: [&str; 2] = ["Sondes", "SSTV"];
+pub const MODES: [&str; 3] = ["Sondes", "SSTV", "FLEX"];
+/// SSTV: Ferrite's own SSTV screen, opened from here.
+/// SONDE-1 (local build): RS41 radiosondes.
+/// SSTV: Ferrite's own SSTV screen, opened from here.
 /// SSTV: Ferrite's own SSTV screen, opened from here.
 pub const SSTV: u8 = 1;
 /// SONDE-1 (local build): RS41 radiosondes, through the chip's own FSK modem.
 pub const SONDE: u8 = 0;
+/// FLEX decoder.
+pub const FLEX: u8 = 2;
 /// SONDE-1: where hold OK goes in 400-406 MHz (FM): the last sonde heard first, then these.
 /// The owner's (Nov 25, 2026): Trappes' M10/M20 near 401.000 MHz and 404.000 at the end (heard there, not read).
 pub const SONDE_GROUP: [Freq10; 9] = [40_270_000, 40_300_000, 40_370_000, 40_410_000, 40_450_000, 40_510_000, 40_530_000, 40_100_000, 40_400_000];
@@ -310,10 +318,16 @@ impl View for Decode {
             }
         }
         if self.mode == SSTV {
-            app.empty(lcd, b"SSTV: Ferrite's own screen", b"OK: open; hold OK: ISS 145.800");
-            return;
-        }
-        sonde_page(app, lcd, data, freq);
+    app.empty(lcd, b"SSTV: Ferrite's own screen", b"OK: open; hold OK: ISS 145.800");
+    return;
+}
+
+if self.mode == FLEX {
+    app.empty(lcd, b"FLEX pager decoder", b"Experimental");
+    return;
+}
+
+sonde_page(app, lcd, data, freq);
     }
 
     fn hints(self, _app: &App) -> Hints {

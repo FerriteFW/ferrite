@@ -259,7 +259,7 @@ struct Radio {
     /// data set-up); None after a sleep, so the next tune writes them.
     data_rx: [Option<bool>; 2],
     /// SSB-18 (local build): each chip's REG_3D before SSB set it to zero, written back when SSB ends.
-    if_saved: [Option<u16>; 2],
+   
     /// SSB-21: each chip's REG_7E (AGC) while HF mode's SSB holds it, to put back after.
     agc_saved: [Option<u16>; 2],
     /// When the battery was last read (PWR-20).
@@ -861,7 +861,7 @@ pub async fn task() {
         tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
         open_fast: [None; 2],
         data_rx: [None; 2],
-        if_saved: [None; 2],
+       
         agc_saved: [None; 2],
         path: Path::new(),
         muted: false,

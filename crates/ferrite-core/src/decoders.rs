@@ -53,7 +53,7 @@ pub enum Found<'a> {
     Acars(&'a [u8]),
     /// SONDE-7 (local build): an RS41 frame's bytes (the modem's order) and whether its sync came inverted.
     Sonde(&'a [u8; crate::sonde::LEN], bool),
-    Flex(&'a crate::flexrx::FlexMessage),
+    Flex(crate::flexrx::FlexMessage),
 }
 
 /// The SSTV decoder's lines, to the slot's caller.
@@ -149,7 +149,7 @@ impl Decoder {
         let sym = if x >= 0 { 1 } else { -1 };
 
         d.push_symbol(sym, |msg| {
-            found(Found::Flex(&msg));
+            found(Found::Flex(msg));
         });
     }
 }

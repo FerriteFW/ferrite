@@ -78,6 +78,64 @@ pub fn retune_light<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
     bk.rx_on();
 }
 
+pub const REG_IF: u8 = 0x3D;
+pub const SSB_IF: u16 = 0;
+
+pub const SSB_RX_AF: u16 = 1 << 8;
+
+pub const SSB_ROUTE_USB: u8 = 5;
+pub const SSB_ROUTE_LSB: u8 = 4;
+
+pub const SSB_FILTERS: [u16; 4] = [
+    ssb_filter(3),
+    ssb_filter(2),
+    ssb_filter(1),
+    ssb_filter(0),
+];
+
+pub const SSB_FILTER_NAMES: [&str; 4] = [
+    "3 kHz",
+    "2.5 kHz",
+    "2 kHz",
+    "1.7 kHz",
+];
+
+const fn ssb_filter(rf: u16) -> u16 {
+    rf << 12 | rf << 9 | 1 << 6 | 1 << 4 | 1 << 3
+}
+
+pub const SSB_AF_GAIN: u16 = 0xB3FF;
+
+pub const REG_AGC: u8 = 0x7E;
+
+pub const fn ssb_agc(was: u16, level: u8) -> u16 {
+    let index: u16 = match level {
+        0 => return was,
+        1 | 2 => 3,
+        3 | 4 => 2,
+        5 | 6 => 1,
+        7 | 8 => 0,
+        _ => 7,
+    };
+
+    (was & !(1 << 15 | 7 << 12)) | 1 << 15 | index << 12
+}
+
+pub fn ssb_rx<B: Bus>(bk: &mut Bk4829<B>, filter: u8) {
+    bk.write(bk4829::reg::AF_FILTERS, SSB_RX_AF);
+    bk.write(REG_IF, SSB_IF);
+    bk.write(
+        bk4829::reg::RF_FILTER,
+        SSB_FILTERS[filter as usize % SSB_FILTERS.len()],
+    );
+    bk.write(bk4829::reg::AF_GAIN, SSB_AF_GAIN);
+}
+
+pub fn ssb_retune<B: Bus>(bk: &mut Bk4829<B>, word: Freq10) {
+    bk.set_freq(word * 10);
+    bk.rx_on();
+}
+
 /// SQL-18.10 (decision 494; BCR-23.2, ferrite#179): a receiving chip whose audio is open (the broadcast beside it,
 /// the speaker on, its own route open) retuned to a slot set up otherwise (another bandwidth, AM against NAM, a
 /// sub-tone, tail elimination, the APRS data set-up): muted, the frequency, then only

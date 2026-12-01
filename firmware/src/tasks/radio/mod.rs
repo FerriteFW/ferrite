@@ -374,12 +374,16 @@ struct Radio {
     scope_cfg: (u8, u8, bool),
     /// SAME weather alerts (WX-4, DEC-19): on from the UI, and the BK4829 receiver's state.
     same_on: bool,
-    /// DEC-6: the DTMF detector wanted, and each slot's digits.
-    dtmf_on: bool,
-    dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
-    same: SameRx,
-    /// DEC-23: POCSAG on slot C's chip.
-    pager: pager::PagerState,
+/// DEC-6: the DTMF detector wanted, and each slot's digits.
+dtmf_on: bool,
+tone_id: bool,
+dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
+same: SameRx,
+sonde_on: bool,
+sonde_variant: u8,
+sonde: sonde::SondeRx,
+/// DEC-23: POCSAG on slot C's chip.
+pager: pager::PagerState,
     /// TX-49.2 (decision 492): who has each chip's tone register, modem and mode now.
     own: Owners,
     /// TERM-42 (decision 305): `bk rxaf`'s REG_2B bits 10:8, written after every FM tune; None off. RAM only.
@@ -911,10 +915,14 @@ pub async fn task() {
         sweep_hold: SweepHold::new(),
         scope_cfg: (60, 100, false),
         same_on: false,
-        dtmf_on: false,
-        dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
-        same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
-        pager: pager::PagerState::new(),
+dtmf_on: false,
+tone_id: false,
+dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
+same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
+sonde_on: false,
+sonde_variant: 0,
+sonde: sonde::SondeRx::new(),
+pager: pager::PagerState::new(),
         own: Owners::new(),
         #[cfg(feature = "bench")]
         rxaf: None,

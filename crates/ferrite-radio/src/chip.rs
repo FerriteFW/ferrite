@@ -78,6 +78,64 @@ pub fn retune_light<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
     bk.rx_on();
 }
 
+pub const REG_IF: u8 = 0x3D;
+pub const SSB_IF: u16 = 0;
+
+pub const SSB_RX_AF: u16 = 1 << 8;
+
+pub const SSB_ROUTE_USB: u8 = 5;
+pub const SSB_ROUTE_LSB: u8 = 4;
+
+pub const SSB_FILTERS: [u16; 4] = [
+    ssb_filter(3),
+    ssb_filter(2),
+    ssb_filter(1),
+    ssb_filter(0),
+];
+
+pub const SSB_FILTER_NAMES: [&str; 4] = [
+    "3 kHz",
+    "2.5 kHz",
+    "2 kHz",
+    "1.7 kHz",
+];
+
+const fn ssb_filter(rf: u16) -> u16 {
+    rf << 12 | rf << 9 | 1 << 6 | 1 << 4 | 1 << 3
+}
+
+pub const SSB_AF_GAIN: u16 = 0xB3FF;
+
+pub const REG_AGC: u8 = 0x7E;
+
+pub const fn ssb_agc(was: u16, level: u8) -> u16 {
+    let index: u16 = match level {
+        0 => return was,
+        1 | 2 => 3,
+        3 | 4 => 2,
+        5 | 6 => 1,
+        7 | 8 => 0,
+        _ => 7,
+    };
+
+    (was & !(1 << 15 | 7 << 12)) | 1 << 15 | index << 12
+}
+
+pub fn ssb_rx<B: Bus>(bk: &mut Bk4829<B>, filter: u8) {
+    bk.write(bk4829::reg::AF_FILTERS, SSB_RX_AF);
+    bk.write(REG_IF, SSB_IF);
+    bk.write(
+        bk4829::reg::RF_FILTER,
+        SSB_FILTERS[filter as usize % SSB_FILTERS.len()],
+    );
+    bk.write(bk4829::reg::AF_GAIN, SSB_AF_GAIN);
+}
+
+pub fn ssb_retune<B: Bus>(bk: &mut Bk4829<B>, word: Freq10) {
+    bk.set_freq(word * 10);
+    bk.rx_on();
+}
+
 /// SQL-18.10 (decision 494; BCR-23.2, ferrite#179): a receiving chip whose audio is open (the broadcast beside it,
 /// the speaker on, its own route open) retuned to a slot set up otherwise (another bandwidth, AM against NAM, a
 /// sub-tone, tail elimination, the APRS data set-up): muted, the frequency, then only
@@ -387,6 +445,31 @@ pub fn pager_rearm<B: Bus>(bk: &mut Bk4829<B>, baud: u16) {
 pub fn same_arm<B: Bus>(bk: &mut Bk4829<B>) {
     bk.fsk_setup(&SAME_FSK);
     bk.fsk_rx(&SAME_FSK);
+}
+
+/// SONDE-1 (local build): the modem for RS41 radiosondes: plain FSK (stock's 2400 set-up, REG_58 0x00C8, used for every
+/// rate above 1200 as the bench test's), 4800 baud in tone 2's word, the header's last four bytes as the sync, no CRC
+/// (stock's REG_5C with bit 6 clear), and the frame's 312 bytes after the sync. Bench-confirm: the modem at 4800.
+pub const SONDE_FSK: Fsk = Fsk {
+    mode: 0x00C8,
+    tone_word: (ferrite_core::sonde::BAUD as u64 * 1_032_444 / 100_000) as u16,
+    tone_gain: 0,
+    preamble: 16,
+    sync: ferrite_core::sonde::SYNC,
+    sync4: true,
+    crc: 0x5665 & !(1 << 6),
+    scramble: false,
+    len: ferrite_core::sonde::LEN as u16,
+    rx_invert: false,
+};
+
+/// SONDE-1: the modem listening for an RS41 frame's sync (set up, FIFO cleared, receive on); again after each frame.
+/// SONDE-5: in the set-up tried (`variant`, an index into `sonde::VARIANTS`): REG_58 and the sync.
+pub fn sonde_arm<B: Bus>(bk: &mut Bk4829<B>, variant: u8) {
+    let v = ferrite_core::sonde::VARIANTS[variant as usize % ferrite_core::sonde::VARIANTS.len()];
+    let f = Fsk { mode: v.0, sync: v.1, ..SONDE_FSK };
+    bk.fsk_setup(&f);
+    bk.fsk_rx(&f);
 }
 
 /// Where each chip sits while counting (TSRCH-10): its band's middle, for the front end the path selects.

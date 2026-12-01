@@ -226,7 +226,7 @@ impl Setup {
                 _ => s.units = cyc(s.units, UNITS.len()),
             },
             Ask::Look => match self.row {
-                0 => s.layout = cyc(s.layout, LAYOUTS.len()),
+                0 => s.layout = cyc(s.layout, 3), // the first setup shows three (Single + meter: 0 7 2)
                 _ => s.theme = cyc(s.theme, THEMES.len()),
             },
             Ask::BatterySave => {
@@ -436,7 +436,7 @@ impl View for Setup {
                     for i in 0..3 {
                         preview(lcd, 10 + 75 * i, 100, i as u8, layout == i as u8, row == 0);
                     }
-                    w::field(lcd, 10, 220, 196, 212, 208, LAYOUTS[layout as usize % 3].as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Center) });
+                    w::field(lcd, 10, 220, 196, 212, 208, LAYOUTS[layout as usize % LAYOUTS.len()].as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Center) });
                 }
                 if app.dirty(R_ROW + 1, Mix::new().h(&theme).h(&(row == 1)).get()) {
                     choice(lcd, 222, 23, b"Theme", THEMES[theme as usize % THEMES.len()].as_bytes(), row == 1);
@@ -499,7 +499,7 @@ fn summary(app: &App, n: u16) -> [Buf<32>; 7] {
     if s.clock_gps {
         v[3].push(b", from GPS");
     }
-    let _ = uwrite!(v[4], "{} \u{b7} {}", LAYOUTS[s.layout as usize % 3], THEMES[s.theme as usize % THEMES.len()]);
+    let _ = uwrite!(v[4], "{} \u{b7} {}", LAYOUTS[s.layout as usize % LAYOUTS.len()], THEMES[s.theme as usize % THEMES.len()]);
     let mut bs = Buf::<16>::new();
     app.item_text(Item::BatterySave, true, &mut bs);
     v[5].set(bs.as_bytes());
@@ -555,7 +555,7 @@ impl Setup {
                 }
             }
             Ask::Look => {
-                row(b"Home", LAYOUTS[app.set.layout as usize % 3].as_bytes(), self.row == 0);
+                row(b"Home", LAYOUTS[app.set.layout as usize % LAYOUTS.len()].as_bytes(), self.row == 0);
                 row(b"Theme", THEMES[app.set.theme as usize % THEMES.len()].as_bytes(), self.row == 1);
             }
             Ask::BatterySave => {

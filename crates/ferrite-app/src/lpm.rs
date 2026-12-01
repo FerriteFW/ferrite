@@ -202,6 +202,12 @@ impl App {
         self.set.dtmf_rx && !self.low_power()
     }
 
+    /// TONE-ID (local build): open FM slots' carriers identified, always (the owner's wish: no menu), never in
+    /// Low Power Mode.
+    pub fn tone_id_wanted(&self) -> bool {
+        !self.low_power()
+    }
+
     /// PWR-24: KISS on (KISS-6), never in the mode.
     /// PWR-24.10: when a key or the knob was last used (ms, the App's clock): Low Power Mode's core runs at full
     /// speed for a moment after, so menus and the knob keep up.

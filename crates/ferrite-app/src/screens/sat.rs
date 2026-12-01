@@ -258,6 +258,20 @@ impl View for SatScr {
             app.show_popup(head, body);
             return;
         }
+        // SAT-AUTO (local build): hold * follows the selected satellite (the list's pass, or the page's): its passes
+        // watched in the background and its page opened when it rises; again, with SSTV; again, off.
+        if e.press == Press::Long && e.key == Key::Star && self.opt == 0 && self.picker == 0 {
+            let sat = if self.page() == LIST { nth(app, self, sel_row(app, self)).map(|p| p.sat) } else { Some(self.sat) };
+            match sat {
+                Some(i) => app.auto_cycle(i),
+                None => app.show_toast(b"No satellite here", b"", false),
+            }
+            return;
+        }
+        // SAT-AUTO: hold 0 on the pass or pointing page opens SSTV over it (the downlink and its Doppler kept)
+        if e.press == Press::Long && e.key == Key::Digit(0) && self.opt == 0 && self.picker == 0 && self.page() != LIST {
+            return app.open(super::nav::Dest::Sstv);
+        }
         if !matches!(e.press, Press::Short | Press::Repeat) {
             return;
         }
@@ -478,13 +492,14 @@ impl View for SatScr {
 // ---- the satellite's options (SAT-22) ----
 
 /// The rows: Doppler, the uplink's power, duplex, the transponder, the trim; 1 + the row in `SatScr::opt`.
-pub(crate) const OPT_ROWS: [(&str, crate::text::Txt); 6] = [
+pub(crate) const OPT_ROWS: [(&str, crate::text::Txt); 7] = [
     ("Doppler", txt!("Both sides, or the 70 cm side only")),
     ("Uplink power", txt!("Low to start: a Yagi needs little")),
     ("Duplex", txt!("Half mutes the downlink while you talk")),
     ("Transponder", txt!("Which mode PTT and the page use")),
     ("Trim", txt!("Downlink fine tune; OK sets it to 0")),
     ("Lowest pass", txt!("Every satellite: passes peaking lower aren't listed")),
+    ("Auto follow", txt!("Hold * on a satellite: follow it")),
 ];
 const OPT_TRIM: u8 = 5;
 
@@ -518,6 +533,23 @@ pub(crate) fn opt_value(app: &App, sat: u8, i: u8, b: &mut Buf<16>) {
             b.set(k.as_bytes());
             b.push(b"Hz");
         }
+        7 => {
+            // SAT-AUTO: the followed satellite's name (ISS by default), "+S" with SSTV
+            if !app.set.iss_auto {
+                b.set(b"Off");
+            } else {
+                let name = app.auto_index().and_then(|i| app.sat_data().sat(i));
+                match name {
+                    Some(x) => b.set(&x.name()[..x.name().len().min(11)]),
+                    None => {
+                        let _ = uwrite!(b, "#{}", app.set.auto_sat);
+                    }
+                }
+                if app.set.auto_sstv {
+                    b.push(b" +S");
+                }
+            }
+        }
         _ => {
             let _ = uwrite!(b, "{}\u{b0}", app.min_el());
         }
@@ -534,6 +566,15 @@ fn opts_key(app: &mut App, mut s: SatScr, key: Key) {
         3 => pr.hd = !pr.hd,
         4 => pr.tp = if pr.tp + 1 < ntp { pr.tp + 1 } else { 0 },
         5 => pr.trim = 0,
+        // SAT-AUTO: on, on with SSTV, off (the followed satellite kept: hold * on the list picks another)
+        7 => {
+            (app.set.iss_auto, app.set.auto_sstv) = match (app.set.iss_auto, app.set.auto_sstv) {
+                (false, _) => (true, false),
+                (true, false) => (true, true),
+                (true, true) => (false, false),
+            };
+            app.sat.seek_at = 0;
+        }
         // SAT-22 (decision 341): the minimum elevation, round 0, 5, 10, 15, 20 degrees; the list predicts again
         _ => app.set.sat_min_el = (app.set.sat_min_el + 1) % crate::settings::SAT_MIN_EL.len() as u8,
     };
@@ -869,8 +910,13 @@ fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &LiveAll) {
     let mut tm = Buf::<8>::new();
     hhmm(app, p.aos + p.tmax as u32, &mut tm);
     let (head, secs, c): (&[u8], u32, u16) = if up {
-        let _ = uwrite!(lines[0], "Az {}\u{b0}", (l.az + 0.5) as u32 % 360);
-        let _ = uwrite!(lines[1], "El {}\u{b0}", l.el.max(0.0) as u32);
+        let _ = uwrite!(lines[0], "Az {}\u{b0} El {}\u{b0}", (l.az + 0.5) as u32 % 360, l.el.max(0.0) as u32);
+        // SAT-ALT (local build): its height and speed, from where it is seen (range and elevation) on a round Earth
+        let (alt, kmh) = height_speed(&l);
+        let _ = uwrite!(lines[1], "Alt {} km", alt);
+        if app.sat.by_gps {
+            let _ = uwrite!(lines[3], "{} km/h", kmh);
+        }
         let top = p.aos + p.tmax as u32;
         if now < top {
             let _ = uwrite!(lines[2], "Max {}\u{b0} in ", p.max_el);
@@ -901,7 +947,7 @@ fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &LiveAll) {
                 big_time(lcd, 132, 70, secs, &DIG_26, c);
             }
             for (i, b) in lines.iter().enumerate() {
-                let col = if i == 3 { AMBER } else if up && i < 2 { TEXT } else { SUB };
+                let col = if i == 3 && !(up && app.sat.by_gps) { AMBER } else if up && i < 2 { TEXT } else { SUB };
                 lcd.text4(132, 92 + i as i32 * 17, b.as_bytes(), &UI_12, col, BG);
             }
         });
@@ -986,6 +1032,18 @@ fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &LiveAll) {
         });
     }
     timeline(app, lcd, &p, now, 244);
+}
+
+/// SAT-ALT (local build): the satellite's height above the ground (km) and its orbital speed (km/h), from its range
+/// and elevation here: the triangle Earth's centre, here, the satellite (a round Earth, 6371 km), and a circular
+/// orbit's speed at that height (within a few % for the amateur satellites, all nearly circular).
+pub fn height_speed(l: &look::Look) -> (u32, u32) {
+    use ferrite_core::sat::fmath::{rad, sin, sqrt};
+    const RE: f32 = 6371.0;
+    const MU: f32 = 398_600.44;
+    let r = sqrt(RE * RE + l.range * l.range + 2.0 * RE * l.range * sin(rad(l.el)));
+    let alt = (r - RE).max(0.0);
+    (alt as u32, (sqrt(MU / r) * 3600.0) as u32)
 }
 
 fn lcd_rule(app: &mut App, lcd: &mut impl Panel, y: i32) {

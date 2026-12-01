@@ -143,11 +143,16 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     if app.dirty(13, Mix::new().h(&bcast).get()) && !bcast {
         lcd.fill(8, 96, 224, 70, BG); // the broadcast's rows gone whole, gaps between the fields too
     }
+    // TONE-ID: the code heard on an open slot in the Tone cell, green while heard, grey after
+    let mut vc = [TEXT; 6];
+    if let Some((h, c)) = super::shared::heard_chip(&live.slots[a as usize]).filter(|_| cfg.rx_tone == 0 && cfg.tx_tone == 0) {
+        (v[1], vc[1]) = (h, c);
+    }
     for (i, l) in LABELS.iter().enumerate() {
         let (x, y) = (8 + (i as i32 % 3) * 76, 96 + (i as i32 / 3) * 36);
-        if !bcast && app.dirty(3 + i, Mix::new().h(&v[i]).get()) {
+        if !bcast && app.dirty(3 + i, Mix::new().h(&v[i]).h(&vc[i]).get()) {
             w::field(lcd, x, 74, y, y + 16, y + 12, l.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            w::field(lcd, x, 74, y + 16, y + 34, y + 30, v[i].as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+            w::field(lcd, x, 74, y + 16, y + 34, y + 30, v[i].as_bytes(), &w::st(&UI_12B, vc[i], BG, Align::Left));
         }
     }
     // S-meter with its scale. A broadcast slot's is the SI4732's signal on the FM screen's scale (0-70 dBuV, as
@@ -243,11 +248,20 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let st = if st.len() > 9 { "relay" } else { st }; // "Watch off: relay" (BCR-15) in the line's room
         // MODE-5.1: while the strip sweeps, APRS waits: "paused" in amber (# pauses the strip to give it back)
         let (st, c) = if holder.is_some() && app.radio.mode == super::activity::Mode::Strip { ("paused", AMBER) } else { (st, c) };
-        if !app.held(11 + i) && app.dirty(11 + i, Mix::new().h(&o).h(&t).h(&st).get()) {
+        // TONE-ID: the code heard after the state ("RX 88.5"), the line's room being one field
+        let mut stb = Buf::<16>::from(st.as_bytes());
+        let heard = super::shared::heard_chip(&live.slots[o as usize]);
+        if let Some((h, _)) = &heard {
+            stb.push(b" ");
+            stb.push(h.as_bytes());
+        }
+        let st = stb;
+        let nw = if heard.is_some() { 120 } else { 140 }; // the name's room: less while the code shows
+        if !app.held(11 + i) && app.dirty(11 + i, Mix::new().h(&o).h(&t).h(&st).h(&c).get()) {
             w::badge(lcd, 8, y + 2, o, false, BG);
             // a long channel name cut on purpose, to the room the state leaves
-            w::field(lcd, 28, 140, y, y + 18, y + 14, w::fit(t.as_bytes(), &UI_12, 140), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
-            w::field(lcd, 168, 64, y, y + 18, y + 14, st.as_bytes(), &w::st(&UI_12, c, BG, Align::Right)); // "scanning" whole
+            w::field(lcd, 28, nw, y, y + 18, y + 14, w::fit(t.as_bytes(), &UI_12, nw), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
+            w::field(lcd, 28 + nw, 204 - nw, y, y + 18, y + 14, st.as_bytes(), &w::st(&UI_12, c, BG, Align::Right)); // "scanning" whole
         }
     }
 }
@@ -360,11 +374,28 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             card_tone(&cfg, &mut cols[1]);
             cols[2].set(super::transmit::power_name(app, s).as_bytes());
         }
-        if app.dirty(R_SUB + p, Mix::new().h(&cols).get()) {
+        // TONE-ID: the code heard, in a box at the line's right end, in the power's place while it shows
+        let hc = super::shared::heard_chip(&lv);
+        if app.dirty(R_SUB + p, Mix::new().h(&cols).h(&hc).get()) {
             canvas::banded(lcd, 15, y + 46, 211, 15, SURFACE, |b| {
+                // right after the mode when the tone's column is free, else at the right end in the power's place
+                let beside = cols[1].is_empty();
+                let end = match &hc {
+                    Some((h, c)) if beside => {
+                        let bw = text4_width(h.as_bytes(), &UI_12) + 8;
+                        super::shared::heard_box(b, 51 + bw, y + 46, h.as_bytes(), *c, SURFACE);
+                        226
+                    }
+                    Some((h, c)) => super::shared::heard_box(b, 226, y + 46, h.as_bytes(), *c, SURFACE) - 3,
+                    None => 226,
+                };
                 w::field(b, 15, 36, y + 46, y + 61, y + 58, cols[0].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-                w::field(b, 51, 120, y + 46, y + 61, y + 58, cols[1].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-                w::field(b, 156, 70, y + 46, y + 61, y + 58, cols[2].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+                if !(beside && hc.is_some()) {
+                    w::field(b, 51, 120.min(end - 51), y + 46, y + 61, y + 58, cols[1].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+                }
+                if hc.is_none() || beside {
+                    w::field(b, 156, 70, y + 46, y + 61, y + 58, cols[2].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+                }
             });
         }
         // The last minute: a bar per 1.2 s bucket heard, newest at the right, on a dotted baseline.

@@ -39,11 +39,14 @@ pub struct Acars {
     pub line: u8,
     /// The airline table's rows ([`UNCHECKED`] until the first draw; 0: none).
     pub air: u16,
+    /// Local build (the owner, Nov 27, 2026): # pressed once on a message (1) or * held once on the list (2): the
+    /// same again deletes it, or every message.
+    pub armed: u8,
 }
 
 /// ACARS-1: the list, on the newest message.
 pub fn open(_app: &mut App) -> Screen {
-    Screen::Acars(Acars { cur: Cursor::default(), detail: false, strip: false, line: 0, air: UNCHECKED })
+    Screen::Acars(Acars { cur: Cursor::default(), detail: false, strip: false, line: 0, air: UNCHECKED, armed: 0 })
 }
 
 fn count(st: &impl ChannelStore) -> u16 {
@@ -460,10 +463,10 @@ impl View for Acars {
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
         if self.detail {
             // ACARS-7: the text scrolls a line a click (held at its end when drawn)
-            app.screen = Screen::Acars(Acars { line: (self.line as i32 + d).clamp(0, 255) as u8, ..self });
+            app.screen = Screen::Acars(Acars { line: (self.line as i32 + d).clamp(0, 255) as u8, armed: 0, ..self });
         } else {
             let cur = self.cur.step(d, count(st), self.rows(), &kept(st, app.set.acars_text));
-            app.screen = Screen::Acars(Acars { cur, ..self });
+            app.screen = Screen::Acars(Acars { cur, armed: 0, ..self });
         }
     }
 

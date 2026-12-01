@@ -750,15 +750,15 @@ fn command_line_set_and_get() {
     let mut r = Rig::main();
     r.send(b":set 0 7");
     assert!(r.bottom().starts_with(" :set 0 7_"), "{}", r.bottom());
-    r.send(b" 1 night red\r");
+    r.send(b" 1 marine\r");
     r.poll();
     assert_eq!(r.app.set.theme, 2, "set by the value the radio shows, any case");
-    assert!(r.bottom().contains("0 7 1 Theme: Night red"), "{}", r.bottom());
+    assert!(r.bottom().contains("0 7 1 Theme: Marine"), "{}", r.bottom());
     // TERM-12.1: a row that is a page, not a setting, says so rather than an empty value.
     r.cmd("get 0 5 1");
     assert!(r.bottom().contains("0 5 1 Heard: a page on the radio, not a setting"), "{}", r.bottom());
     r.cmd("get 0 7 1");
-    assert!(r.bottom().contains("Theme: Night red (not the default)"), "{}", r.bottom());
+    assert!(r.bottom().contains("Theme: Marine (not the default)"), "{}", r.bottom());
     // Up brings the last command back; Esc closes the line without running it.
     r.send(b":\x1b[A");
     assert!(r.bottom().contains(":get 0 7 1_"), "{}", r.bottom());
@@ -790,7 +790,7 @@ fn command_line_set_and_get() {
     assert!(r.bottom().contains("one or two entries"), "{}", r.bottom());
     r.cmd("set 0 5 9 2 None");
     assert!(r.app.aprs_cfg().custom_text().is_empty());
-    r.cmd("set 0 4 4 off");
+    r.cmd("set 0 4 4 1 off");
     assert!(!r.app.set.popups);
     // A wired value (the backlight timeout) is matched too, and a wrong one lists the choices and changes
     // nothing (on the radio, Oct 12, 2026, it listed them run together and left the timeout one step on).
@@ -828,8 +828,8 @@ fn set_every_light_setting() {
     r.cmd("set 0 7 4 2 11");
     assert!(r.bottom().contains("one of 10, 9, 8, 7, 6, 5, 4, 3, 2, 1"), "{}", r.bottom());
     assert_eq!(r.app.set.brightness, 4, "a refused level changes nothing");
-    // Night red: 0 7 4 2 is its own level.
-    r.cmd("set 0 7 1 night red");
+    // Marine (night red's place): 0 7 4 2 is its own level.
+    r.cmd("set 0 7 1 marine");
     r.cmd("set 0 7 4 2 2");
     assert_eq!((r.app.set.brightness_night, r.app.set.brightness), (2, 4));
 }
@@ -845,7 +845,7 @@ fn set_short_forms() {
         ("set 0 7 7 1 3", "0 7 7 1 Battery Save: Level 3"),
         ("set 0 7 7 1 of", "0 7 7 1 Battery Save: Off"),
         ("set 0 7 7 1 level 2", "0 7 7 1 Battery Save: Level 2"),
-        ("set 0 7 1 night", "0 7 1 Theme: Night red"),
+        ("set 0 7 1 mar", "0 7 1 Theme: Marine"),
         ("set 0 7 4 2 1", "0 7 4 2 Brightness: 1"),
         ("set 0 7 4 1 1", "0 7 4 1 Timeout: 1 min"),
         ("set 0 7 4 1 15", "0 7 4 1 Timeout: 15 s"),
@@ -853,10 +853,10 @@ fn set_short_forms() {
         r.cmd(cmd);
         assert!(r.bottom().contains(says), "{cmd}: {}", r.bottom());
     }
-    assert_eq!(r.app.set.brightness_night, 1, "Night red has its own level");
+    assert_eq!(r.app.set.brightness_night, 1, "Marine has night red's own level");
     let (theme, bs) = (r.app.set.theme, r.app.bsave);
     for (cmd, says) in [
-        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Dark, Daylight"),
+        ("set 0 7 1 d", "Theme: one of Marine, Cyberpunk, Yaesu, Kenwood"),
         ("set 0 7 7 1 level", "Battery Save: one of"),
         ("set 0 7 7 1 4", "Battery Save: one of"),
         ("set 0 7 4 1 7", "Timeout: one of"),
@@ -900,7 +900,7 @@ fn command_errors() {
     let mut r = Rig::main();
     let theme = r.app.set.theme;
     for (c, says) in [
-        ("set 0 7 1 purple", "Theme: one of Dark, Daylight, Night red"),
+        ("set 0 7 1 purple", "Theme: one of Dark, Daylight, Marine"),
         ("set 0 7 1", "set needs a value"),
         ("set 7 1 Dark", "a menu number from MENU"),
         ("set 0 9 4 EU", "changes only on the radio"),

@@ -1550,6 +1550,7 @@ fn ui_status_line() {
     live.slots[0].squelch_open = true;
     live.slots[0].rssi = -60;
     live.slots[1].heard_tone = 885;
+    pc.app.slots[1].cfg.rx_tone = 1000; // a tone slot: the hint is its state (TONE-ID: an open slot's is a box)
     live.slots[1].rssi = -100;
     live.slots[2].rssi = -130;
     pc.app.monitor = 1 << 2;

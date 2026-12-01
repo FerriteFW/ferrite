@@ -42,14 +42,20 @@ pub enum Src {
     Selcall,
     /// Arriving at a waypoint (GPS-12): the waypoint's name, and "Arrived, N m" as the text.
     Gps,
+    /// SONDE-4 (local build): a radiosonde heard (its first frame, then every 30 s, and its burst): the serial, its
+    /// position, height and climb.
+    Sonde,
+    /// ACARS-1 (local build): an aircraft's message (the owner, Nov 25, 2026): registration and flight in `name`,
+    /// the label in `x` (two characters), the block check in `y` (1 matched), the text's first 64 characters.
+    Acars,
 }
 
 impl Src {
     /// In the order the log stores them (a record's source byte): new sources go at the end.
-    pub const ALL: [Src; 8] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps];
+    pub const ALL: [Src; 10] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::Sonde, Src::Acars];
 
     pub fn name(self) -> &'static str {
-        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS"][self as usize]
+        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "Sonde", "ACARS"][self as usize]
     }
 }
 
@@ -65,6 +71,7 @@ impl Src {
 /// | AIS | MMSI | course (degrees), speed (0.1 kn) | vessel | |
 /// | DTMF | | | | the sequence |
 /// | Selcall | unit ID | | format | what it sent |
+/// | Sonde | frame number | height (m), climb (cm/s, signed) | serial | "Up 5.1 m/s", "Burst" |
 /// An event's or message's `ago_s` when its time isn't known: stored before this power-on without a UTC clock,
 /// or read before the clock is UTC again (INBOX-6.1). Shown as "earlier", never as a guessed date.
 pub const AGO_UNKNOWN: u32 = u32::MAX;
@@ -379,6 +386,14 @@ pub enum Op {
     Read(u16),
     ReadAll,
     ClearLog,
+    /// POCSAG (the owner, Nov 25, 2026): one event gone, by its sequence number ([`Data::event_seq`], so a page
+    /// logged meanwhile does not shift it); every event of one source gone. The record stays in flash, marked
+    /// (bits cleared, nothing erased); the ring's turn erases it as any other.
+    DeleteEvent(u32),
+    ClearSrc(Src),
+    /// Local build (0 4 2 6): every event of one source at least this many seconds old gone (an age unknown, from
+    /// a start without the time, counts as old).
+    ClearSrcOlder(Src, u32),
     /// APRS-46: every message to us read (and its log entry, INBOX-7.1); every message gone, both ways.
     MessagesReadAll,
     ClearMessages,

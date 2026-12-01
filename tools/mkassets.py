@@ -29,7 +29,7 @@ TEXT = ASCII + "\u00b7\u00b0\u00b1"  # the middle dot separates values ("VFO · 
 NAME = "".join(sorted(set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -./_#+&()'!")))
 NAME_GPS = NAME + '"\u00b0'
 DIG = " -.0123456789"  # frequencies
-WORDMARK = " EFIRT"
+WORDMARK = " -059DEFIPRTV"  # local build: "VDP-950" beside "FERRITE" (TRADEMARKS: its own name)
 
 # Characters the font files lack, drawn from tools/art.py at the font's cap height, centred in its advance; only
 # in the fonts named (they cost flash in every font they are in). ★ marks a zone's priority channel (decision 157).

@@ -1557,6 +1557,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Zones(_) => "Zones",
         Screen::ScanLists(_) => "ScanLists",
         Screen::Recall(_) => "Recall",
+        Screen::Decode(_) => "Decode",
         Screen::PosEntry(_) => "PosEntry",
         Screen::SameCodes(_) => "SameCodes",
         Screen::AutoReply(_) => "AutoReply",

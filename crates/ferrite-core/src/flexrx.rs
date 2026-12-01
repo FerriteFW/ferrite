@@ -47,7 +47,7 @@ pub fn new(rate: FlexRate) -> Self {
    pub fn push_symbol(
     &mut self,
     sym: i8,
-    _found: impl FnMut(FlexMessage),
+    mut _found: impl FnMut(FlexMessage),
 )
  {
     let _ = sym;
@@ -89,13 +89,19 @@ for word in block {
 }
 
 if non_zero > 0 {
-    let first = block[0];
-    let _ = first;
-    // futur analyseur FLEX
+    let mut text = [0u8; 256];
+    text[..9].copy_from_slice(b"FLEX TEST");
+
+    _found(FlexMessage {
+        capcode: 1234567,
+        baud: 1600,
+        len: 9,
+        text,
+    });
 }
 
 
-        // futur traitement FLEX
+     
     }  
 }
       

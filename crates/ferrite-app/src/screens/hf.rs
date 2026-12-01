@@ -727,7 +727,7 @@ fn hf_mem_count(store: &impl ChannelStore) -> u16 {
 }
 
 fn hf_mem_at(store: &impl ChannelStore, i: u16) -> Option<crate::chan::Channel> {
-    (0..store.count()).filter(|&n| hf_mem_keep(store, n)).nth(i as usize).and_then(|n| store.by_number(n))
+    store.by_number(i).filter(|c| c.is_hf())
 }
 
 impl View for Hf {
@@ -958,7 +958,7 @@ impl View for Hf {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let pct = loading(cx.live);
         let loading = self.patch_loading(app, cx.live);
-        app.new_page(lcd, Mix::new().h(&self.menu).get());
+        app.new_page(lcd, Mix::new().h(&self.menu).h(&self.memory).get());
         let h = app.set.hf;
         if self.menu {
             let vals = option_values(&h);

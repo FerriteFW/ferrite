@@ -222,6 +222,8 @@ pub struct Sample {
     /// ACARS-3.2: your own ACARS frequencies (none in the sample).
     acars_own: Cell<[Freq10; crate::acars::OWN]>,
     events_read: Cell<u32>,
+ /// Deleted sample events, by index past the logged ones.
+events_gone: Cell<u32>,   
     /// Events logged since (DTMF heard, [`Sample::log_dtmf`]), newest first, ahead of the sample's.
     logged: Cell<u16>,
     events_cleared: Cell<bool>,
@@ -319,6 +321,7 @@ impl Sample {
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
             acars_own: Cell::new([0; crate::acars::OWN]),
             events_read: Cell::new(0),
+events_gone: Cell::new(0),
             logged: Cell::new(0),
             events_cleared: Cell::new(false),
             msgs_read: Cell::new(0),
@@ -345,6 +348,7 @@ impl Sample {
             heard_cleared: Cell::new(false),
             malformed: Cell::new((0, "")),
             version: Cell::new(1),
+event_reads: Cell::new(0),            
             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false })),
             call: Cell::new(Some(txt("VA7FER-9"))),
             pos_set: core::array::from_fn(|_| Cell::new(None)),

@@ -187,6 +187,7 @@ impl App {
         }
         let Some(now) = now else { return };
         self.alarm_tick(now);
+        self.iss_tick(now);
         if open && self.radio.mode == crate::screens::activity::Mode::Sat {
             if self.sat_on_pass() {
                 self.sat_retune(now, false);

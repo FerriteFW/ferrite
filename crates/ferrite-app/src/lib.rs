@@ -326,6 +326,11 @@ pub struct App {
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
     pub(crate) last_page: (u32, u32),
+    pub(crate) page_text: Buf<64>,
+    pub(crate) page_shown: bool,
+    pub(crate) page_show_at: Option<u32>,
+    pub(crate) page_pick: (u32, u16, u16),
+    pub(crate) page_del_armed: bool,
     /// DEC-4.3: the pages shown lately, to hide one sent again: a hash of each (capcode, function and text) and
     /// when, in seconds (wrapping), oldest replaced first.
     pub(crate) page_seen: ([u32; crate::pager::SEEN], [u16; crate::pager::SEEN]),
@@ -546,11 +551,18 @@ impl App {
             lock_ask: 0,
             group_rows: [0; screens::groups::MEMO_BYTES],
             inbox: 0,
-            pages_unread: 0,
-            pages_boot: 0,
-            last_page: (0, 0),
-            page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
-            pages_hidden: 0,
+pages_unread: 0,
+pages_boot: 0,
+last_page: (0, 0),
+
+page_text: Buf::new(),
+page_shown: false,
+page_show_at: None,
+page_pick: (0, 0, 0),
+page_del_armed: false,
+
+page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
+pages_hidden: 0,
             log_unread: 0,
             alert: 0,
             vox_on: false,
@@ -1551,11 +1563,16 @@ impl App {
             self.open(Dest::FinishUpdate);
         }
         local::tick(self, store); // CHAN-34: before anything steps through a slot's zone
-        // Channel scans in the Radio task: their set going out, and the frequencies it asks for.
-        chanscan::feed(self, store);
-        chanscan::answer(self, live, store);
-        self.lights_tick(now, live);
-        self.lpm_tick(); // PWR-24
+self.sat_sstv_tick(store);
+
+// Channel scans in the Radio task: their set going out, and the frequencies it asks for.
+chanscan::feed(self, store);
+groupwatch::tick(self);
+
+chanscan::answer(self, live, store);
+self.lights_tick(now, live);
+self.lpm_tick(); // PWR-24
+self.page_sweep_tick(now, store);
         self.pin_wait_tick(); // PIN-3
         self.meter_peak_tick(now, live);
         let mut rx = 0;

@@ -354,6 +354,15 @@ pub struct Settings {
     /// VOX-15.1 (decision 436): the record was written by 0.9.6 or later. False after loading an older one, whose
     /// Mic gain at the old default (5) then goes to the new one (8): those radios were the quiet ones.
     pub mic_v2: bool,
+    /// local build
+    pub smeter_mix: bool,
+    pub iss_auto: bool,
+     pub popup_s: u8,
+     pub auto_sat: u32,
+    pub auto_sstv: bool,
+     pub meter_style: u8,
+    pub tx_view: u8,
+
     /// ACARS-3 (on trial): the ACARS frequency, an index into [`crate::acars::FREQS`] (◀▶ on the ACARS screen), or
     /// [`crate::acars::SLOT`] for the active slot's frequency (ACARS-3.1), or one of your own (ACARS-3.2: from
     /// [`crate::acars::OWN_BASE`], the store's list). Stored at the record's end: an older record reads the default,

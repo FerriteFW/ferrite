@@ -409,24 +409,17 @@ fn groups_remember_their_last_item() {
     assert_eq!(row(&t), (7, 0, 0), "after home: row 1");
 }
 
-/// HOME-8, WATCH-7: hold 4 turns watch off, and on again as the set it was (A+B+C stays A+B+C), also after
-/// watch was turned off in the menu.
+/// HOME-8, WATCH-7 (local build): hold 4 walks the watch: off, A+B (double), A+B+C (triple), off again; the popup
+/// names each.
 #[test]
 fn hold_4_restores_the_watch_set() {
     let mut t = T::new();
-    t.app.set_watch(2);
-    t.hold(Key::Digit(4));
-    assert_eq!(t.app.watch, 0, "off");
-    t.hold(Key::Digit(4));
-    assert_eq!(t.app.watch, 2, "back on as A+B+C");
-    assert!(t.app.toast.is_some_and(|x| x.body.as_bytes() == b"A+B+C"), "the popup names it");
-    t.app.change(Item::Watch, -2); // MENU 7: off
-    t.hold(Key::Digit(4));
-    assert_eq!(t.app.watch, 2, "off in the menu, hold 4: A+B+C again");
-    t.app.set_watch(1);
-    t.hold(Key::Digit(4));
-    t.hold(Key::Digit(4));
-    assert_eq!(t.app.watch, 1, "A+B stays A+B");
+    t.app.set_watch(0);
+    for (want, name) in [(1u8, &b"A+B"[..]), (2, b"A+B+C"), (0, b"off"), (1, b"A+B")] {
+        t.hold(Key::Digit(4));
+        assert_eq!(t.app.watch, want);
+        assert!(t.app.toast.is_some_and(|x| x.body.as_bytes() == name), "the popup names it");
+    }
 }
 
 /// MENU-24 with SBAR-15: a group opened to a setting (the Status page's VOX row) is on that setting, whatever
@@ -698,7 +691,7 @@ fn every_destination_draws() {
         }
     }
     let ids: std::collections::BTreeSet<_> = ALL.iter().map(|d| d.info().2).collect();
-    assert_eq!(ids.len(), 68, "one inventory ID per destination (B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57)");
+    assert_eq!(ids.len(), 69, "one inventory ID per destination (B26 ACARS: decision 454; B26 sondes: DEC-20, local build; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57)");
 }
 
 mod group_a;
@@ -865,10 +858,19 @@ fn status_value_change_redraws_its_row_only() {
 fn toasts_replace_the_hint_bar_for_3_s() {
     let mut t = T::new();
     let mut fb = FrameBuffer::new();
-    t.app.notify(b"VE3KPW-9", b"On my way", false);
+    t.app.show_toast(b"VE3KPW-9", b"On my way", false);
     t.render(&mut fb);
     assert_eq!(fb.at(120, 300), BLUE, "toast's top line");
     t.wait(TOAST_MS + 200);
+    t.render(&mut fb);
+    assert_ne!(fb.at(120, 300), BLUE, "hint bar back");
+    // a decode's toast stays 0 4 4 2's time (5 s by default)
+    t.app.notify(b"VE3KPW-9", b"On my way", false);
+    t.render(&mut fb);
+    t.wait(TOAST_MS + 200);
+    t.render(&mut fb);
+    assert_eq!(fb.at(120, 300), BLUE, "still there after 3 s");
+    t.wait(2000);
     t.render(&mut fb);
     assert_ne!(fb.at(120, 300), BLUE, "hint bar back");
 }
@@ -1112,6 +1114,10 @@ mod remote_edges;
 mod aprs_text;
 /// Satellite mode's radio commands, alarm and mark (chapter 28a).
 mod sat;
+mod themes5;
+mod meterhome;
+/// DEC-20 (local build): the Decode screen.
+mod decode;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
 /// Power on reopens the tool open at power off (BOOT-19).

@@ -348,7 +348,9 @@ fn meter_segs(lcd: &mut impl Panel, x: i32, y: i32, a: u8, b: u8, lit: u8, on: u
     // DISP-18: night red outlines a DIM fill, which would read as empty: lit segments are solid there
     let on = if crate::theme::outlined(on) { SUB } else { on };
     for i in a..b.min(METER_SEGS) {
-        lcd.fill_r(x + i as i32 * 10, y, 8, 8, 1, if i < lit { on } else { LINE });
+        // THM-3 (Mix): a receiving meter's lit segments in green, yellow and red by level
+        let lit_c = if on == GREEN { crate::theme::tricolour(i).unwrap_or(on) } else { on };
+        lcd.fill_r(x + i as i32 * 10, y, 8, 8, 1, if i < lit { lit_c } else { LINE });
     }
 }
 

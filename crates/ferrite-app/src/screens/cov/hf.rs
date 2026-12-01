@@ -171,12 +171,13 @@ fn ssb_past_18_mhz_is_the_si4732_experiment() {
     t.wait(100);
     t.shows("SI4732 exp");
     t.reads("SI4732 EXP");
-    // 1 MHz steps up (SIDE2 held, the knob) to 30 MHz: USB isn't offered there, chip 1 takes it in FM
+    // 1 MHz steps up (SIDE2 held, the knob) to 30 MHz: chip 1 takes it (local build, SSB-18: chip 1's own USB,
+    // receive only, so USB stays)
     t.app.key_down(Key::Side(2), t.t, &t.s);
     t.knob(9);
     t.app.key_up(Key::Side(2), t.t, &t.s);
     assert!(t.app.set.hf.freq >= mhz(30));
-    assert_eq!(t.app.set.hf.mode, hf::FM);
+    assert_eq!(t.app.set.hf.mode, hf::USB);
     t.wait(100);
     t.reads("CHIP 1");
 }

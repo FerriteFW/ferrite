@@ -270,6 +270,8 @@ fn text<const N: usize>(b: &[u8]) -> Buf<N> {
 
 /// Where an event's body ends (bytes 118..126 stay erased).
 pub const EVENT_END: usize = 118;
+/// Cleared: the event deleted (outside the CRC, as the read byte).
+pub const EVENT_GONE: usize = 118;
 /// What a queued event carries: the read byte and the body (11..118).
 pub const EVENT_JOB: usize = 1 + EVENT_END - BODY;
 

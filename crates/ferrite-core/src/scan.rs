@@ -265,6 +265,18 @@ impl Scan {
         (self.pos, self.start, self.st, self.prio_at) = (from, from, St::Step(now), now);
     }
 
+    /// GRP-3 (local build): the slot isn't heard now (the other chip's turn on the receive path, or its own chip
+    /// settling back): the step tuned keeps its whole time for when it is, and a hit's silence meanwhile isn't a
+    /// carrier drop.
+    pub fn hold(&mut self, now: u32) {
+        self.st = match self.st {
+            St::Step(_) => St::Step(now),
+            St::Confirm(_) => St::Confirm(now),
+            St::Hit(t0, dropped) => St::Hit(t0, dropped.map(|_| now)),
+            St::Off => St::Off,
+        };
+    }
+
     /// What `open` answers on the next tick: the RSSI on a fast step, the squelch otherwise.
     pub fn check(&self) -> Check {
         if self.fast && self.look.is_none() && matches!(self.st, St::Step(_)) {
@@ -1023,6 +1035,32 @@ mod tests {
         fn priority(&self, k: u8) -> Option<u16> {
             (k == 0).then_some(7)
         }
+    }
+
+    /// GRP-3: a held scan keeps its step: no step while it is held however long, then a whole STEP_MS heard; a
+    /// hit's silence while held is no carrier drop.
+    #[test]
+    fn hold_keeps_the_step() {
+        let mut s = Scan::new();
+        s.start(0, 0);
+        for t in (10..1_000).step_by(10) {
+            s.hold(t);
+        }
+        let out = s.tick(&Chans, 990 + STEP_MS - 10, false);
+        assert_eq!((out.tune, s.pos), (None, 0), "the step's time starts when heard");
+        let out = s.tick(&Chans, 990 + STEP_MS + 10, false);
+        assert!(out.tune.is_some() && s.pos != 0, "then it steps");
+        // a hit, then held: not dropped
+        s.resume = Resume::Drop;
+        let p = s.pos;
+        let t = 2_000;
+        s.tick(&Chans, t, true);
+        s.tick(&Chans, t + STEP_MS, true);
+        for k in 1..100 {
+            s.hold(t + STEP_MS + k * 10);
+        }
+        assert_eq!(s.pos, p, "held on its hit");
+        assert!(s.on_hit());
     }
 
     fn walk(s: &mut Scan, l: &impl List, from: u32, to: u32, open: impl Fn(u16) -> bool) -> u32 {

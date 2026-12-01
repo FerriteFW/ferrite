@@ -16,6 +16,11 @@ const MODE_USB: u8 = 3;
 const MODE_LSB: u8 = 4;
 const MODE_CW: u8 = 5;
 
+/// SSB-18 (local build): USB, LSB or CW.
+pub(super) fn is_ssb(mode: u8) -> bool {
+    matches!(mode, MODE_USB | MODE_LSB | MODE_CW)
+}
+
 /// A read of the SPI parts' range (`store::part_read`), tried again while the Storage task has the chip, for up
 /// to half a second.
 async fn part_read_wait(addr: u32, buf: &mut [u8]) -> Result<(), si4732::Error> {
@@ -33,6 +38,22 @@ impl Radio {
     /// 30 MHz (HF-10.1); chip 1 through the energised relay from 18 MHz otherwise (decision 322, as stock and nicFW). Watch, scan and the other chip pause meanwhile (HF-8).
     pub(super) async fn hf(&mut self, freq: Freq10, mode: u8, on: bool) {
         self.seek_cancel(); // HF-31: a retune or off ends a seek
+        // SSB-18 v2 (local build): a move within USB, LSB or CW on chip 1 only retunes it, the audio left open
+        // and the speaker on, so the knob's 10 Hz steps don't click.
+        let ssb_move = on
+            && !ferrite_core::ssb::on_si(freq, is_ssb(mode))
+            && is_ssb(mode)
+            && self.hf.as_ref().is_some_and(|h| !h.si && h.mode == mode)
+            && self.tuned[1].is_some_and(|(s, _)| s == HF_SLOT);
+        if ssb_move {
+            let f1 = if mode == MODE_CW { freq.saturating_sub(ferrite_core::ssb::CW_PITCH_HZ / 10) } else { freq };
+            let w = self.sqcal.rx_word(f1);
+            radio_chip::ssb_retune(&mut self.chip(1), w);
+            self.tuned[1] = Some((HF_SLOT, f1));
+            self.hf = Some(HfOn { freq, mode, si: false });
+            self.hf_poll();
+            return;
+        }
         if !on {
             if self.hf.take().is_some_and(|h| h.si) {
                 let _ = broadcast(&mut self.si, BroadcastCmd::Off, self.si_opts).await;
@@ -46,8 +67,7 @@ impl Radio {
             log(b"hf off", 0);
             return;
         }
-        // HF-10.1 (decision 446): SSB and CW stay on the SI4732 to 30 MHz (chip 1 has no SSB), an experiment past 18
-        let si = freq < mhz(18) || matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && freq < mhz(30);
+        let si = ferrite_core::ssb::on_si(freq, is_ssb(mode)); // SSB-22: SSB on the SI4732 to 30 MHz
         let was = self.hf.replace(HfOn { freq, mode, si });
         for n in 0..2u8 {
             if !(n == 1 && !si) {
@@ -83,8 +103,16 @@ impl Radio {
             if was.is_some_and(|h| h.si) {
                 let _ = broadcast(&mut self.si, BroadcastCmd::Off, self.si_opts).await;
             }
-            self.tune_chip(1, Some((HF_SLOT, freq))).await;
-            self.chip(1).af_out(AfOut::Normal);
+            // SSB-18 (local build): USB, LSB and CW on chip 1, receive only. CW tunes its pitch below, as on the
+            // SI4732 (`ferrite_core::ssb::tune`), so a carrier on the dial is heard at the pitch.
+            let f1 = if mode == MODE_CW { freq.saturating_sub(ferrite_core::ssb::CW_PITCH_HZ / 10) } else { freq };
+            self.tune_chip(1, Some((HF_SLOT, f1))).await;
+            let route = match mode {
+                MODE_USB | MODE_CW => AfOut::Raw(radio_chip::SSB_ROUTE_USB),
+                MODE_LSB => AfOut::Raw(radio_chip::SSB_ROUTE_LSB),
+                _ => AfOut::Normal,
+            };
+            self.chip(1).af_out(route);
             speaker(!self.muted);
         }
         log(b"hf khz ", freq / 100);

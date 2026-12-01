@@ -1451,11 +1451,53 @@ fn set_line(app: &App, dev: &Device, p: &[u8], out: &mut Line) {
 
 /// `sat`: the satellites held; `sat add`: paste a TLE or OMM CSV next; `sat del N`: the satellite in place N goes.
 fn sat<S: ChannelStore>(st: &S, t: &mut Toks, loading: bool) -> Result<Done, No> {
-    const USE: Txt = txt!("sat lists them; sat add pastes a TLE or OMM CSV; sat del N deletes one");
+    const USE: Txt = txt!("sat lists them; sat add pastes a TLE or OMM CSV; sat del N; sat down N MHZ adds a downlink");
     match t.next()? {
         None => Ok(Done::List(List::Sats)),
         Some(Tok::Word(w)) if same(w, b"add") && loading => Err(no!(t, "sat add can't be in a load")),
         Some(Tok::Word(w)) if same(w, b"add") => Ok(Done::SatPaste),
+        // SAT-ADD (local build): `sat down N MHZ`: a receive-only downlink (2 m or 70 cm) for satellite N, Doppler
+        // corrected on its pass page; the same frequency again is said, not added twice
+        Some(Tok::Word(w)) if same(w, b"down") => {
+            let n = t.next()?.and_then(|k| if let Tok::Word(w) = k { number(w) } else { None }).filter(|n| (1..=32).contains(n)).ok_or_else(|| no!(t, "sat down N MHZ: N as sat lists it, 1-32"))?;
+            let Some(Tok::Word(fw)) = t.next()? else { return Err(no!(t, "sat down N MHZ: the downlink, e.g. 437.625")) };
+            let f = freq(fw, "downlink", t)?;
+            // SAT-SSTV: its kind, last: sstv, aprs, voice or beacon (beacon when left off)
+            use ferrite_core::sat::Kind;
+            let kind = match t.next()? {
+                None => Kind::Beacon,
+                Some(Tok::Word(k)) if same(k, b"sstv") => Kind::Sstv,
+                Some(Tok::Word(k)) if same(k, b"aprs") => Kind::Aprs,
+                Some(Tok::Word(k)) if same(k, b"voice") => Kind::Voice,
+                Some(Tok::Word(k)) if same(k, b"beacon") => Kind::Beacon,
+                _ => return Err(no!(t, "sat down N MHZ [sstv|aprs|voice|beacon]")),
+            };
+            let tp = ferrite_core::sat::rx_only(f, kind);
+            if !tp.in_band() {
+                return Err(no!(t, "downlink: 144-148 or 430-440 MHz"));
+            }
+            let k = n as u8 - 1;
+            let Some(mut x) = st.data().sat_rec(k) else { return Err(no!(t, "No satellite at {}", n)) };
+            if let Some(p) = x.tps[..x.ntp as usize].iter_mut().find(|p| p.down == f && p.up == 0) {
+                if p.kind == kind {
+                    return Ok(Done::Said(msg!("{} has {} already", Bytes(x.name()), Bytes(fw))));
+                }
+                p.kind = kind; // the same receive-only downlink, its kind changed
+                if !st.data().sat_stage(&x) || !st.data().request(Op::PutSat(k)) {
+                    return Err(no!(t, "busy: try again"));
+                }
+                return Ok(Done::Said(msg!("{}: {} is now {}", Bytes(x.name()), Bytes(fw), Bytes(kind.name().as_bytes()))));
+            }
+            if x.ntp as usize >= ferrite_core::sat::TPS {
+                return Err(no!(t, "{}: 5 transponders held", Bytes(x.name())));
+            }
+            x.tps[x.ntp as usize] = tp;
+            x.ntp += 1;
+            if !st.data().sat_stage(&x) || !st.data().request(Op::PutSat(k)) {
+                return Err(no!(t, "busy: try again"));
+            }
+            Ok(Done::Said(msg!("{}: downlink {} added ({} transponders)", Bytes(x.name()), Bytes(fw), x.ntp as u32)))
+        }
         Some(Tok::Word(w)) if same(w, b"del") => {
             let n = t.next()?.and_then(|k| if let Tok::Word(w) = k { number(w) } else { None }).filter(|n| (1..=32).contains(n)).ok_or_else(|| no!(t, "sat del N: N as sat lists it, 1-32"))?;
             let k = n as u8 - 1;
@@ -1560,7 +1602,13 @@ fn sat_paste<S: ChannelStore>(st: &S, p: &mut SatPaste, line: &[u8], t: &mut Tok
                 b.push(super::digits(id, &mut [0; 10]));
                 nm[..b.len()].copy_from_slice(b.as_bytes());
             }
-            (k, Sat { id, name: nm, status: Status::Unknown, el, ..Default::default() })
+            let mut s = Sat { id, name: nm, status: Status::Unknown, el, ..Default::default() };
+            // SAT-ADD (local build): a downlink this build knows (UmKA-1's 437.625), so its pass page tunes it
+            if let Some(&(_, down, kind)) = ferrite_core::sat::KNOWN_DOWNLINKS.iter().find(|k| k.0 == id) {
+                s.tps[0] = ferrite_core::sat::rx_only(down, kind);
+                s.ntp = 1;
+            }
+            (k, s)
         }
     };
     if ferrite_core::sat::wire::decode(&ferrite_core::sat::wire::encode(&s)).is_err() {
@@ -1569,7 +1617,13 @@ fn sat_paste<S: ChannelStore>(st: &S, p: &mut SatPaste, line: &[u8], t: &mut Tok
     if !d.sat_stage(&s) || !d.request(Op::PutSat(k)) {
         return Err(no!(t, "busy: paste it again"));
     }
-    Ok(Done::Said(if same_id.is_some() { msg!("{}: new elements", Bytes(s.name())) } else { msg!("{} added at {} (no transponders)", Bytes(s.name()), k as u32 + 1) }))
+    Ok(Done::Said(if same_id.is_some() {
+        msg!("{}: new elements", Bytes(s.name()))
+    } else if s.ntp != 0 {
+        msg!("{} added at {} (downlink {})", Bytes(s.name()), k as u32 + 1, Bytes(mhz5(s.tps[0].down).as_bytes()))
+    } else {
+        msg!("{} added at {} (no transponders: sat down {} MHZ adds one)", Bytes(s.name()), k as u32 + 1, k as u32 + 1)
+    }))
 }
 
 // ---- Running a line ----

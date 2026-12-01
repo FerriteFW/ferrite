@@ -1844,6 +1844,27 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 Ok(())
             }
             Op::ClearLog => self.events.clear(&self.f).await,
+            Op::DeleteEvent(seq) => self.events.mark(&self.f, seq, logs::EVENT_GONE, 0).await,
+            Op::ClearSrc(src) => {
+                for i in 0..self.events.len() {
+                    if let (Some(seq), Some(b)) = (self.events.seq(i), self.events.read(&self.f, i)) {
+                        if logs::event_decode(&b, 0).src == src && b[logs::EVENT_GONE] != 0 {
+                            self.events.mark(&self.f, seq, logs::EVENT_GONE, 0).await?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            Op::ClearSrcOlder(src, secs) => {
+                for i in 0..self.events.len() {
+                    if let (Some(seq), Some(b)) = (self.events.seq(i), self.events.read(&self.f, i)) {
+                        if b[logs::EVENT_GONE] != 0 && logs::event_decode(&b, 0).src == src && self.events.ago(&b, self.clock()) >= secs {
+                            self.events.mark(&self.f, seq, logs::EVENT_GONE, 0).await?;
+                        }
+                    }
+                }
+                Ok(())
+            }
             Op::ClearHeard => self.heard.clear(&self.f).await, // APRS-4: the stored rows too
             // APRS-46, INBOX-7.1: each unread message to us read, and its log entry (among the last 64) with it.
             Op::MessagesReadAll => {
@@ -2491,7 +2512,8 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.events.len()
     }
     fn event(&self, i: u16) -> Option<Event> {
-        self.events.read(&self.f, i).map(|b| logs::event_decode(&b, self.events.ago(&b, self.clock())))
+        // a deleted event (EVENT_GONE cleared) is not there
+        self.events.read(&self.f, i).filter(|b| b[logs::EVENT_GONE] != 0).map(|b| logs::event_decode(&b, self.events.ago(&b, self.clock())))
     }
     fn event_seq(&self, i: u16) -> Option<u32> {
         self.events.seq(i)

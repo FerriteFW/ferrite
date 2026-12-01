@@ -119,8 +119,9 @@ impl Aprs {
         let kiss_on = app.kiss_on(); // PWR-24: none in Low Power Mode. KISS-9: C is the APRS slot meanwhile (`App::aprs_c`)
         let on = app.aprs_on();
         let send = app.aprs_sending();
+        let sat_aprs = app.sat_aprs_wanted(); // SAT-APRS (local build): the ISS's APRS on the pass page
         let paused = app.auto_tx_paused(); // TX-51: HF mode, the scope, the counter, tone search, the satellite screen
-        let decode = on || kiss_on || app.aprs_flag_decode(); // APRS-22
+        let decode = on || kiss_on || app.aprs_flag_decode() || sat_aprs; // APRS-22
         // KISS-13: a client's frame doesn't outlive KISS (nor wait in Low Power Mode, PWR-24).
         if !kiss_on {
             self.kiss_q = None;
@@ -184,6 +185,13 @@ impl Aprs {
                 crate::chan::TERM_WAKE.signal(());
             }
             let rx = extra.aprs.receive(f, now_s, me.as_bytes(), &extra.cfg());
+            // SAT-APRS: on the pass page each frame heard is a toast (0 4 4's time) and a log entry
+            if sat_aprs {
+                if let Some((call, text)) = ferrite_app::aprs_live::frame_text(f) {
+                    app.notify_decode(call.as_bytes(), text.as_bytes());
+                    store.log(&log_event(app.sat_down(), call.as_bytes(), text.as_bytes()));
+                }
+            }
             if let Some(n) = fx {
                 extra.aprs.note_fx25(f, n);
             }

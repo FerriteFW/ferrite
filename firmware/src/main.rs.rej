@@ -1,0 +1,9 @@
+diff a/firmware/src/main.rs b/firmware/src/main.rs	(rejected hunks)
+@@ -266,6 +267,7 @@ fn run_thread_executor(init: impl FnOnce(Spawner)) -> ! {
+         unsafe { executor.poll() };
+         THREAD_CYCLES.fetch_add(hal::time::cycles().wrapping_sub(c0), Relaxed); // SELF-9.4 (interrupts in it too)
+         hal::wdt::feed();
++        hal::sentinel::fed();
+         if !settled && embassy_time::Instant::now().as_millis() >= restart::SETTLED_MS {
+             restart::settled();
+             settled = true;

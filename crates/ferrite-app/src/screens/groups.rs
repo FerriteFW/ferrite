@@ -90,7 +90,7 @@ const G2: [Entry; 6] = [
     Entry(concat!("Local zone|50 km|", txtc!("A zone of the channels within this range of you, nearest first. Needs a GPS fix or the fixed position (0 6 9)."))),
     Entry(concat!("FM broadcast||", txtc!("Step, AGC, radio monitor, sleep timer."))),
 ];
-const G3: [Entry; 8] = [
+const G3: [Entry; 9] = [
     Entry(concat!("Band scope|60 bars|", txtc!("Bars, step, speed, trigger, waterfall."))),
     Entry(concat!("Frequency counter||", txtc!("Find a nearby transmitter's frequency."))),
     Entry(concat!("HF mode||", txtc!("Below 64 MHz. Everything else pauses."))),
@@ -99,12 +99,13 @@ const G3: [Entry; 8] = [
     Entry(concat!("Satellites||", txtc!("Passes, pointing and Doppler for FM satellites."))),
     Entry(concat!("SSTV||", txtc!("Receive and send pictures."))),
     Entry(concat!("ACARS||", txtc!("Aircraft data messages (on trial)."))),
+    Entry(concat!("Sondes||", txtc!("RS41 radiosondes: frames, position, altitude."))),
 ];
 const G4: [Entry; 5] = [
     Entry(concat!("Event log||", txtc!("Every decode and alert."))),
     Entry(concat!("POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."))),
     Entry(concat!("DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."))),
-    Entry(concat!("Popups|On|", txtc!("A 3 s toast for each decode."))),
+    Entry(concat!("Popups|5 s|", txtc!("A toast for each decode, and how long it stays."))),
     Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
 ];
 const G5: [Entry; 9] = [
@@ -131,7 +132,7 @@ const G6: [Entry; 9] = [
     Entry(concat!("Fixed position|None|", txtc!("Used when there is no fix."))),
 ];
 const G7: [Entry; 9] = [
-    Entry(concat!("Theme|Dark|", txtc!("Dark, daylight, night red or cyberpunk."))),
+    Entry(concat!("Theme|Dark|", txtc!("13 looks: dark, daylight, Marine, brands, LCDs."))),
     Entry(concat!("Layout|Watch|", txtc!("What home shows."))),
     Entry(concat!("Display|Bars|", txtc!("S-meter, power-on message, boot screen."))),
     Entry(concat!("Backlight|15 s|", txtc!("Timeout, brightness, wake."))),
@@ -168,7 +169,7 @@ pub(crate) const GROUP_ITEMS: [&[Entry]; 9] = [&G1, &G2, &G3, &G4, &G5, &G6, &G7
 const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS", "Display", "Transmit", "System"];
 
 /// The third-level lists, by group and item.
-pub(crate) const SUBS: [((u8, u8), &[Entry]); 22] = [
+pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
     ((1, 6), &[
         Entry(concat!("Pause time|1 min|", txtc!("# on home pauses watch this long."))),
         Entry(concat!("Direction|Up|", txtc!("Scan up or down."))),
@@ -195,6 +196,11 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 22] = [
         Entry(concat!("Frequency|439.9875|", txtc!("The pager channel, any baud; OK types it."))),
         Entry(concat!("Capcode filter|None|", txtc!("Only this capcode: OK types it, # clears it."))),
         Entry(concat!("Speed|1200|", txtc!("The channel's baud: ham paging is 1200."))),
+        Entry(concat!("Auto-delete|30 min|", txtc!("Pages, APRS messages: older ones go."))),
+    ]),
+    ((4, 4), &[
+        Entry(concat!("Popups|On|", txtc!("A toast for each decode."))),
+        Entry(concat!("Duration|5 s|", txtc!("How long a decode's toast stays: 3 to 8 s."))),
     ]),
     ((4, 5), &[
         Entry(concat!("SAME|On|", txtc!("Decode weather alerts."))),
@@ -236,6 +242,11 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 22] = [
         Entry(concat!("S-meter|Bars|", txtc!("Bars or dBm."))),
         Entry(concat!("Power-on text|Callsign|", txtc!("Off, callsign or text."))),
         Entry(concat!("Boot screen|Logo|", txtc!("Logo, or the owner card."))),
+        Entry(concat!("S-meter colour|Theme|", txtc!("The theme's colour, or Mix: green, yellow, red."))),
+        // 5 is the meter style and 6 the TX view, as their settings' paths ([7, 3, 5] and [7, 3, 6]): the rows were
+        // the other way round (the owner, Nov 27, 2026: "Meter style" set the TX view, keyed showed the old screen)
+        Entry(concat!("Meter style|Cream|", txtc!("The meter's face: 12, VU and bars."))),
+        Entry(concat!("TX view|Full|", txtc!("Keyed: the meter by the power, the mic, or Screen."))),
     ]),
     ((7, 4), &[
         Entry(concat!("Timeout|1 min|", txtc!("Backlight off after this."))),
@@ -479,7 +490,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 99 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 104 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -502,8 +513,10 @@ static SETTINGS: [Setting; 99 + cfg!(feature = "bench") as usize] = [
     field!([4, 2, 3], special),
     field!([4, 2, 4], special),
     field!([4, 2, 5], pocsag_fast: u8, Kind::Pick(&crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
+    field!([4, 2, 6], page_ttl: u8, Kind::Pick(&crate::settings::PAGE_TTLS), Nothing), // local build: pages' life
     field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
-    field!([4, 4, 0], popups: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 4, 1], popups: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 4, 2], popup_s: u8, Kind::Level(3, 8, 1, popup_text), Nothing), // local build: 3 to 8 s
     field!([4, 5, 1], same: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([5, 3, 0], special),
     field!([5, 4, 0], special), // MENU-31: typed as a frequency
@@ -550,6 +563,9 @@ static SETTINGS: [Setting; 99 + cfg!(feature = "bench") as usize] = [
     field!([7, 3, 1], smeter_dbm: bool, Kind::Flip(&["Bars", "dBm"]), Nothing),
     field!([7, 3, 2], pon: u8, Kind::Pick(&POWER_ON), Nothing),
     field!([7, 3, 3], boot_card: bool, Kind::Flip(&BOOT_SCREENS), Nothing),
+    field!([7, 3, 4], smeter_mix: bool, Kind::Flip(&["Theme", "Mix"]), Nothing),
+    field!([7, 3, 5], meter_style: u8, Kind::Pick(&METER_STYLES), Nothing),
+    field!([7, 3, 6], tx_view: u8, Kind::Pick(&TX_VIEWS), Nothing),
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -665,6 +681,10 @@ fn bars_text(v: u8, b: &mut Buf<24>) {
 
 fn scope_step_text(v: u8, b: &mut Buf<24>) {
     b.set(crate::slot::STEPS[v as usize % crate::slot::STEPS.len()].1.as_bytes());
+}
+
+fn popup_text(v: u8, b: &mut Buf<24>) {
+    let _ = uwrite!(b, "{} s", v);
 }
 
 fn zone_text(v: u8, b: &mut Buf<24>) {
@@ -953,6 +973,15 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             s.auto_lock != 0
         }
         // 0 4 2 (DEC-4, DEC-18): the row in the group shows the frequency while decoding, else Off.
+        // 0 4 4 (local build): the row in the group shows the toast's time, or Off
+        [4, 4] => {
+            if s.popups {
+                let _ = uwrite!(b, "{} s", s.popup_s);
+            } else {
+                b.set(b"Off");
+            }
+            !s.popups || s.popup_s != Settings::DEFAULT.popup_s
+        }
         [4, 2] => {
             if s.pocsag_on {
                 b.set(crate::slot::mhz3(s.pocsag_freq).as_bytes());

@@ -231,21 +231,23 @@ pub const BEEP_MAX_MS: u16 = 1_000;
 /// preview's gains (0.05 to 0.26, then an exponential fade to 0.002) in 6 dB DAC levels from the peak
 /// [`BOOT_SOUND_PEAK`]: level 9 (raised from 8 for loudness, Alex, Oct 28; 6 dB a level) keeps the glide's pitch steps
 /// about 3 % at 1.8 kHz (TMR6's divider); level 10 would make them about 6 %, a semitone, audible as steps. The
-/// Radio task reads it, so it is one named static (fast flash, slowcheck).
+/// Radio task reads it, so it is one named static (fast flash, slowcheck). BOOT-18.3 (local build, Nov 22, 2026): every
+/// step two levels (12 dB) louder at the owner's ask, the flash at 11, the DAC's full swing; the glide's pitch steps
+/// grow with it (about a semitone at the top), accepted for the loudness.
 pub static BOOT_SOUND: [(u16, u8, u8); 40] = [
-    (330, 7, 25), (364, 7, 25), (402, 7, 25), (444, 7, 25), (490, 7, 25), (541, 7, 25), (598, 8, 25), (660, 8, 25),
-    (729, 8, 25), (805, 8, 25), (888, 8, 25), (981, 8, 25), (1083, 8, 25), (1196, 8, 25), // the 14 windings
-    (1209, 8, 10), (1237, 8, 10), (1265, 8, 10), (1294, 8, 10), (1323, 8, 10), (1353, 8, 10), (1384, 9, 10),
-    (1416, 9, 10), (1448, 9, 10), (1481, 9, 10), (1515, 9, 10), (1549, 9, 10), (1584, 9, 10), (1620, 9, 10),
-    (1657, 9, 10), (1695, 9, 10), (1734, 9, 10), (1773, 9, 10), // the glide up a fifth
-    (1793, 9, 230), // the flash, held
-    (1793, 8, 100), (1793, 7, 110), (1793, 6, 100), (1793, 5, 100), (1793, 4, 100), (1793, 3, 110), (1793, 2, 50), // the fade
+    (330, 9, 25), (364, 9, 25), (402, 9, 25), (444, 9, 25), (490, 9, 25), (541, 9, 25), (598, 10, 25), (660, 10, 25),
+    (729, 10, 25), (805, 10, 25), (888, 10, 25), (981, 10, 25), (1083, 10, 25), (1196, 10, 25), // the 14 windings
+    (1209, 10, 10), (1237, 10, 10), (1265, 10, 10), (1294, 10, 10), (1323, 10, 10), (1353, 10, 10), (1384, 11, 10),
+    (1416, 11, 10), (1448, 11, 10), (1481, 11, 10), (1515, 11, 10), (1549, 11, 10), (1584, 11, 10), (1620, 11, 10),
+    (1657, 11, 10), (1695, 11, 10), (1734, 11, 10), (1773, 11, 10), // the glide up a fifth
+    (1793, 11, 230), // the flash, held
+    (1793, 10, 100), (1793, 9, 110), (1793, 8, 100), (1793, 7, 100), (1793, 6, 100), (1793, 5, 110), (1793, 4, 50), // the fade
 ];
 /// When the boot sound's first note is heard, ms after the animation starts (the first winding fills then); the DAC
 /// comes on 30 ms before with the amp still off, as a key beep's (SND-11).
 pub const BOOT_SOUND_AT: u32 = 100;
 /// The boot sound's loudest DAC level (the flash).
-pub const BOOT_SOUND_PEAK: u8 = 9;
+pub const BOOT_SOUND_PEAK: u8 = 11; // BOOT-18.3 (local build): two levels louder, the owner's ask
 
 /// When the boot sound ends, ms after the animation starts.
 pub fn boot_sound_end() -> u32 {

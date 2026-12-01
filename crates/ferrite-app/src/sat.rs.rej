@@ -1,0 +1,9 @@
+diff a/crates/ferrite-app/src/sat.rs b/crates/ferrite-app/src/sat.rs	(rejected hunks)
+@@ -159,6 +187,7 @@ impl App {
+         }
+         let Some(now) = now else { return };
+         self.alarm_tick(now);
++        self.iss_tick(now);
+         if open && self.radio.mode == crate::screens::activity::Mode::Sat {
+             self.sat_retune(now, false);
+         }

@@ -643,7 +643,8 @@ fn owner_card_from_setup_to_boot() {
     assert!(!t.app.settings().boot_card, "# resets to the logo");
     let fb = draw(t.app.settings());
     assert_eq!(count_px(&fb, 22, 34, |c| c != BG), 0, "the logo screen: nothing at the top");
-    assert!(count_px(&fb, 40, 120, |c| c != BG) > 2000, "the logo");
+    // local build: no Ferrite logo (TRADEMARKS.md), the VDP-950 name
+    assert!(count_px(&fb, 160, 200, |c| c != BG) > 300, "the name");
 }
 
 /// D13: the owner card is user data. Fields as long as Settings holds, in characters the fonts lack, stay in

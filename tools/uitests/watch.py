@@ -65,3 +65,52 @@ def relay_cancel_status_row(t):
         t.eq(row, "Off: HF needs the relay", "Status's Watch row says why")
     finally:
         t.put_back(stopped)
+
+
+@test("GRP-1", pages=("Home",))
+def group_watch_side2_4(t):
+    """GRP-1 (local build): SIDE2 + 4 on home with A and B on channels: watch A+B and both slots scanning their
+    zone; SIDE2 + 4 again: both stop and watch is as it was. SIDE2's own tap (scan) doesn't follow."""
+    t.home()
+    active = t.ui(0).state.get("active", "A")
+    flipped = []
+    for L in "AB":  # a slot on its VFO goes to its channel (V/M), and back at the end
+        if " ch " not in f" {t.slot(L)} ":
+            t.cmd(f"slot {L} active")
+            t.home()
+            t.press("VM", settle=0.3)
+            flipped.append(L)
+    t.cmd(f"slot {active} active")
+    t.home()
+    before = {L: t.slot(L) for L in "AB"}
+    t.need(all(" ch " in f" {v} " for v in before.values()), f"A and B on channels: {before}")
+    stopped = t.stop_scans()
+    w0 = t.ui(0).bar.get("watch")
+    try:
+        u0 = t.keys("SIDE2:down 4 SIDE2:up", settle=0.5)
+        t.check(u0.toast and u0.toast.get("head") == "Group watch", "the toast names it", u0.toast)
+        u = t.wait(lambda u: all(str(u.cards.get(L, {}).get("scan")) == "1" for L in "AB"), timeout=5, what="A and B scanning")
+        t.eq(u.bar.get("watch"), 2, "watch A+B (DW) on the bar")
+        # the cards hold still: no scan steps on a slot with nothing heard (as nicFW's group monitor)
+        seen = {L: set() for L in "AB"}
+        for _ in range(8):
+            u = t.ui(0)
+            for L in "AB":
+                c = u.cards.get(L, {})
+                if c.get("state") == "watch":
+                    seen[L].add(c.get("freq"))
+                    t.check(str(c.get("head", "")).startswith("GROUP"), f"{L}: GROUP in the header", c.get("head"))
+            t.sleep(0.25) if hasattr(t, "sleep") else __import__("time").sleep(0.25)
+        t.check(any(seen.values()), "a card shows the watch state", seen)
+        t.check(all(len(v) <= 1 for v in seen.values()), "the frequency stays still while nothing is heard", seen)
+        t.keys("SIDE2:down 4 SIDE2:up", settle=0.5)
+        t.wait(lambda u: not any(str(u.cards.get(L, {}).get("scan")) == "1" for L in "AB"), timeout=5, what="A and B stopped")
+        t.eq(t.ui(0).bar.get("watch"), w0, "watch back as it was")
+    finally:
+        t.restart_scans(stopped)
+        for L in flipped:
+            t.cmd(f"slot {L} active")
+            t.home()
+            t.press("VM", settle=0.3)
+        t.cmd(f"slot {active} active")
+        t.home()

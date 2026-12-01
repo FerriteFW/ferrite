@@ -271,13 +271,14 @@ fn crossband_setup_screen() {
     r.run("event crossband; expect text \"VHF and UHF, two chips\"; expect text \"ID off\"; expect text \"Simplex\"");
 }
 
-/// POCSAG: 0 4 2 decode off by default; Popups (0 4 4) on by default (DEC-4, DEC-7).
+/// POCSAG: 0 4 2 decode off by default; Popups (0 4 4 1) on by default, for 5 s (0 4 4 2) (DEC-4, DEC-7).
 #[test]
 fn pocsag_and_popups_settings() {
     let mut r = Radio::new();
     r.run("menu 0 4 2; expect text \"Decode Off\"; expect text \"Capcode filter None\"");
-    r.run("menu 0 4; expect text \"Popups On\"");
-    r.run("menu 0 4 4; press OK; expect text \"Popups Off\"");
+    r.run("menu 0 4; expect text \"Popups 5 s\"");
+    r.run("menu 0 4 4; expect text \"Duration 5 s\"");
+    r.run("menu 0 4 4 1; press OK; expect text \"Popups Off\"");
 }
 
 /// GPS: the position page shows the fix; F5 cycles off, searching, fix, and the Status page follows (GPS-15.1,
@@ -391,7 +392,7 @@ fn channel_browser() {
 #[test]
 fn terminal_get() {
     let mut r = Radio::new();
-    r.sim.term_feed(b"\r:get 0 4 4\r");
+    r.sim.term_feed(b"\r:get 0 4 4 1\r");
     r.wait(400);
     let out = String::from_utf8_lossy(&r.sim.term_take()).into_owned();
     assert!(out.contains("On"), "{out}");
@@ -417,22 +418,47 @@ fn power_cycle_keeps_settings() {
 fn pocsag_page_with_popups() {
     let mut r = Radio::new();
     r.run("menu 0 4 2 2; press OK; expect text \"Decode On\"");
-    r.run("home; wait 1s; expect text \"No pages yet\"");
+    r.run("home; wait 1s; expect text \"Listening for pages\""); // local build: the sample's pages kept counted
     let toast = (0..44).any(|_| {
         r.wait(500);
         r.has("Pager 12345")
     });
     assert!(toast, "the page's toast (Popups on)");
-    r.run("wait 1s; expect text \"1 page\"");
+    // local build (the owner, Nov 27 and Dec 1, 2026): the page over C's card 5 min, then the card back
+    r.run("wait 1s; expect text \"Capcode 12345\"");
     r.run("menu 0 0; expect text \"Inbox 3 unread\""); // DEC-22: the sample's message and page, and this page
     r.run("menu 0 5 2; expect text \"Page\"");
+    r.run("home; wait 301s; expect text \"Capcode\""); // the fake system's later pages over the card meanwhile
+}
+
+/// Local build (the owner, Dec 1, 2026): with C active in Pager mode, ▼ shows older pages over C's card with their
+/// place among the pages kept, ▲ newer, ▶ the newest; ◀ twice deletes the one shown.
+#[test]
+fn pages_browsed_and_deleted_on_c_card() {
+    let mut r = Radio::new();
+    r.run("menu 0 4 2 2; press OK; expect text \"Decode On\"");
+    r.run("home; wait 1s");
+    let got = (0..60).any(|_| {
+        r.wait(500);
+        r.has("Pager 12345")
+    });
+    assert!(got, "a page heard");
+    r.run("wait 3s; press SLOT; press SLOT; wait 300ms");
+    assert_eq!(r.sim.app().active(), 2, "C active");
+    // the newest is over the card already: ▼ the one before it (the sample's pages and this one: four kept)
+    r.run("press DOWN; wait 300ms; expect text \"2/4\"");
+    r.run("press DOWN; wait 300ms; expect text \"3/4\"");
+    r.run("press UP; wait 300ms; expect text \"2/4\"");
+    r.run("press LEFT; wait 300ms; expect text \"Delete it?\"");
+    r.run("press LEFT; wait 300ms; expect text \"deleted\"; expect text \"2/3\""); // the next older in its place
+    r.run("press RIGHT; wait 300ms; expect text \"1/3\"; expect text \"3 pages\""); // the card counts the pages kept
 }
 
 /// Popups off: a page still goes to the inbox, but no toast shows (DEC-7).
 #[test]
 fn pocsag_page_without_popups() {
     let mut r = Radio::new();
-    r.run("menu 0 4 2 2; press OK; menu 0 4 4; press OK; expect text \"Popups Off\"");
+    r.run("menu 0 4 2 2; press OK; menu 0 4 4 1; press OK; expect text \"Popups Off\"");
     r.run("home; wait 1s");
     for _ in 0..21 {
         r.wait(1000);
@@ -597,4 +623,13 @@ fn vfo_fm_survives_slot_switch_and_power_cycle() {
     assert_eq!(r.sim.app().slot(0).vfo, mhz(145) + 50_000);
     r.run("press RIGHT; wait 300ms; press LEFT; wait 500ms");
     assert_eq!(mode(&r), (true, 1), "a band change brings the band's NFM (NAV-2)");
+}
+
+/// Local build (the owner, Nov 27, 2026): 0 7 3 5 is the meter's style and 0 7 3 6 the TX view, the rows and the
+/// settings they change the same (they were swapped: picking a meter style set the TX view to the old screen).
+#[test]
+fn meter_style_and_tx_view_rows() {
+    let mut r = Radio::new();
+    r.run("menu 0 7 3 5; press OK; expect text \"Meter style Black\"");
+    r.run("menu 0 7 3 6; press OK; expect text \"TX view Mic\"");
 }

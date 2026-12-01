@@ -64,6 +64,10 @@ pub const LOOK_MS: u32 = 100;
 /// chip's watched turns (each [`WATCHED_DWELL_MS`] or a priority slot's), so the fast pass keeps 30 steps a second
 /// and more while the other band is still watched.
 pub const SCAN_TURN_MS: u32 = 1_000;
+/// GRP-3 (local build): the group watch's turns on the receive path, each chip's, so a scanning slot gets steps
+/// it can hear: the chip's [`REACQUIRE_MS`] back, then several [`crate::scan::STEP_MS`] steps (70 ms turns would
+/// leave it 10 ms).
+pub const GROUP_TURN_MS: u32 = 400;
 /// A slot that closes keeps its chip this long (the reply after the squelch tail).
 pub const HOLD_MS: u32 = 2_000;
 /// A chip given the receive path back (or a new slot) reads its squelch shut until it has woken, tuned and passed
@@ -105,6 +109,9 @@ pub struct Cfg {
     pub first: bool,
     /// TERM-29.4 (a bench test, the fox-hunt measurement): slots received on the other band's chip, a bit each.
     pub swap: u8,
+    /// GRP-1 (local build, the group watch): the first slot heard keeps the speaker until its squelch closes,
+    /// the active slot too (no WATCH-3 priority while it lasts): nicFW's group monitor.
+    pub keep_first: bool,
 }
 
 /// What to do now.
@@ -137,6 +144,8 @@ pub struct Out {
     pub rising: [bool; 2],
     /// WATCH-16.2: watched slots left out this tick by a key-up or a relay cancel (not by turns on a shared chip).
     pub dropped: u8,
+    /// GRP-3: the group watch runs ([`Cfg::keep_first`]): [`Hop`]'s turns are [`GROUP_TURN_MS`].
+    pub group: bool,
 }
 
 /// A slot's turn on a shared chip, or of the receive path on its chip: the active slot's, a priority slot's
@@ -175,6 +184,8 @@ pub struct Watch {
     last: [u8; 2],
     /// APRS-21.4: when the APRS slot's last data frame ended ([`Watch::after_tx`]).
     after_tx: Option<u32>,
+    /// GRP-1: the slot heard first, while [`Cfg::keep_first`] lasts.
+    owner: Option<u8>,
     /// WATCH-17.5: each chip's squelch rising ([`Watch::rising`]).
     rising: [bool; 2],
 }
@@ -185,7 +196,7 @@ fn after(now: u32, t: u32) -> bool {
 
 impl Watch {
     pub const fn new() -> Self {
-        Watch { on: [None; 2], since: [0; 2], open: 0, closed_at: [0; SLOTS], recent: 0, pause_until: None, listening: [false; 2], got: [0; 2], last: [0; 2], after_tx: None, rising: [false; 2] }
+        Watch { on: [None; 2], since: [0; 2], open: 0, closed_at: [0; SLOTS], recent: 0, pause_until: None, listening: [false; 2], got: [0; 2], last: [0; 2], after_tx: None, rising: [false; 2], owner: None }
     }
 
     /// Pause for `secs` (WATCH-6, WATCH-16); 0 resumes now.
@@ -377,6 +388,7 @@ impl Watch {
         out.chip = self.on;
         out.first = c.first;
         out.rising = self.rising;
+        out.group = c.keep_first; // GRP-3
         out.scan = (0..2u8).find(|&n| self.on[n as usize].is_some_and(|s| s == active && c.scan & 1 << s != 0));
         let open = self.open | c.held & set;
         // APRS-21.4: held as if open while the window lasts, so the path stays on it and its decoder hears it
@@ -385,7 +397,11 @@ impl Watch {
         let heard = |s: u8| open & 1 << s != 0 && c.muted & 1 << s == 0;
         // APRS-21.2: a deferring slot heard plays the APRS slot's chip.
         let via = |s: u8| if defer & 1 << s != 0 { to.unwrap_or(s) } else { s };
-        out.audio = if heard(active) { Some(active) } else { (0..SLOTS as u8).find(|&s| s != active && heard(s)) }.map(via);
+        let first = if heard(active) { Some(active) } else { (0..SLOTS as u8).find(|&s| s != active && heard(s)) };
+        // GRP-1: the slot already heard keeps the speaker while it is open; otherwise the order above.
+        let pick = if c.keep_first { self.owner.filter(|&s| heard(s)).or(first) } else { first };
+        self.owner = pick.filter(|_| c.keep_first);
+        out.audio = pick.map(via);
         out
     }
 }
@@ -443,6 +459,9 @@ fn beside(out: &Out, c: u8) -> bool {
 /// SCAN-21 (decisions 189, 450): chip `c`'s turn on the receive path while it scans and the other chip has no
 /// priority slot among its slots (whichever it is on now): [`SCAN_TURN_MS`]. None otherwise (the ordinary dwell).
 fn scan_dwell(out: &Out, c: u8) -> Option<u32> {
+    if out.group {
+        return Some(GROUP_TURN_MS); // GRP-3
+    }
     (out.scan == Some(c) && out.prio_chips & 1 << (c ^ 1) == 0).then_some(SCAN_TURN_MS)
 }
 
@@ -466,6 +485,11 @@ impl Hop {
     /// The chip whose path is selected now.
     pub fn chip(&self) -> Option<u8> {
         self.cur
+    }
+
+    /// GRP-3: how long the path has been on its chip.
+    pub fn held_ms(&self, now: u32) -> u32 {
+        now.wrapping_sub(self.since)
     }
 
     /// The chip to select after a [`Watch::tick`] that gave `out`; `active` and `freq` as in [`Cfg`].
@@ -612,7 +636,7 @@ mod tests {
     /// no hang time follows, and the watch's turns after the mode leave C closed until it is heard open again.
     #[test]
     fn unread_slots_close_for_an_exclusive_mode() {
-        let c = Cfg { set: 0b101, active: 0, freq: [mhz(146) + 55_000, mhz(147), mhz(144) + 39_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let c = Cfg { set: 0b101, active: 0, freq: [mhz(146) + 55_000, mhz(147), mhz(144) + 39_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         let mut w = Watch::new();
         w.open = 0b101;
         w.unread(0b001);
@@ -630,7 +654,7 @@ mod tests {
     /// WATCH-17.4: frequency steps inside a turn are counted and timed, and so are the retunes.
     #[test]
     fn turn_clock_times_the_turns() {
-        let c = Cfg { set: 0b011, active: 0, freq: [mhz(146) + 55_000, mhz(147), mhz(446) + 10_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let c = Cfg { set: 0b011, active: 0, freq: [mhz(146) + 55_000, mhz(147), mhz(446) + 10_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         let (mut w, mut clock) = (Watch::new(), TurnClock::new());
         let mut run = |from: u32, to: u32, clock: &mut TurnClock| {
             for t in (from..to).step_by(10) {
@@ -694,7 +718,7 @@ mod tests {
 
     /// A on 2 m and C on airband share chip 0; B on 70 cm has chip 1.
     fn cfg() -> Cfg {
-        Cfg { set: 0b111, active: 0, freq: [mhz(146) + 52_000, mhz(443) + 47_500, mhz(118) + 95_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 }
+        Cfg { set: 0b111, active: 0, freq: [mhz(146) + 52_000, mhz(443) + 47_500, mhz(118) + 95_000], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false }
     }
 
     /// APRS-21.4: after our own data frame the APRS slot keeps the shared chip and the path (held) for
@@ -761,7 +785,7 @@ mod tests {
     #[test]
     fn band_crossing_takes_the_other_chip_at_once() {
         let mut w = Watch::new();
-        let mut c = Cfg { set: 0b001, active: 0, freq: [mhz(145) + 49_500, 0, 0], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let mut c = Cfg { set: 0b001, active: 0, freq: [mhz(145) + 49_500, 0, 0], muted: 0, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         assert_eq!(w.tick(0, &c, [false; 2], false).chip, [Some(0), None]);
         c.freq[0] = mhz(446) + 47_500;
         assert_eq!(w.tick(10, &c, [false; 2], false).chip, [None, Some(0)], "70 cm: chip 1 in the same turn");
@@ -1038,7 +1062,7 @@ mod tests {
     /// alternates the receive path, and A's squelch reads open throughout, also while chip 1 has the path.
     #[test]
     fn muted_slot_stays_open_across_the_hop() {
-        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0b001, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0b001, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         let (mut w, mut hop) = (Watch::new(), Hop::new());
         let mut path = None;
         let mut paths = [0u32; 2];
@@ -1063,7 +1087,7 @@ mod tests {
     /// Muted each hop.
     #[test]
     fn muted_slot_stays_open_through_the_chips_reacquire() {
-        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0b001, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0b001, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         let (mut w, mut hop) = (Watch::new(), Hop::new());
         let (mut path, mut got) = (None, 0u32);
         for t in (0..3_000u32).step_by(10) {
@@ -1113,7 +1137,7 @@ mod tests {
     /// the path stays on A's chip and B (the other chip) is never listened to, so it is never heard.
     #[test]
     fn monitored_active_slot_holds_the_path() {
-        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0, off: 0, held: 0b001, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let c = Cfg { set: 0b011, active: 0, freq: [mhz(145) + 49_500, mhz(446) + 47_500, 0], muted: 0, off: 0, held: 0b001, prio: 0, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false };
         let (mut w, mut hop) = (Watch::new(), Hop::new());
         let mut path = None;
         for t in (0..2_000u32).step_by(10) {
@@ -1203,7 +1227,7 @@ mod sim {
     }
 
     fn aprs(set: u8, prio: u8) -> Cfg {
-        Cfg { set, active: 0, freq: [A2M, B70, APRS], muted: 0, off: 0, held: 0, prio, aprs: 0, scan: 0, first: false, swap: 0 }
+        Cfg { set, active: 0, freq: [A2M, B70, APRS], muted: 0, off: 0, held: 0, prio, aprs: 0, scan: 0, first: false, swap: 0, keep_first: false }
     }
 
     /// Decision 181's cause, and APRS-29 (beacons alone give C no priority): C without priority, sharing chip 0 with
@@ -1432,7 +1456,7 @@ mod sim {
             (sc.fast, sc.resume) = (true, Resume::Drop);
             sc.start(0, 0);
             let (mut w, mut hop) = (Watch::new(), Hop::new());
-            let mut c = Cfg { set, active: 0, freq: [mhz(144), mhz(446) + 47_500, mhz(144) + 39_000], muted: 0, off: 0, held: 0, prio, aprs: 0, scan, first: false, swap: 0 };
+            let mut c = Cfg { set, active: 0, freq: [mhz(144), mhz(446) + 47_500, mhz(144) + 39_000], muted: 0, off: 0, held: 0, prio, aprs: 0, scan, first: false, swap: 0, keep_first: false };
             let (mut started, mut ticked, mut steps, mut b, mut cturns) = (0u64, 0u64, 0u32, 0u32, 0u32);
             let (mut path, mut last_c) = (None, None);
             while ticked < 10_000 {
@@ -1479,6 +1503,62 @@ mod sim {
         assert!(!aprs_first());
         set_aprs_first(true);
         assert!(aprs_first());
+    }
+    /// GRP-1: with keep_first, B heard first keeps the speaker when A opens too, until B closes; without it, A's
+    /// audio wins (WATCH-3, unchanged).
+    #[test]
+    fn keep_first_holds_the_first_heard() {
+        let base = Cfg { set: 0b011, active: 0, freq: [mhz(118) + 95_000, mhz(446) + 6_250, 0], ..Default::default() };
+        for keep in [false, true] {
+            let c = Cfg { keep_first: keep, ..base };
+            let mut w = Watch::new();
+            let mut t = 0;
+            let mut step = |w: &mut Watch, sq: [bool; 2], n: u32| {
+                let mut o = Out::default();
+                for _ in 0..n {
+                    t += 10;
+                    o = w.tick(t, &c, sq, false);
+                }
+                o
+            };
+            // B alone opens: heard
+            let o = step(&mut w, [false, true], 50);
+            assert_eq!(o.audio, Some(1), "B heard (keep {keep})");
+            // A opens too
+            let o = step(&mut w, [true, true], 50);
+            assert_eq!(o.audio, Some(if keep { 1 } else { 0 }), "A opens while B talks (keep {keep})");
+            // B closes: A heard
+            let o = step(&mut w, [true, false], 200);
+            assert_eq!(o.audio, Some(0), "B closed: A (keep {keep})");
+        }
+    }
+
+
+    /// GRP-3: in the group watch, each chip keeps the receive path GROUP_TURN_MS while nothing is heard (not the
+    /// 150/70 ms of the watch's turns), then the other chip's turn.
+    #[test]
+    fn group_turns() {
+        let base = Cfg { set: 0b011, active: 0, freq: [mhz(118) + 95_000, mhz(446) + 6_250, 0], ..Default::default() };
+        for (keep, turn) in [(false, ACTIVE_DWELL_MS), (true, GROUP_TURN_MS)] {
+            let c = Cfg { keep_first: keep, ..base };
+            let (mut w, mut hop) = (Watch::new(), Hop::new());
+            let mut t = 0;
+            let path = |w: &mut Watch, hop: &mut Hop, t: u32| {
+                let out = w.tick(t, &c, [false, false], false);
+                hop.next(t, &out, 0)
+            };
+            let first = path(&mut w, &mut hop, t);
+            let mut changed = None;
+            while t < 2_000 {
+                t += 10;
+                if path(&mut w, &mut hop, t) != first {
+                    changed = Some(t);
+                    break;
+                }
+            }
+            let at = changed.expect("the other chip's turn");
+            assert!(at >= turn && at <= turn + 20, "keep {keep}: the path moved at {at} ms, turn {turn}");
+        }
     }
 
     /// SQL-12.4: the active, watched and tuned slots are read; the rest show an empty meter.

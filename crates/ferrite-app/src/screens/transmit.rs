@@ -460,6 +460,11 @@ impl View for Transmit {
         let s = self.slot;
         let hf = s == super::transmit::HF_SLOT;
         let secs = if app.radio.keyed.is_some() { app.now.wrapping_sub(app.radio.t0) / 1000 } else { 0 };
+        // LAY-1 (local build): keyed from Single + meter, the same page with TRANSMIT in red (not a dialled sequence)
+        if app.home_layout() == 3 && !hf && !self.dial && s == app.active && app.set.tx_view < 2 {
+            let mic = if app.set.tx_view == 1 && live.tx.keyed && live.tx.slot == s { Some(live.tx.mic) } else { None };
+            return super::meterhome::render_tx(app, lcd, cx, secs, mic);
+        }
         let (y, h) = place(s, s);
         let remote = app.remote_keyed();
         if app.dirty(1, 1 + remote as u32) {

@@ -32,6 +32,7 @@ pub mod chanscan;
 pub mod chfield;
 pub mod data;
 pub mod gpsdata;
+pub mod groupwatch;
 pub mod keys;
 pub mod lights;
 pub mod local;
@@ -254,6 +255,10 @@ impl Outbox {
     }
 }
 
+/// Local build (the owner, Nov 27, 2026: "le message, il reste 10 secondes"; Dec 1: "allonger 5 minutes"): a new
+/// page, or one picked with ▲▼, over C's small card.
+pub const PAGE_SHOW_MS: u32 = 300_000;
+
 /// What is on the screen now, so render can skip what hasn't changed.
 #[derive(Clone, Copy)]
 pub(crate) struct Drawn {
@@ -454,6 +459,14 @@ pub struct App {
     scan_hit: [Freq10; SLOTS],
     /// Slots with monitor latched (SIDE1 tap): MON on the card.
     pub(crate) monitor: u8,
+    /// GRP-1 (local build): the group watch, while it runs.
+    pub(crate) group_watch: Option<groupwatch::GroupWatch>,
+    /// SSTV-1 (local build): the picture coming in on the Decode screen (its mode and progress; the pixels are the
+    /// screen's alone).
+    /// ACARS-1 (local build): the last ACARS messages heard on the Decode screen (RAM only, gone at power off).
+
+    /// SONDE-1 (local build): the Sondes page's last frame.
+    pub(crate) sonde: screens::decode::SondeView,
     /// SQL-9.1: the slot (plus 1; 0 none) whose squelch SIDE1 held alone opened, closed when SIDE1 is let go.
     pub(crate) mon_held: u8,
     /// Quick mute (\* on home, HOME-15): slots received but never heard, a bit per slot. RAM only.
@@ -464,6 +477,8 @@ pub struct App {
     /// HOME-15.1: when \* last muted a slot (`now` as u16, low bit set; 0 none): a second \* within
     /// a second (`STAR_OFF_MS` in home.rs) turns it off instead of unmuting.
     pub(crate) star_at: u16,
+    /// 0 4 2 6 (local build): the minute of the last sweep of old pages (seconds since start / 60).
+    pub(crate) page_sweep: u16,
     out: Outbox,
     /// The channel write for the store's owner ([`App::pop_write`]): one, as every input makes at most one and
     /// the owner drains after every input.
@@ -599,10 +614,14 @@ impl App {
             heard: [0; SLOTS],
             last_rx: (0xFF, 0, 0, i16::MIN),
             monitor: 0,
+            group_watch: None,
+
+            sonde: screens::decode::SondeView { fix: None, at: 0, freq: 0, count: 0, bad: 0, cal: ferrite_core::sonde::Calib { serial: [0; 8], bytes: [0; 64], have: 0 }, temp: None, top: i32::MIN, burst: false, logged: 0, variant: 0, syncs: 0, dones: 0, audio: 0, kind: 0 },
             mon_held: 0,
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
             star_at: 0,
+            page_sweep: u16::MAX, // local build: the first tick counts the pages kept (C's card)
             out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0 },
             write: None,
             text: Buf::new(),
@@ -1072,6 +1091,10 @@ impl App {
         // screen have it whole
         use ferrite_ui::widgets as w;
         self.show_toast(head, w::fit(body, &ferrite_ui::assets::UI_12, w::toast_room(head, true)), true);
+        // local build: a decode's toast stays 0 4 4 2's time (3 to 8 s)
+        if let Some(t) = &mut self.toast {
+            t.until = self.now.wrapping_add(self.set.popup_s.clamp(3, 8) as u32 * 1000);
+        }
         if alert {
             let mut a = screens::alert::AlertInfo::NONE;
             a.event.set(body);
@@ -1434,6 +1457,88 @@ impl App {
     }
 
     /// Time passes: long presses and repeats, toasts, undo, timeouts; and the latest snapshot.
+    /// 0 4 2 6 (local build, the owner, Nov 27, 2026: "au bout de 30 minutes, hop, ça les efface"): once a minute,
+    /// the pages older than their life go from the log, read or not (the unread count with them).
+    fn page_sweep_tick(&mut self, now: u32, store: &impl ChannelStore) {
+        let min = (now / 60_000) as u16;
+        if min == self.page_sweep {
+            return;
+        }
+        // the first tick (power on) only counts the pages kept, for C's card; deleting starts with the first minute
+        let first = self.page_sweep == u16::MAX;
+        let ttl = if first { 0 } else { crate::settings::PAGE_TTL_MIN[self.set.page_ttl as usize % crate::settings::PAGE_TTL_MIN.len()] };
+        let d = store.data();
+        let secs = if ttl == 0 { u32::MAX } else { ttl * 60 };
+        let (mut kept, mut old, mut unread) = (0u16, 0u16, 0u8);
+        for i in 0..d.events() {
+            if let Some(e) = d.event(i).filter(|e| e.src == crate::data::Src::Pocsag) {
+                kept = kept.saturating_add(1);
+                if e.ago_s >= secs {
+                    old += 1;
+                    unread = unread.saturating_add(e.unread as u8);
+                }
+            }
+        }
+        if old == 0 || d.request(crate::data::Op::ClearSrcOlder(crate::data::Src::Pocsag, secs)) {
+            self.page_sweep = min;
+            self.log_unread = self.log_unread.saturating_sub(unread);
+            self.pages_unread = self.pages_unread.saturating_sub(unread); // DEC-22: the mail badge's pages
+            // local build (Dec 1, 2026): C's card counts the pages kept, as ▲▼ number them; once a minute from the
+            // log, between minutes each page heard or deleted
+            self.pages_boot = kept - old;
+        }
+        if ttl == 0 {
+            return;
+        }
+        // Local build (F4GVH, Dec 1, 2026): APRS messages older than the same life go too, ours still being sent
+        // excepted; a few a minute, oldest first (the list is newest first, so from its end).
+        for _ in 0..8 {
+            let n = d.messages();
+            let Some(k) = (0..n).rev().find(|&k| {
+                d.message(k).is_some_and(|m| m.ago_s >= secs && !matches!(m.state, crate::data::MsgState::Pending | crate::data::MsgState::Retrying(_)))
+            }) else {
+                break;
+            };
+            let m = d.message(k);
+            if !d.request(crate::data::Op::DeleteMessage(k)) {
+                break;
+            }
+            if m.is_some_and(|m| m.inbound && m.state == crate::data::MsgState::Unread) {
+                self.inbox = self.inbox.saturating_sub(1); // INBOX-3.1: one unread fewer
+            }
+        }
+    }
+
+    /// Local build: a page left the log (deleted, or the source or the whole log cleared): C's card counts the
+    /// pages kept.
+    pub(crate) fn pages_gone(&mut self, n: u16) {
+        self.pages_boot = self.pages_boot.saturating_sub(n);
+    }
+
+    /// Local build: the pages C's card counts (tests).
+    #[doc(hidden)]
+    pub fn pages_counted(&self) -> u16 {
+        self.pages_boot
+    }
+
+    /// Local build: the page over C's card: capcode, place, count (tests).
+    #[doc(hidden)]
+    pub fn page_picked(&self) -> (u32, u16, u16) {
+        self.page_pick
+    }
+
+    /// Local build: the page's text over C's card (tests).
+    #[doc(hidden)]
+    pub fn page_shown_text(&self) -> &[u8] {
+        self.page_text.as_bytes()
+    }
+
+    /// Local build: a page heard, for the card's count (tests).
+    #[doc(hidden)]
+    pub fn count_page(&mut self) {
+        self.pages_boot = self.pages_boot.saturating_add(1);
+    }
+
     pub fn tick(&mut self, now: u32, live: &LiveAll, store: &impl ChannelStore) {
         self.radio.refusals_seen = live.tx.refusals; // TX-50
         self.tick_keys(now, store);
@@ -1508,6 +1613,7 @@ impl App {
             self.show_toast(b"Watch off", b"HF needs the relay", false); // WATCH-11.2
         }
         (self.rx_mask, self.scan_mask, self.relay_mask) = (rx, scan, relay);
+        groupwatch::follow(self, rx); // GRP-2: home follows the group heard
         if let Some(t) = self.toast.filter(|t| after(now, t.until)) {
             self.toast = None;
             self.drawn.popup_gone |= t.center;
@@ -1838,9 +1944,11 @@ impl App {
     }
 
     /// The watched slots: Watch's, and C while it is the APRS slot (APRS-16, KISS-9).
-    pub(crate) fn watch_mask(&self) -> u8 {
-        if self.sstv.open {
-            return 1 << self.active; // SSTV-1: paused while the screen is open, whoever asks for the watch
+    pub fn watch_mask(&self) -> u8 {
+        if self.sstv.open || self.sonde_wanted() {
+            // SSTV-1: paused while the screen is open, whoever asks for the watch; SONDE-1: the same on the Sondes
+            // page (a hop would retune the modem's chip)
+            return 1 << self.active;
         }
         if self.low_power() {
             return 0; // PWR-24.4: the active slot alone

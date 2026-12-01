@@ -1,0 +1,59 @@
+diff a/crates/ferrite-radio/src/tests.rs b/crates/ferrite-radio/src/tests.rs	(rejected hunks)
+@@ -1488,3 +1488,57 @@ fn fsk_bench_tx_registers() {
+     let bus = b.release();
+     assert_eq!((bus.last(reg::FSK_CTRL), bus.last(reg::TONE), bus.last(reg::FSK_MODE)), (Some(0x0078), Some(0), Some(0)));
+ }
++
++/// SSB-18 (local build): chip 1's SSB receive over an FM tune: de-emphasis off (the high- and low-pass kept), the
++/// zero IF, the AFC off; an FM tune after it puts the voice filters back.
++#[test]
++fn ssb_rx_over_fm() {
++    let mut bus = RecBus::new();
++    (bus.regs[0x28], bus.regs[0x73], bus.regs[0x3D]) = (0x0B40, 0x4682, 0x2AAB);
++    let mut b = Bk4829::new(bus);
++    let fm = RxSetup { freq: mhz(28) + 50_000, narrow: true, am: false, rx_tone: 0, rx_tail: false, data: false };
++    chip::tune(&mut b, &fm);
++    chip::ssb_rx(&mut b, 1);
++    chip::rx_data(&mut b, true);
++    let bus = b.release();
++    assert_eq!((bus.last(reg::AF_FILTERS), bus.last(chip::REG_IF), bus.regs[0x73] & chip::AFC_OFF), (Some(chip::SSB_RX_AF), Some(0), chip::AFC_OFF));
++    assert_eq!(chip::SSB_RX_AF & (1 << 10 | 1 << 9), 0, "300 Hz high-pass and 3 kHz low-pass stay on");
++    let mut b = Bk4829::new(bus);
++    chip::tune(&mut b, &fm);
++    let bus = b.release();
++    assert_eq!(bus.last(reg::AF_FILTERS), Some(0), "FM again: every voice filter on");
++}
++
++/// SSB-18 v2: the SSB filters' REG_43 (the RF filter 3.0, 2.5, 2.0, 1.7 kHz, the same when weak, 6.25 kHz mode)
++/// and their names in the same order; a fine move writes only the frequency and receive on, no mute.
++#[test]
++fn ssb_filters_and_retune() {
++    assert_eq!(chip::SSB_FILTERS, [0x3658, 0x2458, 0x1258, 0x0058]);
++    assert_eq!(chip::SSB_FILTER_NAMES.len(), chip::SSB_FILTERS.len());
++    let mut b = Bk4829::new(RecBus::new());
++    chip::ssb_rx(&mut b, 3);
++    let bus = b.release();
++    assert_eq!(bus.last(reg::RF_FILTER), Some(0x0058), "1.7 kHz");
++    let mut b = Bk4829::new(RecBus::new());
++    chip::ssb_retune(&mut b, mhz(28) + 30_001);
++    let bus = b.release();
++    assert_eq!(bus.last(reg::AF_OUT), None, "the audio isn't touched");
++    assert!(bus.last(reg::POWER).is_some_and(|v| v != 0), "receive on again");
++}
++
++/// SSB-20, SSB-21: SSB's audio level is stock's start-up one; the AGC setting 0 leaves the chip's own REG_7E,
++/// 1-10 hold the gain at stock's table entries, most to least, the register's other bits kept.
++#[test]
++fn ssb_level_and_agc() {
++    let mut b = Bk4829::new(RecBus::new());
++    chip::ssb_rx(&mut b, 0);
++    let bus = b.release();
++    assert_eq!(bus.last(reg::AF_GAIN), Some(0xB3FF));
++    let was = 0x303E; // stock's start-up REG_7E: AGC running
++    assert_eq!(chip::ssb_agc(was, 0), was);
++    assert_eq!(chip::ssb_agc(was, 1), 0xB03E, "REG_13, fixed");
++    assert_eq!(chip::ssb_agc(was, 4), 0xA03E);
++    assert_eq!(chip::ssb_agc(was, 6), 0x903E);
++    assert_eq!(chip::ssb_agc(was, 8), 0x803E);
++    assert_eq!(chip::ssb_agc(was, 10), 0xF03E, "REG_14, the least");
++}

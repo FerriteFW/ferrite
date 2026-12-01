@@ -174,6 +174,11 @@ impl AcarsLive {
     pub fn clear(&self) {
         self.log.borrow_mut().clear();
     }
+
+    /// Local build (the owner, Nov 27, 2026): message `i` (0 the newest) deleted.
+    pub fn remove(&self, i: u16) -> bool {
+        self.log.borrow_mut().remove(i)
+    }
 }
 
 impl crate::App {

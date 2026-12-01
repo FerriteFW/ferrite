@@ -250,6 +250,8 @@ pub struct Sample {
     kiss: Cell<(u16, u16)>,
     heard_cleared: Cell<bool>,
     version: Cell<u32>,
+    /// Event reads (a test's count: a screen reading the log each frame shows here).
+    pub event_reads: Cell<u32>,
     /// None: no fix (GPS searching).
     pub fix: Cell<Option<Fix>>,
     /// Positions set or cleared since (`ChanWrite::PutPos`), over [`CHAN_POS`]; `no_positions` hides them all.
@@ -572,6 +574,7 @@ impl Data for Sample {
         self.logged.get() + if self.events_cleared.get() { 0 } else { EVENTS.len() as u16 }
     }
     fn event(&self, i: u16) -> Option<Event> {
+        self.event_reads.set(self.event_reads.get() + 1);
         if i >= self.events() {
             return None;
         }
@@ -582,6 +585,9 @@ impl Data for Sample {
             return Some(Event { src: Src::Dtmf, ago_s: 0, freq: mhz(146) + 52_000, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::new(), text });
         }
         let i = i - n;
+        if self.events_gone.get() & 1 << i != 0 {
+            return None;
+        }
         let (src, ago_s, freq, slot, unread, id, x, y, pos, name, text) = EVENTS[i as usize];
         let unread = unread && self.events_read.get() & 1 << i == 0;
         Some(Event { src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
@@ -759,6 +765,32 @@ impl Data for Sample {
             }
             Op::ClearLog => {
                 self.events_cleared.set(true);
+                true
+            }
+            Op::DeleteEvent(seq) => {
+                let all = self.events();
+                match (seq as u16).checked_add(1).and_then(|s| all.checked_sub(s)).and_then(|i| i.checked_sub(self.logged.get())) {
+                    Some(k) => {
+                        self.events_gone.set(self.events_gone.get() | 1 << k);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Op::ClearSrcOlder(src, secs) => {
+                for k in 0..EVENTS.len() as u16 {
+                    if EVENTS[k as usize].0 == src && self.event(k).is_some_and(|e| e.ago_s >= secs) {
+                        self.events_gone.set(self.events_gone.get() | 1 << k);
+                    }
+                }
+                true
+            }
+            Op::ClearSrc(src) => {
+                for k in 0..EVENTS.len() as u16 {
+                    if EVENTS[k as usize].0 == src {
+                        self.events_gone.set(self.events_gone.get() | 1 << k);
+                    }
+                }
                 true
             }
             Op::MessagesReadAll => {

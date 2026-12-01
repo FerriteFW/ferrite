@@ -64,6 +64,7 @@ impl Radio {
                 }
             }
             RadioCmd::Watch(m) => self.watch_set = m,
+            RadioCmd::KeepFirst(on) => self.keep_first = on,
             RadioCmd::Awake(m) => self.keep = m,
             RadioCmd::AprsSlot(m) => {
                 // APRS-55: a slot that gains or loses APRS retunes, for the receive set-up (the unkey retunes anyway).
@@ -186,6 +187,14 @@ impl Radio {
                     if si_apply(&mut self.si, o).is_err() {
                         log(b"si opts FAILED", 0);
                     }
+                    // SSB-18 v2 (local build): HF mode's filter on chip 1's SSB, straight to REG_43.
+                    if self.hf.as_ref().is_some_and(|h| !h.si && hf::is_ssb(h.mode)) && self.tuned[1].is_some_and(|(s, _)| s == HF_SLOT) {
+                        self.chip(1).write(bk4829::reg::RF_FILTER, radio_chip::SSB_FILTERS[o.am_filter as usize % 4]);
+                        // SSB-21: and its AGC setting
+                        if let Some(was) = self.agc_saved[1] {
+                            self.chip(1).write(radio_chip::REG_AGC, radio_chip::ssb_agc(was, o.am_agc));
+                        }
+                    }
                 }
             }
             RadioCmd::Shutdown => {
@@ -218,6 +227,16 @@ impl Radio {
             RadioCmd::Same(on) => self.same_on = on,
             RadioCmd::Pager(baud) => self.pager.baud = baud, // DEC-23
             RadioCmd::DtmfRx(on) => self.dtmf_on = on,
+            RadioCmd::ToneId(on) => self.tone_id = on,
+            RadioCmd::Sonde(v) => {
+                // SONDE-7: the active slot's receive set-up changes with it (the data one: no 300 Hz high-pass, no
+                // de-emphasis, for the audio decoder), so it retunes
+                let was = self.sonde_on;
+                (self.sonde_on, self.sonde_variant) = (v != 0, v.saturating_sub(1));
+                if was != self.sonde_on && self.path.keyed().is_none() {
+                    self.retune(self.active);
+                }
+            }
             RadioCmd::Beep { hz, ms } => self.beep(hz, ms).await,
             RadioCmd::Chime { sound, level } => self.chime(sound, level).await,
             RadioCmd::BootSound { at } => self.boot_sound(at).await,

@@ -65,6 +65,14 @@ pub struct SstvState {
     /// header's lines are written through the store's queue after its last rows. Slot 0 when none (slot 0 is a
     /// picture to send, never received into).
     pub ended: (u8, u16),
+    /// * pressed once on a picture (the owner, Nov 25, 2026): * again deletes it; any other key, not.
+    pub del_armed: bool,
+    /// Slots deleted and not yet erased (bit per slot): left out of the pictures meanwhile (about 2 s).
+    pub erasing: u8,
+    /// SAT-SSTV: when a leader heard on a satellite's downlink opened the screen (ms, 0: not so), and when its
+    /// picture ended: back to the pass page a while after, or soon when no picture came.
+    pub auto: u32,
+    pub auto_end: u32,
 }
 
 impl SstvState {
@@ -244,12 +252,14 @@ impl App {
                     // not ready (it should have been, SSTV-4.1): erased now, the first rows may be lost meanwhile
                     st.data().picture_erase(slot);
                 }
-                let freq = self.tuned_freq(self.active);
+                // a satellite's picture: its downlink (the active slot only waits under it)
+                let freq = self.sat_listening().unwrap_or_else(|| self.tuned_freq(self.active));
                 let h = Header::receiving(vis, self.sat_now().unwrap_or(0), freq, seq);
                 let mut bytes = [0xFFu8; ferrite_core::link::data::PROGRAM_MAX];
                 bytes.copy_from_slice(&h.encode()[..ferrite_core::link::data::PROGRAM_MAX]);
                 st.data().picture_write(DataWrite::Program { addr: sstv::slot_addr(slot), len: HEADER_LEN as u8, bytes });
                 self.sstv.rx = Some(Rx { vis, slot, lines: 0, at_ms: self.now });
+                self.sstv.erasing &= !(1 << slot);
                 self.sstv.ended = (0, 0);
                 // SSTV-2.6: a squelch closing for a moment would cut the picture: held open until it ends (not a
                 // monitor the user latched, which stays theirs)
@@ -280,6 +290,9 @@ impl App {
             }
             Event::End(whole) => {
                 self.sstv_release();
+                if self.sstv.auto != 0 {
+                    self.sstv.auto_end = self.now.max(1);
+                }
                 let Some(rx) = self.sstv.rx.take() else { return };
                 // SSTV-2.5: the decoder is back on Auto (the VIS) once the mode # picked ends; a picture # itself
                 // ended (the next mode picked) leaves the new pick
@@ -342,5 +355,51 @@ impl App {
         let Some(t) = self.sstv.tx.take() else { return };
         let (head, body) = sent_toast(t.vis, whole);
         self.show_toast(head, body, false);
+    }
+}
+
+/// SAT-SSTV: no picture this long after a leader opened the screen: back to the pass (a whistle, not a picture).
+pub const AUTO_NONE_MS: u32 = 5_000;
+/// SAT-SSTV: after its picture ended, the screen stays this long (the picture seen), then back to the pass.
+pub const AUTO_SHOW_MS: u32 = 10_000;
+
+impl App {
+    /// SAT-SSTV (the owner, Nov 25, 2026): satellite mode receiving a downlink, the SSTV screen closed: the DSP task
+    /// listens for a picture's leader beside the APRS decoder ([`ferrite_core::sstv_watch`]).
+    pub fn sat_sstv_watch(&self) -> bool {
+        !self.sstv.open && !self.low_power() && self.sat_listening().is_some()
+    }
+
+    /// SAT-SSTV: a leader heard: the SSTV screen over the pass page (satellite mode and its Doppler kept under it),
+    /// its decoder taking the slot in time for the picture's VIS. Only from the pass page itself, nothing keyed.
+    pub fn sat_sstv_leader(&mut self, _st: &impl ChannelStore) {
+        if !self.sat_sstv_watch() || !matches!(self.screen, crate::Screen::Sat(_)) || self.radio.keyed.is_some() {
+            return;
+        }
+        self.open(crate::screens::nav::Dest::Sstv);
+        self.sstv.auto = self.now.max(1);
+        self.sstv.auto_end = 0;
+        self.show_toast(b"SSTV", b"a picture is coming", false);
+    }
+
+    /// SAT-SSTV: the screen a leader opened goes back to the pass page once its picture has been seen, or when no
+    /// picture came; a key on it, or another screen, leaves it to the user.
+    pub(crate) fn sat_sstv_tick(&mut self, st: &impl ChannelStore) {
+        if self.sstv.auto == 0 {
+            return;
+        }
+        if !self.sstv.open || !matches!(self.screen, crate::Screen::Sstv(_)) || self.sstv.send.is_some() || self.sstv.tx.is_some() {
+            self.sstv.auto = 0;
+            return;
+        }
+        if self.sstv.rx.is_some() {
+            return;
+        }
+        let (since, wait) = if self.sstv.auto_end != 0 { (self.sstv.auto_end, AUTO_SHOW_MS) } else { (self.sstv.auto, AUTO_NONE_MS) };
+        if self.now.wrapping_sub(since) >= wait {
+            self.sstv.auto = 0;
+            self.sstv_close(st);
+            self.back();
+        }
     }
 }

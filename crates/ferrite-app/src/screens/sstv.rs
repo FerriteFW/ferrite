@@ -57,6 +57,16 @@ impl Sstv {
         let hs = headers(st);
         let mut v = [0u8; SLOTS as usize + 1];
         let n = views(&hs, &mut v);
+        // a picture just deleted is left out while its slot is erased
+        let gone = app.sstv.erasing;
+        let mut k = 0;
+        for i in 0..n {
+            if v[i] == VIEW_CARD || gone & 1 << v[i] == 0 {
+                v[k] = v[i];
+                k += 1;
+            }
+        }
+        let n = k.max(1);
         let at = v[..n].iter().position(|&x| x == app.sstv.view).unwrap_or(0) as i32;
         app.sstv.view = v[(at + d).rem_euclid(n as i32) as usize];
     }
@@ -209,9 +219,16 @@ impl Sstv {
             l3.set(b"OK sends, BACK goes back");
             return;
         }
-        let listening = |l: &mut Buf<40>| {
-            let f = w::freq3(app.tuned_freq(app.active));
-            let _ = ufmt::uwrite!(l, "Listening on {}, {}", ["A", "B", "C"][app.active as usize % 3], Bytes(f.as_bytes()));
+        let listening = |l: &mut Buf<40>| match app.sat_listening() {
+            // SAT-SSTV (local build): the satellite's downlink, Doppler corrected, not the slot waiting under it
+            Some(d) => {
+                let f = w::freq3(d);
+                let _ = ufmt::uwrite!(l, "Listening on SAT, {}", Bytes(f.as_bytes()));
+            }
+            None => {
+                let f = w::freq3(app.tuned_freq(app.active));
+                let _ = ufmt::uwrite!(l, "Listening on {}, {}", ["A", "B", "C"][app.active as usize % 3], Bytes(f.as_bytes()));
+            }
         };
         if let Some(rx) = app.sstv.rx.filter(|r| r.slot == v && r.lines == 0 && app.sstv.forced_vis().is_some()) {
             // SSTV-2.5: the mode # picked, waiting for its first sync (no picture yet)
@@ -286,7 +303,34 @@ impl View for Sstv {
             }
             return;
         }
+        let armed = core::mem::take(&mut app.sstv.del_armed);
+        app.sstv.auto = 0; // SAT-SSTV: a key: the user has the screen, no going back by itself
+        if e.press == LongUp {
+            app.sstv.del_armed = armed; // the release after a hold is no other key
+        }
         match (e.key, e.press) {
+            // * twice: the picture shown deleted (the owner, Nov 25, 2026), its slot erased (about 2 s)
+            (Key::Star, Short) => {
+                let v = app.sstv.view;
+                if v == VIEW_CARD || header(st, v).is_none() {
+                    return app.show_toast(b"Nothing to delete", b"", false);
+                }
+                if app.sstv.rx.is_some_and(|r| r.slot == v) {
+                    return app.show_toast(b"Still coming in", b"", false);
+                }
+                if !armed {
+                    app.sstv.del_armed = true;
+                    return app.show_toast(b"Delete picture?", b"* again", false);
+                }
+                if st.data().picture_erase(v) {
+                    app.sstv.erasing |= 1 << v;
+                    Self::step_view(app, st, 1);
+                    app.sstv.ver = app.sstv.ver.wrapping_add(1);
+                    app.show_toast(b"Picture deleted", b"", false);
+                } else {
+                    app.show_toast(b"Not deleted", b"the memory is busy", false);
+                }
+            }
             (Key::Left, Short | Repeat) => Self::step_view(app, st, -1),
             (Key::Right, Short | Repeat) => Self::step_view(app, st, 1),
             (Key::Menu, Short) => {
@@ -306,6 +350,7 @@ impl View for Sstv {
     }
 
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
+        app.sstv.auto = 0; // SAT-SSTV: the user has the screen
         match self.send {
             Some(i) => app.screen = Screen::Sstv(Sstv { send: Some((i as i32 + d).rem_euclid(SEND_MODES.len() as i32) as u8) }),
             None if app.sstv.tx.is_none() => Self::step_view(app, st, d.signum()),
@@ -315,6 +360,12 @@ impl View for Sstv {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let st = cx.store;
+        // a deleted picture's slot erased: shown again when a picture comes into it
+        for s in 0..SLOTS {
+            if app.sstv.erasing & 1 << s != 0 && header(st, s).is_none() {
+                app.sstv.erasing &= !(1 << s);
+            }
+        }
         if let Some(t) = app.sstv.tx {
             return Self::render_tx(app, lcd, st, t);
         }
@@ -367,7 +418,12 @@ impl View for Sstv {
         } else if self.send.is_some() {
             Hints::new(&[("Knob", "Mode"), ("OK", "Send"), ("BACK", "Back")])
         } else {
-            Hints::new(&[(ARROWS_LR, "Picture"), ("OK", "Send"), ("#", "Mode")])
+            if app.sstv.view == VIEW_CARD {
+                Hints::new(&[(ARROWS_LR, "Picture"), ("OK", "Send"), ("#", "Mode")])
+            } else {
+                // a picture shown: * deletes it (# still starts a mode by hand)
+                Hints::new(&[(ARROWS_LR, "Picture"), ("OK", "Send"), ("*", "Delete")])
+            }
         }
     }
 }

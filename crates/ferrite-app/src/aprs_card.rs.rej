@@ -1,0 +1,19 @@
+diff a/crates/ferrite-app/src/aprs_card.rs b/crates/ferrite-app/src/aprs_card.rs	(rejected hunks)
+@@ -328,8 +328,15 @@ impl App {
+ 
+     /// DEC-20.1: the pager card's line: the newest page's capcode and age, and on the large card its text.
+     fn page_line(&self, data: &dyn Data, large: bool, line: &mut Buf<48>) {
+-        if self.pages_boot == 0 {
+-            line.set(b"Listening for pages");
++        // local build (the owner, Dec 1, 2026): a page picked with ▲▼ (or the one shown after a delete): its
++        // capcode, its place among the pages kept and its text
++        let (cap, i, n) = self.page_pick;
++        if n > 0 && self.page_show_at.is_some_and(|t| self.now.wrapping_sub(t) < crate::PAGE_SHOW_MS) {
++            let _ = uwrite!(line, "{} {}/{}: {}", cap, i + 1, n, Txt(self.page_text.as_bytes()));
++            return;
++        }
++        if self.last_page == (0, 0) {
++            line.set(b"Listening for pages"); // local build: none heard since power on (the count is the pages kept)
+             return;
+         }
+         let (cap, at) = self.last_page;

@@ -1,0 +1,60 @@
+diff a/crates/ferrite-app/src/screens/acars.rs b/crates/ferrite-app/src/screens/acars.rs	(rejected hunks)
+@@ -405,8 +408,48 @@ impl View for Acars {
+         use Press::*;
+         let n = count(st);
+         let keep = kept(st, app.set.acars_text);
++        // local build: any other key disarms the delete (the release after a hold is no other key)
++        let armed = self.armed;
++        let me = Acars { armed: 0, ..self };
++        if e.press != LongUp && armed != 0 {
++            app.screen = Screen::Acars(me);
++        }
+         match (e.key, e.press, self.detail) {
+-            (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
++            // local build (the owner, Nov 27, 2026): on a message, # twice deletes it (the next older takes its
++            // place; none, the list); on the list, hold * twice deletes every message
++            (Key::Hash, Short, true) if self.cur.sel < n => {
++                if armed == 1 {
++                    if let Some(a) = st.data().acars() {
++                        a.remove(self.cur.sel);
++                    }
++                    app.show_toast(b"ACARS", b"deleted", false);
++                    let n = count(st);
++                    if n == 0 {
++                        app.screen = Screen::Acars(Acars { cur: Cursor::default(), detail: false, line: 0, ..me });
++                    } else {
++                        let cur = if self.cur.sel < n && keep(self.cur.sel) { self.cur } else { Cursor::first(n, &keep) };
++                        app.screen = Screen::Acars(Acars { cur, line: 0, detail: cur.sel < n && keep(cur.sel), ..me });
++                    }
++                } else {
++                    app.show_toast(b"Delete it?", b"# again", false);
++                    app.screen = Screen::Acars(Acars { armed: 1, ..me });
++                }
++            }
++            (Key::Star, Long, false) => {
++                if n == 0 {
++                    app.show_toast(b"ACARS", b"nothing to delete", false);
++                } else if armed == 2 {
++                    if let Some(a) = st.data().acars() {
++                        a.clear();
++                    }
++                    app.show_toast(b"ACARS", b"all deleted", false);
++                    app.screen = Screen::Acars(Acars { cur: Cursor::default(), ..me });
++                } else {
++                    app.show_toast(b"Delete all?", b"hold * again", false);
++                    app.screen = Screen::Acars(Acars { armed: 2, ..me });
++                }
++            }
++            (Key::Up | Key::Down, Short | Repeat, _) => me.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
+             // ACARS-3: ◀▶ step through the frequencies (the radio retunes: App::reconcile_mode)
+             (Key::Left | Key::Right, Short | Repeat, false) => {
+                 let d = if e.key == Key::Left { -1 } else { 1 };
+@@ -489,7 +532,7 @@ impl View for Acars {
+ 
+     fn hints(self, app: &App) -> Hints {
+         if self.detail {
+-            Hints::new(&[(ARROWS_LR, "Prev/next"), (ARROWS_UD, "Scroll"), ("BACK", "List")])
++            Hints::new(&[(ARROWS_LR, "Prev/next"), ("#", "Delete"), ("BACK", "List")])
+         } else {
+             Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("*", if app.set.acars_text { "All" } else { "Text only" })])
+         }

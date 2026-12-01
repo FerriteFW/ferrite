@@ -1,0 +1,26 @@
+diff a/crates/ferrite-app/src/sample.rs b/crates/ferrite-app/src/sample.rs	(rejected hunks)
+@@ -218,6 +218,8 @@ pub struct Sample {
+     dtmf: [Cell<Option<Dtmf>>; DTMF_MEMS as usize],
+     dtmf_names: [Cell<Buf<10>>; DTMF_MEMS as usize],
+     events_read: Cell<u32>,
++    /// Deleted sample events, by index past the logged ones.
++    events_gone: Cell<u32>,
+     /// Events logged since (DTMF heard, [`Sample::log_dtmf`]), newest first, ahead of the sample's.
+     logged: Cell<u16>,
+     events_cleared: Cell<bool>,
+@@ -312,6 +316,7 @@ impl Sample {
+             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
+             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
+             events_read: Cell::new(0),
++            events_gone: Cell::new(0),
+             logged: Cell::new(0),
+             events_cleared: Cell::new(false),
+             msgs_read: Cell::new(0),
+@@ -337,6 +342,7 @@ impl Sample {
+             kiss: Cell::new((0, 0)),
+             heard_cleared: Cell::new(false),
+             version: Cell::new(1),
++            event_reads: Cell::new(0),
+             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false })),
+             call: Cell::new(Some(txt("VA7FER-9"))),
+             pos_set: core::array::from_fn(|_| Cell::new(None)),

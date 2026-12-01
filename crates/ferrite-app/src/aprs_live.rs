@@ -144,6 +144,21 @@ pub const ROW_REFRESH_S: u32 = 30 * 60;
 /// APRS-4: whether a station heard now (`now_s`) gets a stored row: the first time this power-on (`last` None),
 /// when its position or comment changed and [`ROW_CHANGE_S`] have passed since its last row, or every
 /// [`ROW_REFRESH_S`] while it's heard.
+/// SAT-APRS (local build): a frame's source and its information field as text, for the satellite page's toast and
+/// the log: the printable characters, others as '.', cut to 64. None when the frame doesn't parse.
+pub fn frame_text(frame: &[u8]) -> Option<(Buf<10>, Buf<64>)> {
+    let f = Frame::parse(frame)?;
+    let mut call = Buf::<10>::new();
+    f.src.emit(&mut |c| {
+        call.push(&[c]);
+    });
+    let mut t = Buf::<64>::new();
+    for &b in f.info.iter().take(64) {
+        t.push(&[if (0x20..0x7F).contains(&b) { b } else { b'.' }]);
+    }
+    Some((call, t))
+}
+
 pub fn row_due(last: Option<u32>, changed: bool, now_s: u32) -> bool {
     match last {
         None => true,
@@ -1756,6 +1771,17 @@ mod tests {
         let mut b = [0u8; FRAME_MAX];
         let n = Frame::new(Address::from_text(src).unwrap(), Address::from_text(dest).unwrap(), &p, info).unwrap().write(&mut b).unwrap();
         (b, n)
+    }
+
+    /// SAT-APRS: a frame's source and its information field for the satellite page's toast, unprintable bytes as
+    /// '.', cut to 64; a frame that doesn't parse, None.
+    #[test]
+    fn frame_text_for_the_toast() {
+        let (b, n) = frame(b"F4GVH-7", b"APRS", &[b"ARISS"], b"=4851.20N/00220.10E-Hi\x01");
+        let (c, t) = frame_text(&b[..n]).unwrap();
+        assert_eq!(c.as_bytes(), b"F4GVH-7");
+        assert_eq!(t.as_bytes(), b"=4851.20N/00220.10E-Hi.");
+        assert!(frame_text(&[1, 2, 3]).is_none());
     }
 
     /// APRS-3: the heard list's names follow APRS 1.2's symbol tables, the alternate table's own meanings too

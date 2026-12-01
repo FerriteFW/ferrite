@@ -290,7 +290,11 @@ impl View for Options {
                     if store.data().request(op) {
                         match op {
                             // the log's: the mail badge counts messages (INBOX-3.1); an emptied log has none new (INBOX-3.2)
-                            Op::ReadAll | Op::ClearLog => (app.log_unread, app.pages_unread) = (0, 0), // DEC-22: pages are log entries
+                            Op::ReadAll => (app.log_unread, app.pages_unread) = (0, 0), // DEC-22: pages are log entries
+                            Op::ClearLog => {
+                                (app.log_unread, app.pages_unread) = (0, 0);
+                                app.pages_gone(u16::MAX); // local build: C's card counts the pages kept
+                            }
                             // INBOX-3.2: each message read takes its log entry with it (INBOX-7.1), as one read does
                             // DEC-22: and the pages among them
                             Op::MessagesReadAll => (app.log_unread, app.inbox, app.pages_unread) = (app.log_unread.saturating_sub(app.badge()), 0, 0),

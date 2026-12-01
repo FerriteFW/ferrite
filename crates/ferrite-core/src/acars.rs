@@ -535,6 +535,22 @@ impl<const N: usize, const POOL: usize> Log<N, POOL> {
         Some((m, &self.pool[m.at as usize..(m.at + m.len) as usize]))
     }
 
+    /// Local build (the owner, Nov 27, 2026): message `i` (0 the newest) deleted; the older ones move up a place,
+    /// in their order (the pool's text stays until it is written over, as an old message's does).
+    pub fn remove(&mut self, i: u16) -> bool {
+        if i >= self.count as u16 {
+            return false;
+        }
+        let at = |k: usize| (self.head as usize + N - 1 - k) % N;
+        for k in i as usize..self.count as usize - 1 {
+            self.msgs[at(k)] = self.msgs[at(k + 1)];
+        }
+        // the newest stays at head - 1; the oldest's old place drops out of the count
+        self.count -= 1;
+        self.version = self.version.wrapping_add(1);
+        true
+    }
+
     pub fn clear(&mut self) {
         let v = self.version;
         *self = Self::new();
@@ -852,6 +868,25 @@ mod tests {
         assert_eq!((m.reg(), t, m.at_s), (&b"C-GWSZ"[..], &b"SECOND"[..], 11));
         assert_eq!(l.get(1).unwrap().1, DOWN.text);
         assert!(l.get(2).is_none());
+    }
+
+    /// Local build: one message deleted, the others kept in their order (newest first); then new ones on top.
+    #[test]
+    fn log_removes_one_in_order() {
+        let mut l = L::new();
+        for (k, r) in [b"C-AAAA", b"C-BBBB", b"C-CCCC", b"C-DDDD"].into_iter().enumerate() {
+            push(&mut l, &Fields { reg: r, text: b"T", ..DOWN }, 10 + k as u32 * 100);
+        }
+        let v = l.version;
+        assert!(l.remove(1));
+        assert!(!l.remove(3), "past the end");
+        assert_ne!(l.version, v);
+        let regs: Vec<_> = (0..l.len()).map(|i| l.get(i).unwrap().0.reg().to_vec()).collect();
+        assert_eq!(regs, [b"C-DDDD".to_vec(), b"C-BBBB".to_vec(), b"C-AAAA".to_vec()]);
+        push(&mut l, &Fields { reg: b"C-EEEE", text: b"T", ..DOWN }, 900);
+        assert_eq!(l.get(0).unwrap().0.reg(), b"C-EEEE");
+        assert_eq!(l.get(3).unwrap().0.reg(), b"C-AAAA");
+        assert_eq!(l.len(), 4);
     }
 
     /// ACARS-4.3: data reports: H1 with a #-sub-label (named or not, after "- " too), and ADS-C, CPDLC and MIAM

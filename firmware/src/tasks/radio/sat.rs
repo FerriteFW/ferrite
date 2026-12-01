@@ -132,6 +132,11 @@ impl Radio {
             speaker(hear);
         }
         self.live.mode = ModeLive::Sat { rssi, open };
+        // SAT-APRS (local build): the AFSK capture follows the downlink's squelch (PWR-26.9 runs it only while the
+        // APRS slot's is open, and no slot listens in satellite mode); the UI decides whether the decoder runs.
+        if open != self.aprs_open_sent && crate::chan::DSP.try_send(ferrite_core::msg::DspCmd::Squelch(open)).is_ok() {
+            self.aprs_open_sent = open;
+        }
     }
 
     /// SAT-8: the uplink for the next key-up; keyed, the transmitting chip retuned there (to confirm on the bench:

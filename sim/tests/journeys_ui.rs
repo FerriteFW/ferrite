@@ -159,7 +159,7 @@ fn quick_menu_on_hold_star() {
     r.home();
     let keyed = |r: &mut Radio| r.take_cmds().iter().any(|c| matches!(c, RadioCmd::Transmit { on: true, .. }));
     r.hold(Key::Star);
-    for t in ["PTT A", "Reverse", "PTT B", "Night/day", "PF1", "GPS", "PF2", "Bluetooth", "Knob", "Brightness"] {
+    for t in ["PTT A", "Reverse", "PTT B", "Marine/day", "PF1", "GPS", "PF2", "Bluetooth", "Knob", "Brightness"] {
         r.expect_text(t);
     }
     let rows = |r: &mut Radio| {

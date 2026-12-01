@@ -74,6 +74,8 @@ pub enum RadioCmd {
     VoxScreen(bool),
     /// Pause watching for this many seconds (WATCH-6, WATCH-16); 0 resumes it now.
     PauseWatch(u16),
+    /// GRP-1 (local build): the group watch runs: the first slot heard keeps the speaker ([`crate::watch::Cfg::keep_first`]).
+    KeepFirst(bool),
     /// Key or unkey a slot (3 = the HF mode frequency), after the UI's checks; the Radio task checks again
     /// (TX-17) and answers in [`LiveAll::tx`].
     Transmit { slot: u8, on: bool },
@@ -155,6 +157,12 @@ pub enum RadioCmd {
     Pager(u16),
     /// DEC-6: the BK4829's DTMF detector on (0 4 3).
     DtmfRx(bool),
+    /// TONE-ID (local build): an open FM slot's carriers identified (their CTCSS or DCS on the card, 0 4 6).
+    ToneId(bool),
+    /// SONDE-1 (local build): the BK4829's FSK modem on the active slot's chip for RS41 radiosondes (the Decode
+    /// screen's Sondes page), when that slot is tuned in 400-406 MHz: 0 off, else 1 + the set-up tried (SONDE-5,
+    /// an index into `sonde::VARIANTS`).
+    Sonde(u8),
     /// HF mode: enter on a frequency and mode (as [`Param::Mode`]), retune, or leave (HF-3, HF-4). Entering
     /// powers the SI4732 up with the SSB patch and pauses watch, scan, decoders, jobs and beacons; leaving undoes
     /// all of it (HF-8). The receiver follows from frequency and mode (HF-10), and the relay from the receiver:
@@ -318,6 +326,12 @@ pub enum DspCmd {
     /// ACARS-11: the ACARS screen is open and the Radio task tuned for it: the decoder slot is the ACARS
     /// receiver's, the capture runs (the other decoders wait).
     Acars(bool),
+    /// SONDE-7 (local build): the RS41 audio decoder wanted (the Sondes page on RS41): it takes the slot after
+    /// ACARS, and the capture runs for it.
+    Sonde(bool),
+    /// SAT-SSTV (local build): satellite mode on a downlink, the SSTV screen closed: listen for a picture's leader
+    /// ([`crate::sstv_watch`]) beside the decoder running, and say so (`SSTV_LEADER`).
+    SstvWatch(bool),
 }
 
 /// PWR-26.9: how long the AFSK capture runs on after the APRS slot's squelch closes (the frame's last flags).
@@ -331,6 +345,8 @@ pub enum DecoderKind {
     Off,
     Afsk,
     Dsc,
+    /// SONDE-7 (local build): RS41 radiosonde frames from the audio, while the Sondes page is up.
+    Sonde,
 }
 
 /// Who announced it.

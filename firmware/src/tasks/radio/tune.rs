@@ -181,12 +181,15 @@ impl Radio {
             // ACARS-11: narrow AM (ACARS's 25 kHz channels; the bench decoded through NAM).
             acars::ACARS_TUNED => SlotRx { freq: f, am: true, narrow: true, ..SlotRx::DEFAULT },
             // HF mode on chip 1 (18-64 MHz): AM is the mode's own (Param::Mode 2); FM otherwise.
-            _ => SlotRx { freq: f, am: self.hf.is_some_and(|h| h.mode == 2), ..SlotRx::DEFAULT },
+            // SSB-18: USB, LSB and CW on the narrow filter.
+            _ => SlotRx { freq: f, am: self.hf.is_some_and(|h| h.mode == 2), narrow: self.hf.as_ref().is_some_and(|h| hf::is_ssb(h.mode)), ..SlotRx::DEFAULT },
         };
         // Stock's modes 6 and 7, the sub-tone detector, muted until the audio decision (`ferrite_radio::chip`).
         // CAL-12: the chip tunes the word with the factory crystal trim; everything else keeps `f`.
         // APRS-55: the APRS slot's FM receive gets the data set-up; any other tune puts the voice one back.
-        let data = (s as usize) < SLOTS && self.aprs_slots & 1 << s != 0 && !slot.am;
+        // SONDE-7 (local build): the Sondes page's slot in 400-406 MHz too (RS41 audio: 4800 baud needs the low end)
+        let sonde = self.sonde_on && s == self.active && ferrite_core::sonde::BAND.contains(&f);
+        let data = (s as usize) < SLOTS && (self.aprs_slots & 1 << s != 0 || sonde) && !slot.am;
         let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data };
         // SQL-1: stock's thresholds for this frequency and the slot's level (stock writes them at each receive
         // setup); only when they differ from what the chip has; before receive on (SQL-18.9).
@@ -311,7 +314,8 @@ impl Radio {
     /// The kept slots that are listened to (decision 111): their chip stays awake beside the hop's, and through
     /// Battery Save's sleep.
     pub(super) fn kept(&self) -> u8 {
-        self.keep & (self.watch_set | 1 << self.active) & !self.bcast_off()
+        // SONDE-1: the Sondes page's slot awake (its modem listens)
+        (self.keep | (self.sonde_on as u8) << self.active) & (self.watch_set | 1 << self.active) & !self.bcast_off()
     }
 
     /// SCAN-21: the soonest end of a fast scan step on a slot with a chip (`now_ms` time), for the main loop to
@@ -367,7 +371,7 @@ impl Radio {
         let xb = xb || self.fsk.is_some();
         // APRS-56.5: the APRS slot's squelch read every tick (10 ms), not every poll (50 ms): a packet's flags may last
         // only 100 ms
-        set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.path.keyed().is_some() || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb
+        set.count_ones() > 1 || self.aprs_slots != 0 || self.sonde.chip.is_some() || self.scans.iter().any(|s| s.running()) || self.path.keyed().is_some() || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb
     }
 
     /// A slot's setting from the UI; the chip it is on retunes on the next tick.

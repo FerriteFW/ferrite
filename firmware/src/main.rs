@@ -259,6 +259,7 @@ fn run_thread_executor(init: impl FnOnce(Spawner)) -> ! {
     init(executor.spawner());
     // SAFE-8 (decision 364): the watchdog from here, fed after every poll; SAFE-8.1's count cleared after a minute.
     hal::wdt::start();
+    hal::sentinel::start(); // HANG-WHERE (local build): a hang's address before the watchdog
     let mut settled = false;
     loop {
         let c0 = hal::time::cycles();

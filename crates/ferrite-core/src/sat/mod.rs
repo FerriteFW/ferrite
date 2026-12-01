@@ -100,6 +100,8 @@ pub enum Kind {
     Aprs = 1,
     /// Receive only: never transmits (SAT-13).
     Beacon = 2,
+    /// SAT-SSTV (local build): pictures, receive only (an SSTV downlink: UmKA-1's, the ISS's events).
+    Sstv = 3,
 }
 
 impl Kind {
@@ -108,6 +110,7 @@ impl Kind {
             Kind::Voice => "Voice",
             Kind::Aprs => "APRS",
             Kind::Beacon => "Beacon",
+            Kind::Sstv => "SSTV",
         }
     }
 }
@@ -144,12 +147,24 @@ impl Transponder {
     }
     /// Can transmit: an uplink, not a beacon.
     pub fn tx(&self) -> bool {
-        self.up != 0 && self.kind != Kind::Beacon
+        self.up != 0 && !matches!(self.kind, Kind::Beacon | Kind::Sstv)
     }
 }
 
 /// The most transponders a satellite keeps (SAT-2).
 pub const TPS: usize = 5;
+
+/// SAT-ADD (local build): receive-only downlinks this build knows for satellites Console's list may not carry: a
+/// satellite pasted with `sat add` (a TLE has no frequencies) gets its downlink here, Doppler corrected on its pass
+/// page like any other. NORAD number, downlink in 10 Hz.
+pub const KNOWN_DOWNLINKS: [(u32, crate::freq::Freq10, Kind); 1] = [
+    (57_172, 43_762_500, Kind::Sstv), // UmKA-1 (RS40S): SSTV Robot36 (and telemetry), 437.625 MHz
+];
+
+/// SAT-ADD: a receive-only transponder on `down` of a kind (FM, no uplink: it never transmits, SAT-13).
+pub const fn rx_only(down: crate::freq::Freq10, kind: Kind) -> Transponder {
+    Transponder { up: 0, down, tone: 0, arm: 0, kind }
+}
 
 /// The status the web app sends (SAT-2): active, inactive, unknown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

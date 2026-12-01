@@ -1,0 +1,18 @@
+diff a/crates/ferrite-app/src/tests.rs b/crates/ferrite-app/src/tests.rs	(rejected hunks)
+@@ -168,10 +168,12 @@ fn ram_is_small() {
+     // refusal count seen and as at the key-up (TX-50: 2 bytes, an old refusal no longer ends a key-up), 8, to 2168;
+     // SSTV's state (chapter 27a: the picture coming in and going out, the one shown, 48 bytes), 56 with padding, to 2224;
+     // the beacon mode to put back when 0 5 3 leaves Tracker (APRS-29.2: 2 bytes), 8 with padding, to 2232;
+-    // the end of the satellite screen's keep-lit window (SAT-24: 4 bytes), 8 with padding, to 2240; Pager mode's
+-    // (DEC-20, DEC-22: the APRS mode to put back, the unread pages, the pages since power-on and the newest one's
+-    // capcode and time, 15 bytes), 16 with padding, to 2256
+-    assert!(n <= 2256, "App is {n} bytes");
++    // local build: the group watch (GRP-1, GRP-2: its slots and the one heard first) and ISS auto's two times
++    // (ISS-1), 8 with padding; SONDE-1's last RS41 frame (serial, position, time, its calibration piece and counts)
++    // and SONDE-2's calibration kept (64 bytes) and temperature, 160; SONDE-4's highest point, burst and last log, 8;
++    // SONDE-5/6's modem set-up, its counts and the type, 8; v0.9.7: the end of the satellite screen's keep-lit
++    // window (SAT-24: 4 bytes), 8 with padding; v0.9.8: Pager mode's (DEC-20, DEC-22: 15 bytes), 16 with padding
++    assert!(n <= 2848, "App is {n} bytes");
+     let s = core::mem::size_of::<crate::settings::Settings>();
+     std::println!("Settings: {s} bytes");
+     assert!(s <= 512, "Settings is {s} bytes");

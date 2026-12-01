@@ -26,11 +26,14 @@ pub struct Log {
     pub filter: u8,
     /// The detail of the selected event (C2).
     pub detail: bool,
+    /// Local build (the owner, Nov 27, 2026): * pressed once (1: this event) or held once (2: every event of the
+    /// source shown): the same again deletes.
+    pub armed: u8,
 }
 
 impl Log {
     pub fn new() -> Self {
-        Log { cur: Cursor::default(), filter: 0, detail: false }
+        Log { cur: Cursor::default(), filter: 0, detail: false, armed: 0 }
     }
 
     /// DEC-22: Pages, the log on its POCSAG filter.
@@ -46,7 +49,8 @@ impl Log {
 
 /// The filter: which events show.
 fn keep<'a>(store: &'a impl ChannelStore, src: Option<Src>) -> impl Fn(u16) -> bool + 'a {
-    move |i| src.is_none_or(|s| store.data().event(i).is_some_and(|e| e.src == s))
+    // a deleted event (POCSAG's # on the Decode screen) is not there: no row for it
+    move |i| store.data().event(i).is_some_and(|e| src.is_none_or(|s| e.src == s))
 }
 
 impl View for Log {
@@ -74,28 +78,92 @@ impl View for Log {
         let n = d.events();
         let k = keep(store, self.src());
         let sel = d.event(self.cur.sel).filter(|_| k(self.cur.sel));
+        // local build: any other key disarms the delete (the release after a hold is no other key)
+        let armed = self.armed;
+        let me = Log { armed: 0, ..self };
+        if e.press != LongUp && armed != 0 {
+            app.screen = Screen::Log(me);
+        }
+        let name: &[u8] = self.src().map_or(b"Event log", |s| s.name().as_bytes());
         match (e.key, e.press) {
-            (Key::Up | Key::Down, Short | Repeat) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, store),
+            // local build (the owner, Nov 27, 2026): * twice deletes the event picked (a page, a message), the next
+            // older takes its place; hold * twice every event of the source shown (Pages: every page)
+            (Key::Star, Short) => match sel {
+                Some(ev) if armed == 1 => {
+                    if let Some(seq) = d.event_seq(self.cur.sel) {
+                        if d.request(Op::DeleteEvent(seq)) {
+                            app.log_unread = app.log_unread.saturating_sub(ev.unread as u8);
+                            if ev.src == crate::data::Src::Pocsag {
+                                app.pages_unread = app.pages_unread.saturating_sub(ev.unread as u8);
+                                app.pages_gone(1);
+                            }
+                            app.show_toast(name, b"deleted", false);
+                        }
+                    }
+                    let k = keep(store, self.src());
+                    let cur = if k(self.cur.sel) { self.cur } else { Cursor::first(d.events(), &k) };
+                    app.screen = Screen::Log(Log { cur, detail: self.detail && k(cur.sel), ..me });
+                }
+                Some(_) => {
+                    app.show_toast(b"Delete it?", b"* again", false);
+                    app.screen = Screen::Log(Log { armed: 1, ..me });
+                }
+                None => app.show_toast(name, b"nothing to delete", false),
+            },
+            (Key::Star, Long) if !self.detail => match self.src() {
+                // no source picked: the whole log (as OPTIONS' Clear the log)
+                None if n == 0 => app.show_toast(name, b"nothing to delete", false),
+                None if armed == 2 => {
+                    if d.request(Op::ClearLog) {
+                        (app.log_unread, app.pages_unread) = (0, 0);
+                        app.pages_gone(u16::MAX);
+                        app.show_toast(name, b"all deleted", false);
+                    }
+                    app.screen = Screen::Log(Log { cur: Cursor::default(), ..me });
+                }
+                None => {
+                    app.show_toast(b"Delete all?", b"hold * again", false);
+                    app.screen = Screen::Log(Log { armed: 2, ..me });
+                }
+                Some(_) if sel.is_none() && Cursor::first(n, &k).sel >= n => app.show_toast(name, b"nothing to delete", false),
+                Some(src) if armed == 2 => {
+                    let unread = (0..n.min(400)).filter(|&i| d.event(i).is_some_and(|e| e.src == src && e.unread)).count() as u8;
+                    if d.request(Op::ClearSrc(src)) {
+                        app.log_unread = app.log_unread.saturating_sub(unread);
+                        if src == crate::data::Src::Pocsag {
+                            app.pages_unread = 0;
+                            app.pages_gone(u16::MAX);
+                        }
+                        app.show_toast(name, b"all deleted", false);
+                    }
+                    app.screen = Screen::Log(Log { cur: Cursor::default(), ..me });
+                }
+                Some(_) => {
+                    app.show_toast(b"Delete all?", b"hold * again", false);
+                    app.screen = Screen::Log(Log { armed: 2, ..me });
+                }
+            },
+            (Key::Up | Key::Down, Short | Repeat) => me.knob(app, if e.key == Key::Up { -1 } else { 1 }, store),
             (Key::Left | Key::Right, Short | Repeat) if !self.detail => {
                 // INBOX-9: filter by source
                 let filter = (self.filter as i32 + if e.key == Key::Right { 1 } else { -1 }).rem_euclid(Src::ALL.len() as i32 + 1) as u8;
-                let s = Log { filter, ..self };
+                let s = Log { filter, ..me };
                 app.screen = Screen::Log(Log { cur: Cursor::first(n, &keep(store, s.src())), ..s });
             }
-            (Key::Left | Key::Right, Short | Repeat) => self.knob(app, if e.key == Key::Right { 1 } else { -1 }, store),
+            (Key::Left | Key::Right, Short | Repeat) => me.knob(app, if e.key == Key::Right { 1 } else { -1 }, store),
             (Key::Menu, Short) if !self.detail && sel.is_some() => {
                 d.request(Op::Read(self.cur.sel));
                 if let Some(e) = sel {
                     app.event_read(&e); // INBOX-7, DEC-22
                 }
-                app.screen = Screen::Log(Log { detail: true, ..self });
+                app.screen = Screen::Log(Log { detail: true, ..me });
             }
             // INBOX-10: Go
             (Key::Hash, Short) => match sel {
                 Some(e) if e.freq != 0 => app.go_freq(e.freq),
                 _ => {}
             },
-            (Key::Exit, Short) if self.detail => app.screen = Screen::Log(Log { detail: false, ..self }),
+            (Key::Exit, Short) if self.detail => app.screen = Screen::Log(Log { detail: false, ..me }),
             (Key::Exit, Short) => app.back(),
             _ => {}
         }
@@ -110,7 +178,7 @@ impl View for Log {
                 app.event_read(&e); // INBOX-7, DEC-22
             }
         }
-        app.screen = Screen::Log(Log { cur, ..self });
+        app.screen = Screen::Log(Log { cur, armed: 0, ..self });
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
@@ -190,7 +258,7 @@ impl View for Log {
 
     fn hints(self, _: &App) -> Hints {
         if self.detail {
-            Hints::new(&[(ARROWS_UD, "Next"), ("#", "Go"), ("BACK", "List")])
+            Hints::new(&[(ARROWS_UD, "Next"), ("#", "Go"), ("*", "Delete")])
         } else {
             Hints::new(&[("OK", "Open"), ("#", "Go"), (ARROWS_LR, "Source")])
         }
@@ -381,6 +449,19 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
             add("Waypoint", e.name.as_bytes());
             add("Arrival", e.text.as_bytes());
         }
+        Src::Acars => {
+            add("Aircraft", e.name.as_bytes());
+            add("Label", &super::decode::acars_label(e.x));
+            if e.y == 0 {
+                add("Check", b"failed: may be wrong");
+            }
+            body = e.text.as_bytes();
+        }
+        Src::Sonde => {
+            add("Serial", e.name.as_bytes());
+            add("Height", ferrite_ui::v!(b, "{} m", e.x));
+            add("Climb", e.text.as_bytes());
+        }
     }
     if let Some(p) = e.pos {
         let mut pb = Buf::<32>::new();
@@ -426,6 +507,8 @@ impl Event {
             Src::Dtmf => b"DTMF sequence",
             Src::Selcall => b"Selcall",
             Src::Gps => b"Waypoint arrival",
+            Src::Sonde => b"Radiosonde (RS41)",
+            Src::Acars => b"ACARS (aircraft)",
         }
     }
 }

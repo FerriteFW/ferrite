@@ -1619,16 +1619,27 @@ fn clock_set_by_hand() {
     assert_eq!(t.app.take_clock_set(), None);
 }
 
-/// DEC-7: 0 4 4 Popups is a real setting, # puts it back on.
+/// DEC-7: 0 4 4 1 Popups is a real setting, # puts it back on; 0 4 4 2 their time, 3 to 8 s, 5 by default.
 #[test]
 fn popups_setting() {
     use crate::screens::groups::{change, reset};
     let mut t = T::new();
     assert!(t.app.set.popups, "on by default");
-    change(&mut t.app, &[4, 4], 1);
+    change(&mut t.app, &[4, 4, 1], 1);
     assert!(!t.app.set.popups);
-    reset(&mut t.app, &[4, 4]);
+    reset(&mut t.app, &[4, 4, 1]);
     assert!(t.app.set.popups);
+    assert_eq!(t.app.set.popup_s, 5);
+    for _ in 0..10 {
+        change(&mut t.app, &[4, 4, 2], 1);
+    }
+    assert_eq!(t.app.set.popup_s, 8, "stops at 8");
+    for _ in 0..10 {
+        change(&mut t.app, &[4, 4, 2], -1);
+    }
+    assert_eq!(t.app.set.popup_s, 3, "stops at 3");
+    reset(&mut t.app, &[4, 4, 2]);
+    assert_eq!(t.app.set.popup_s, 5);
 }
 
 /// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
@@ -2269,6 +2280,7 @@ fn counter_readback() {
 #[test]
 fn card_hint_readback() {
     let mut t = T::new();
+    t.app.slots[0].cfg.rx_tone = 1000; // a tone slot (TONE-ID: an open slot's code is a box, its state RX)
     t.live.slots[0].squelch_open = true;
     t.wait(100);
     assert!(!line_of(&t, "card A").contains("hint="));
@@ -2723,6 +2735,7 @@ fn aprs_mute_follows_the_setting_and_star() {
 #[test]
 fn card_shows_dtmf_heard() {
     let mut t = T::new();
+    t.app.slots[0].cfg.rx_tone = 1000; // a tone slot: its hint is a state (TONE-ID)
     assert!(t.app.settings().dtmf_rx && t.app.dtmf_wanted());
     t.live.slots[0].squelch_open = true;
     t.live.slots[0].heard_tone = 885;

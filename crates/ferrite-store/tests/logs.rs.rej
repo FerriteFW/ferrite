@@ -1,0 +1,138 @@
+diff a/crates/ferrite-store/tests/logs.rs b/crates/ferrite-store/tests/logs.rs	(rejected hunks)
+@@ -894,3 +920,136 @@ fn heard_shows_every_message_the_log_only_ours() {
+     s.extra.aprs.receive(&[], 3_700, me, &cfg);
+     assert_eq!(line(b"VA7FER-1").2, Some(600 - (3_700 - 280) / 60));
+ }
++
++/// Local build (the owner, Nov 27, 2026): Pages (0 4 2 1, the log on its POCSAG filter): * twice deletes the page
++/// picked, hold * twice every page; the other sources stay; a key between disarms.
++#[test]
++fn pages_delete_one_and_all() {
++    use ferrite_app::screens::nav::Dest;
++    use ferrite_core::keys::Key;
++    use ferrite_core::msg::LiveAll;
++    let s = mount(SimFlash::new());
++    assert!(s.log(&ev(Src::Aprs, 1)));
++    for n in 0..3 {
++        assert!(s.log(&ev(Src::Pocsag, n)));
++    }
++    let pages = |s: &Store| (0..s.events()).filter(|&i| s.event(i).is_some_and(|e| e.src == Src::Pocsag)).count();
++    let mut a = app();
++    let live = LiveAll::default();
++    let mut t = 1000u32;
++    let mut press = |a: &mut App, k: Key, ms: u32| {
++        a.key_down(k, t, &s);
++        let end = t + ms;
++        while t < end {
++            t += 10;
++            a.tick(t, &live, &s);
++        }
++        a.key_up(k, t, &s);
++        t += 50;
++        a.tick(t, &live, &s);
++    };
++    press(&mut a, Key::Exit, 100); // wake
++    a.open(Dest::Pages);
++    let mut fb = ferrite_ui::fb::FrameBuffer::new();
++    a.render(&mut fb, &live, &Default::default(), &s);
++    press(&mut a, Key::Star, 100);
++    assert_eq!(pages(&s), 3, "once: asks");
++    press(&mut a, Key::Down, 100);
++    press(&mut a, Key::Star, 100);
++    assert_eq!(pages(&s), 3, "disarmed: asks again");
++    press(&mut a, Key::Star, 100);
++    assert_eq!(pages(&s), 2, "twice: deleted");
++    press(&mut a, Key::Star, 800);
++    assert_eq!(pages(&s), 2, "hold once: asks");
++    press(&mut a, Key::Star, 800);
++    assert_eq!(pages(&s), 0, "hold twice: every page");
++    assert!((0..s.events()).any(|i| s.event(i).is_some_and(|e| e.src == Src::Aprs)), "APRS kept");
++}
++
++/// Local build (0 4 2 6, the owner, Nov 27, 2026): pages older than their life go by themselves once a minute,
++/// read or not; younger pages and the other sources stay; Off keeps them.
++#[test]
++fn pages_go_after_their_life() {
++    use ferrite_core::msg::LiveAll;
++    let s = mount(SimFlash::new());
++    let mut old = ev(Src::Pocsag, 1);
++    old.ago_s = 40 * 60;
++    let mut young = ev(Src::Pocsag, 2);
++    young.ago_s = 5 * 60;
++    let mut aprs = ev(Src::Aprs, 3);
++    aprs.ago_s = 50 * 60;
++    for e in [&aprs, &old, &young] {
++        assert!(s.log(e));
++    }
++    let pages = |s: &Store| (0..s.events()).filter(|&i| s.event(i).is_some_and(|e| e.src == Src::Pocsag)).count();
++    let live = LiveAll::default();
++    let mut a = app();
++    a.count_page();
++    a.count_page();
++    a.settings_mut().page_ttl = 0; // Off
++    a.tick(120_000, &live, &s);
++    assert_eq!(pages(&s), 2, "Off: kept");
++    a.settings_mut().page_ttl = 4; // 30 min
++    a.tick(180_000, &live, &s);
++    assert_eq!(pages(&s), 1, "the page 40 min old gone");
++    assert_eq!(a.pages_counted(), 1, "C's card counts the page kept");
++    assert!(s.event(0).is_some_and(|e| e.src == Src::Pocsag && e.ago_s < 30 * 60), "the young one stays");
++    assert!((0..s.events()).any(|i| s.event(i).is_some_and(|e| e.src == Src::Aprs)), "APRS kept, however old");
++}
++
++/// Local build (0 4 2 6, the owner, Dec 1, 2026): APRS messages older than the pages' life go too, read or not,
++/// the inbox count with them; a young one stays, and ours still being sent stays however old.
++#[test]
++fn aprs_messages_go_after_their_life() {
++    use ferrite_core::msg::LiveAll;
++    let s = mount(SimFlash::new());
++    assert!(s.message_in(true, b"F1AAA", b"old one", 40 * 60));
++    assert!(s.message_in(true, b"F1BBB", b"young one", 5 * 60));
++    assert!(s.message_in(false, b"F1CCC", b"ours pending", 50 * 60));
++    assert_eq!(s.messages(), 3);
++    let live = LiveAll::default();
++    let mut a = app();
++    a.set_inbox(2, 0);
++    a.settings_mut().page_ttl = 0; // Off
++    a.tick(120_000, &live, &s);
++    assert_eq!(s.messages(), 3, "Off: kept");
++    a.settings_mut().page_ttl = 4; // 30 min
++    a.tick(180_000, &live, &s);
++    let texts: std::vec::Vec<_> = (0..s.messages()).filter_map(|i| s.message(i)).map(|m| m.text.as_bytes().to_vec()).collect();
++    assert!(!texts.contains(&b"old one".to_vec()), "the 40 min old message gone: {texts:?}");
++    assert!(texts.contains(&b"young one".to_vec()) && texts.contains(&b"ours pending".to_vec()), "{texts:?}");
++    assert_eq!(a.badge(), 1, "the envelope one fewer");
++}
++
++/// Local build (the owner, Dec 1, 2026): on C in Pager mode ▼ steps to older pages, ▲ to newer, with the place
++/// among the pages kept; ◀ twice deletes the one shown (the log loses it, the badge its unread), the next older
++/// one taking its place.
++#[test]
++fn pages_browsed_and_deleted_on_c() {
++    let s = mount(SimFlash::new());
++    for (k, t) in [(1u32, &b"first"[..]), (2, b"second"), (3, b"third")] {
++        let mut e = ev(Src::Pocsag, k);
++        e.text = Buf::from(t);
++        e.unread = true;
++        assert!(s.log(&e));
++    }
++    assert!(s.log(&ev(Src::Aprs, 9)));
++    let mut a = app();
++    let shown = |a: &App| (a.page_picked(), a.page_shown_text().to_vec());
++    a.page_step(&s, true); // the first ▼ shows the newest
++    assert_eq!(shown(&a), ((3, 0, 3), b"third".to_vec()));
++    a.page_step(&s, true);
++    assert_eq!(shown(&a), ((2, 1, 3), b"second".to_vec()));
++    a.page_step(&s, true);
++    a.page_step(&s, true); // past the oldest: stays
++    assert_eq!(shown(&a), ((1, 2, 3), b"first".to_vec()));
++    a.page_step(&s, false);
++    assert_eq!(shown(&a), ((2, 1, 3), b"second".to_vec()));
++    a.page_delete(&s);
++    assert_eq!(s.events(), 4, "one ◀ asks first");
++    a.page_delete(&s);
++    let pages: std::vec::Vec<_> = (0..s.events()).filter_map(|i| s.event(i)).filter(|e| e.src == Src::Pocsag).map(|e| e.text.as_bytes().to_vec()).collect();
++    assert_eq!(pages, [b"third".to_vec(), b"first".to_vec()], "the second page gone");
++    assert_eq!(shown(&a), ((1, 1, 2), b"first".to_vec()), "the next older in its place");
++    assert!((0..s.events()).any(|i| s.event(i).is_some_and(|e| e.src == Src::Aprs)), "other sources stay");
++}

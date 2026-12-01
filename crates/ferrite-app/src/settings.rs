@@ -100,8 +100,17 @@ pub const AGC_MAX: u8 = 10;
 /// 0 1 3's choices: Off, then every 1 to 5 s (the priority check's period, SCAN).
 pub const SCAN_PRIOS: u8 = 6;
 pub const UNITS: [&str; 3] = ["Metric", "Imperial", "Nautical"];
-pub const LAYOUTS: [&str; 3] = ["Watch", "Single + scope", "Watch + activity"];
-pub const THEMES: [&str; 4] = ["Dark", "Daylight", "Night red", "Cyberpunk"];
+/// LAY-1 (local build, the owner, Nov 25, 2026): Single + meter, one slot under a big S-meter, the last decoded
+/// message under it.
+pub const LAYOUTS: [&str; 4] = ["Watch", "Single + scope", "Watch + activity", "Single + meter"];
+/// 0 7 3 5 (local build): the Single + meter home's S-meter.
+/// 0 7 3 6 (local build): keyed from Single + meter.
+pub const TX_VIEWS: [&str; 3] = ["Full", "Mic", "Classic"];
+pub const METER_STYLES: [&str; 12] = ["Cream", "Black", "Blue bars", "Yellow", "Theme", "Theme bars", "VU white", "VU blue", "VU black", "Bar light", "Bar dark", "CB LED"];
+/// THM-1, THM-2 (local build): Yaesu and Kenwood after the four of 0.9.5, whose numbers stay as they were.
+/// THM-5 (local build, Nov 25, 2026): Yellow, Orange and the two LCDs after Kenwood.
+/// THM-6: Sky LCD (navy on sky blue, the AR-DV10's look) after them.
+pub const THEMES: [&str; 13] = ["Dark", "Daylight", "Marine", "Cyberpunk", "Yaesu", "Kenwood", "Yellow/black", "Orange", "Green LCD", "Orange LCD", "Sky LCD", "Graphite", "Emerald"];
 pub const PIN_MODES: [&str; 3] = ["Off", "At power on", "Power on + unlock"];
 pub const ON_OFF: [&str; 2] = ["Off", "On"];
 /// Power-on message (0 7 3 2): what the logo screen shows under the version (BOOT-9).
@@ -116,6 +125,9 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
 pub const PAGER_SPEEDS: [&str; 2] = ["1200", "2400"];
+/// 0 4 2 6 (local build): the pages' life, and its minutes (0: kept until the log's ring turns).
+pub const PAGE_TTLS: [&str; 5] = ["Off", "1 min", "5 min", "15 min", "30 min"];
+pub const PAGE_TTL_MIN: [u32; 5] = [0, 1, 5, 15, 30];
 pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
 pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
@@ -374,6 +386,12 @@ pub struct Settings {
     /// (home). Set only as the radio turns off, so it costs no write of its own. Stored at the record's end: an
     /// older record reads 0, home.
     pub resume_tool: u8,
+    /// 0 4 2 6 (local build, the owner, Nov 27, 2026): pages older than this go by themselves, an index into
+    /// [`PAGE_TTLS`] (Off, 1, 5, 15 or 30 min: the owner's four, and Off); stored after [`Settings::resume_tool`].
+    pub page_ttl: u8,
+    /// Local build (the owner, Nov 27, 2026): C's card in Pager mode names it "POCSAG" (true) or shows the
+    /// frequency; V/M on C swaps them. Stored after [`Settings::page_ttl`].
+    pub pager_name: bool,
 }
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
@@ -413,6 +431,7 @@ pub const WAKE_ON: [&str; 3] = ["Keys", "Keys and RX", "Keys, RX and TX"];
 /// The daylight theme's index in [`THEMES`] (HOME-17: the quick menu's PTT B steps to it after night red).
 pub const DAYLIGHT: u8 = 1;
 /// The night red theme's index in [`THEMES`] (DISP-23: its own brightness).
+/// THM-4 (local build): Marine is in night red's place: the quick menu's PTT B and the own brightness go to it.
 pub const NIGHT_RED: u8 = 2;
 /// 0 7 4 5's values.
 /// 0 6 1 (GPS-1): the stored values. Off and On are the old on/off byte's 0 and 1 (GPS-1.4: a radio keeps its
@@ -614,6 +633,13 @@ impl Settings {
         mcu_fixed: false,
         sq_soft: false,
         mic_v2: true,
+        smeter_mix: false,
+        iss_auto: false,
+        popup_s: 5,
+        auto_sat: 25544,
+        auto_sstv: false,
+        meter_style: 0,
+        tx_view: 0,
         acars_freq: 0,
         acars_text: false,
         sq_chip_old: false,
@@ -626,6 +652,8 @@ impl Settings {
         tracker: false,
         kiss_via: 2,
         resume_tool: 0,
+        page_ttl: 4,
+        pager_name: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -686,6 +714,19 @@ impl Settings {
         }
         if !LPM_BELOW.contains(&self.lpm_below) {
             self.lpm_below = Self::DEFAULT.lpm_below; // PWR-24.1: an older record's zero
+        }
+        // local build: a damaged record's popup time, home layout, meter face and transmit view (fuzzing, 0.9.7)
+        if !(3..=8).contains(&self.popup_s) {
+            self.popup_s = Self::DEFAULT.popup_s;
+        }
+        if self.layout as usize >= LAYOUTS.len() {
+            self.layout = Self::DEFAULT.layout;
+        }
+        if self.meter_style as usize >= METER_STYLES.len() {
+            self.meter_style = Self::DEFAULT.meter_style;
+        }
+        if self.tx_view as usize >= TX_VIEWS.len() {
+            self.tx_view = Self::DEFAULT.tx_view;
         }
     }
 

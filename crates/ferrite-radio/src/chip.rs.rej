@@ -1,0 +1,69 @@
+diff a/crates/ferrite-radio/src/chip.rs b/crates/ferrite-radio/src/chip.rs	(rejected hunks)
+@@ -78,6 +78,67 @@ pub fn retune_light<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
+     bk.rx_on();
+ }
+ 
++/// SSB-18 (local build): REG_3D, the IF, as the BK4819's open firmwares set it for USB (0: zero IF, baseband
++/// audio). The chip's own value is read before and written back when SSB ends (the Radio task's `if_saved`).
++pub const REG_IF: u8 = 0x3D;
++pub const SSB_IF: u16 = 0;
++/// SSB-18: REG_2B for SSB receive (1 = off): de-emphasis off (it would dull the voice); the 300 Hz high-pass and
++/// the 3 kHz low-pass stay on, as a speech filter.
++pub const SSB_RX_AF: u16 = 1 << 8;
++/// SSB-18: the AF route (REG_47 bits 11:8) for chip 1's SSB receive: 5, baseband 2 (USB, as the BK4819's open
++/// firmwares use it); LSB tries 4, baseband 1 (unverified on the air).
++pub const SSB_ROUTE_USB: u8 = 5;
++pub const SSB_ROUTE_LSB: u8 = 4;
++
++/// SSB-18 v2: REG_43 for SSB receive, by HF mode's filter index (0 widest): the RF filter (bits 14:12, the same
++/// when the signal is weak, bits 11:9) at 3.0, 2.5, 2.0 and 1.7 kHz, the 6.25 kHz mode (bits 5:4 = 1), bit 3 set
++/// and AFTxLPF2 1 as the BK4819's open firmwares' narrowest set-up (`BK4819_SetFilterBandwidth`).
++pub const SSB_FILTERS: [u16; 4] = [ssb_filter(3), ssb_filter(2), ssb_filter(1), ssb_filter(0)];
++/// The SSB filters' names, in [`SSB_FILTERS`]'s order (the HF screen shows them).
++pub const SSB_FILTER_NAMES: [&str; 4] = ["3 kHz", "2.5 kHz", "2 kHz", "1.7 kHz"];
++
++const fn ssb_filter(rf: u16) -> u16 {
++    rf << 12 | rf << 9 | 1 << 6 | 1 << 4 | 1 << 3
++}
++
++/// SSB-18: after an FM [`tune_rest`], the SSB receive set-up: the speech filters, the zero IF and the SSB filter
++/// (`filter`, an index into [`SSB_FILTERS`]). The audio route is set apart, with the unmute ([`SSB_ROUTE_USB`]).
++/// SSB-20 (local build): REG_48 in SSB: Gain2 +3.5 dB, DAC 15 (stock's own start-up value), 8 dB over
++/// [`bk4829::AF_GAIN_RX`]: the baseband route comes out quieter than the FM demodulator. The next FM or AM tune
++/// writes the usual level back (each receive setup writes it).
++pub const SSB_AF_GAIN: u16 = 0xB3FF;
++/// SSB-21 (local build): REG_7E, the AGC: bit 15 set holds the gain fixed at the table entry in bits 14:12 (3 is
++/// REG_13, stock's most; 2 REG_12, 1 REG_11, 0 REG_10, 7 REG_14, its least), clear lets the AGC run.
++pub const REG_AGC: u8 = 0x7E;
++/// SSB-21: REG_7E for HF mode's AGC setting `level` on chip 1's SSB, from the chip's own value `was`: 0 the AGC
++/// as the chip had it; 1-10 a fixed gain from stock's own gain table, 1 the most (1-2 REG_13, 3-4 REG_12, 5-6
++/// REG_11, 7-8 REG_10, 9-10 REG_14). The register's other bits kept.
++pub const fn ssb_agc(was: u16, level: u8) -> u16 {
++    let index: u16 = match level {
++        0 => return was,
++        1 | 2 => 3,
++        3 | 4 => 2,
++        5 | 6 => 1,
++        7 | 8 => 0,
++        _ => 7,
++    };
++    (was & !(1 << 15 | 7 << 12)) | 1 << 15 | index << 12
++}
++
++pub fn ssb_rx<B: Bus>(bk: &mut Bk4829<B>, filter: u8) {
++    bk.write(bk4829::reg::AF_FILTERS, SSB_RX_AF);
++    bk.write(REG_IF, SSB_IF);
++    bk.write(bk4829::reg::RF_FILTER, SSB_FILTERS[filter as usize % SSB_FILTERS.len()]);
++    bk.write(bk4829::reg::AF_GAIN, SSB_AF_GAIN); // SSB-20
++}
++
++/// SSB-18 v2: a move within SSB on a chip already receiving it (HF mode's tuning knob): the new frequency word and
++/// receive on again, nothing muted (as satellite mode's Doppler retune), so a 10 Hz step doesn't click.
++pub fn ssb_retune<B: Bus>(bk: &mut Bk4829<B>, word: Freq10) {
++    bk.set_freq(word * 10);
++    bk.rx_on();
++}
++
+ /// BCR-23.2 (ferrite#179): beside a broadcast, a receiving chip's watch turn to a slot set up otherwise (another
+ /// bandwidth, AM against NAM, a sub-tone, tail elimination, the APRS data set-up): muted, the frequency, then only
+ /// the set-up that differs from `was` (REG_43, the demodulator and REG_2B), the thresholds `sq` when they changed,

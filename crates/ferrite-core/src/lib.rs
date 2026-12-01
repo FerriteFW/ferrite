@@ -63,10 +63,12 @@ pub mod rxsleep;
 pub mod same;
 pub mod same_rx;
 pub mod sat;
+pub mod sonde;
 pub mod scan;
 pub mod settle;
 pub mod softsq;
 pub mod sstv;
+pub mod sstv_watch;
 /// The SSTV codec, for the App and the firmware.
 pub use usstv;
 pub mod aprssq;

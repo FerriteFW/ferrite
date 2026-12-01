@@ -832,6 +832,32 @@ fn delete_one_message() {
     assert_eq!(s.message(0).unwrap().text.as_bytes(), b"n518");
 }
 
+/// POCSAG (the owner, Nov 25, 2026): one event deleted by its sequence number, then every POCSAG page; the marks
+/// survive a power cycle, the other sources stay, and a page logged after still shows.
+#[test]
+fn events_delete_one_and_by_source() {
+    let s = mount(SimFlash::new());
+    for n in 0..4 {
+        assert!(s.log(&ev(Src::Pocsag, n)));
+    }
+    assert!(s.log(&ev(Src::Aprs, 9)));
+    let s = cycle(s);
+    // newest first: 0 APRS, 1..4 the pages 3, 2, 1, 0
+    let seq = s.event_seq(2).unwrap();
+    assert!(s.request(Op::DeleteEvent(seq)));
+    assert!(s.event(2).is_none(), "gone");
+    let s = cycle(s);
+    assert!(s.event(2).is_none(), "and stays gone");
+    let pages = |s: &Store| (0..s.events()).filter(|&i| s.event(i).is_some_and(|e| e.src == Src::Pocsag)).count();
+    assert_eq!(pages(&s), 3);
+    assert!(s.request(Op::ClearSrc(Src::Pocsag)));
+    let s = cycle(s);
+    assert_eq!(pages(&s), 0);
+    assert!(s.event(0).is_some_and(|e| e.src == Src::Aprs), "APRS stays");
+    assert!(s.log(&ev(Src::Pocsag, 7)));
+    assert_eq!(pages(&s), 1, "a new page shows");
+}
+
 /// A Discord report on 0.9.7 (three radios on one base call, Ferrite VA7FER-2): frames through the firmware APRS
 /// task's path (the APRS task, the heard row, the inbox and the event log), then the station screen as it is shown.
 /// APRS-28, APRS-28.1 (ferrite#184): the Message line is the newest message the station was heard sending, to

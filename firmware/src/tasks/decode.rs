@@ -10,11 +10,11 @@
 //!   event log, the inbox and, with popups on, a toast (DEC-4, DEC-7).
 
 use super::dsp::PAGES;
-use crate::chan::RADIO;
+use crate::chan::{DSP, RADIO};
 use crate::store::Store;
 use ferrite_app::data::{Event, Src};
 use ferrite_app::App;
-use ferrite_core::msg::{LiveAll, RadioCmd, SameDecoded};
+use ferrite_core::msg::{DspCmd, LiveAll, RadioCmd, SameDecoded};
 use ferrite_ui::text::Buf;
 
 pub struct Decode {
@@ -22,15 +22,29 @@ pub struct Decode {
     same: Option<bool>,
     pager: Option<u16>,
     dtmf: Option<bool>,
+    tone_id: Option<bool>,
+    sonde: Option<u8>,
+    sonde_dsp: Option<bool>,
+    /// SONDE-7: what the Radio task was told of the Sondes page (its squelch held open).
+    sonde_page: Option<bool>,
+    /// SAT-SEED: the built-in satellites added (or nothing left to add), and the last step's time.
+    seeded: bool,
+    seed_at: u32,
 }
 
 impl Decode {
     pub const fn new() -> Self {
-        Decode { same: None, pager: None, dtmf: None }
+        Decode { same: None, pager: None, dtmf: None, tone_id: None, sonde: None, sonde_dsp: None, sonde_page: None, seeded: false, seed_at: 0 }
     }
 
     /// One turn of the UI task's loop.
     pub fn poll(&mut self, app: &mut App, store: &Store, live: &LiveAll) {
+        // SAT-SEED (local build): the satellites this build adds (UMKA-1), a step every 2 s until done
+        let now = embassy_time::Instant::now().as_millis() as u32;
+        if !self.seeded && now.wrapping_sub(self.seed_at) >= 2000 {
+            self.seed_at = now;
+            self.seeded = ferrite_app::sat::seed_sats(store);
+        }
         let same = app.same_wanted(); // PWR-24: off in Low Power Mode
         if self.same != Some(same) && RADIO.try_send(RadioCmd::Same(same)).is_ok() {
             self.same = Some(same);
@@ -43,6 +57,41 @@ impl Decode {
         let pager = if app.pager_wanted(live) { app.pager_baud() } else { 0 };
         if self.pager != Some(pager) && RADIO.try_send(RadioCmd::Pager(pager)).is_ok() {
             self.pager = Some(pager);
+        }
+        let tone_id = app.tone_id_wanted(); // TONE-ID (local build)
+        if self.tone_id != Some(tone_id) && RADIO.try_send(RadioCmd::ToneId(tone_id)).is_ok() {
+            self.tone_id = Some(tone_id);
+        }
+        // SONDE-1 (local build): the RS41 modem while the Sondes page is up, and its frames
+        let sonde = app.sonde_cmd();
+        // SONDE-7: the squelch open while the page is up, whatever sonde type is chosen (the owner, Nov 25, 2026: on
+        // M10 the beeps stopped, the squelch shut as RS41's decoder let it go)
+        let page = app.page_monitor_wanted(); // the Sondes page, and the POCSAG page (POCSAG-SQL)
+        if self.sonde_page != Some(page) && RADIO.try_send(app.sonde_monitor(page)).is_ok() {
+            self.sonde_page = Some(page);
+        }
+        if self.sonde != Some(sonde) && RADIO.free_capacity() >= 3 {
+            // SONDE-5: the counts from zero with each set-up
+            crate::chan::SONDE_SYNCS.store(0, core::sync::atomic::Ordering::Relaxed);
+            crate::chan::SONDE_DONES.store(0, core::sync::atomic::Ordering::Relaxed);
+            crate::chan::SONDE_AUDIO.store(0, core::sync::atomic::Ordering::Relaxed);
+            let _ = RADIO.try_send(RadioCmd::Sonde(sonde));
+            let _ = RADIO.try_send(RadioCmd::Watch(app.watch_mask())); // paused on the page, back after it
+            self.sonde = Some(sonde);
+        }
+        // SONDE-7: the audio decoder on the page too (its own record of what the DSP task was told)
+        if self.sonde_dsp != Some(sonde != 0) && DSP.try_send(DspCmd::Sonde(sonde != 0)).is_ok() {
+            self.sonde_dsp = Some(sonde != 0);
+        }
+        if sonde != 0 {
+            use core::sync::atomic::Ordering::Relaxed;
+            app.sonde_counts(crate::chan::SONDE_SYNCS.load(Relaxed), crate::chan::SONDE_DONES.load(Relaxed));
+            app.sonde_audio(crate::chan::SONDE_AUDIO.load(Relaxed));
+        }
+        while let Ok(r) = crate::chan::SONDES.try_receive() {
+            if let Some(e) = app.sonde_raw(&r) {
+                store.log(&e); // SONDE-4: kept in the event log, its position with it
+            }
         }
         while let Ok(p) = PAGES.try_receive() {
             if let Some(e) = app.pager_hit(&p, live) {

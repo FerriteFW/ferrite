@@ -389,6 +389,31 @@ pub fn same_arm<B: Bus>(bk: &mut Bk4829<B>) {
     bk.fsk_rx(&SAME_FSK);
 }
 
+/// SONDE-1 (local build): the modem for RS41 radiosondes: plain FSK (stock's 2400 set-up, REG_58 0x00C8, used for every
+/// rate above 1200 as the bench test's), 4800 baud in tone 2's word, the header's last four bytes as the sync, no CRC
+/// (stock's REG_5C with bit 6 clear), and the frame's 312 bytes after the sync. Bench-confirm: the modem at 4800.
+pub const SONDE_FSK: Fsk = Fsk {
+    mode: 0x00C8,
+    tone_word: (ferrite_core::sonde::BAUD as u64 * 1_032_444 / 100_000) as u16,
+    tone_gain: 0,
+    preamble: 16,
+    sync: ferrite_core::sonde::SYNC,
+    sync4: true,
+    crc: 0x5665 & !(1 << 6),
+    scramble: false,
+    len: ferrite_core::sonde::LEN as u16,
+    rx_invert: false,
+};
+
+/// SONDE-1: the modem listening for an RS41 frame's sync (set up, FIFO cleared, receive on); again after each frame.
+/// SONDE-5: in the set-up tried (`variant`, an index into `sonde::VARIANTS`): REG_58 and the sync.
+pub fn sonde_arm<B: Bus>(bk: &mut Bk4829<B>, variant: u8) {
+    let v = ferrite_core::sonde::VARIANTS[variant as usize % ferrite_core::sonde::VARIANTS.len()];
+    let f = Fsk { mode: v.0, sync: v.1, ..SONDE_FSK };
+    bk.fsk_setup(&f);
+    bk.fsk_rx(&f);
+}
+
 /// Where each chip sits while counting (TSRCH-10): its band's middle, for the front end the path selects.
 pub const COUNTER_TUNE: [Freq10; 2] = [mhz(146), mhz(446)];
 

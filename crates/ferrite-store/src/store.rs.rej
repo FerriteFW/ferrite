@@ -1,0 +1,10 @@
+diff a/crates/ferrite-store/src/store.rs b/crates/ferrite-store/src/store.rs	(rejected hunks)
+@@ -1642,7 +1642,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
+             Op::PutZone(z, ..) => z < MAX_ZONES && z <= self.zones.get(),
+             Op::PutPreset(i, _) => self.preset_slot(i).is_some() || (i == self.presets() && self.presets() < MAX_PRESETS),
+             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
+-            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
++            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::DeleteEvent(_) | Op::ClearSrc(_) | Op::ClearSrcOlder(..) | Op::MessagesReadAll | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
+             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
+             _ => return self.sat_accepts(op),
+         })

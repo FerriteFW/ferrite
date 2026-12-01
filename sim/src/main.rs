@@ -492,6 +492,10 @@ fn main() {
         ("range-preset", Dest::RangePresets, &[(Key::Down, 100), (Key::Down, 100), (Key::Menu, 100), (Key::Down, 100)]),
         ("skip-list", Dest::SkipList, &[]),
         ("hf-recent", Dest::HfRecent, &[]),
+        ("decode-acars", Dest::Decode, &[]),
+        ("decode-pocsag-page", Dest::Decode, &[(Key::Right, 100)]),
+        ("decode-sstv-page", Dest::Decode, &[(Key::Right, 100), (Key::Right, 100)]),
+        ("decode-sondes-page", Dest::Decode, &[(Key::Left, 100)]),
         ("gps-position", Dest::GpsPosition, &[]),
         ("gps-satellites", Dest::GpsPosition, &[(Key::Right, 100)]),
         ("waypoints", Dest::Waypoints, &[(Key::Down, 100)]),
@@ -564,7 +568,9 @@ fn themed(scale: u32) {
         Check { label: "SI4732", value: "not tested", state: State::Off },
         Check { label: "Calibration", value: "", state: State::Pending },
     ];
-    for (theme, suffix) in [(ferrite_ui::theme::NIGHT_RED, "night"), (ferrite_ui::theme::DAYLIGHT, "day"), (ferrite_ui::theme::CYBERPUNK, "cyber")] {
+    use ferrite_ui::theme as th;
+    let themes = [(th::NIGHT_RED, "night", false), (th::DAYLIGHT, "day", false), (th::CYBERPUNK, "cyber", false), (th::YAESU, "yaesu", false), (th::KENWOOD, "kenwood", false), (th::DARK, "mix", true), (th::KENWOOD, "kenwood-mix", true), (th::MARINE, "marine", false)];
+    for (theme, suffix, mix) in themes {
         let name = |n: &str| format!("{n}-{suffix}");
         let mut fb = FrameBuffer::new();
         ferrite_ui::theme::set(theme);
@@ -579,6 +585,8 @@ fn themed(scale: u32) {
         app.settings_mut().backlight = 0; // shots: the screen never goes dark (lights tested in ferrite-app)
         fake::sample(&mut app, &store, &mut radio);
         app.settings_mut().theme = theme;
+        app.settings_mut().smeter_mix = mix; // THM-3
+        ferrite_ui::theme::set_mix(mix);
         let mut t = 0u32;
         let mut run = |app: &mut App, fb: &mut FrameBuffer, until: u32, t: &mut u32| {
             while *t <= until {

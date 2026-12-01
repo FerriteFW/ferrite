@@ -205,10 +205,11 @@ impl Radio {
         let order = radio_chip::rx_order(light, receiving, was.as_ref(), &setup, open);
         radio_chip::rx_retune(&mut self.chip(n), order, was.as_ref(), &setup, sq);
         self.rx_set[n as usize] = Some(setup);
+
         if self.data_rx[n as usize] != Some(data) {
-            radio_chip::rx_data(&mut self.chip(n), data);
-            self.data_rx[n as usize] = Some(data);
-        }
+    radio_chip::rx_data(&mut self.chip(n), data);
+    self.data_rx[n as usize] = Some(data);
+}
         // TERM-42: the bench's receive AF filter override over the FM tune's REG_2B (APRS-55's bits too: it wins).
         #[cfg(feature = "bench")]
         if let Some(bits) = self.rxaf.filter(|_| !slot.am) {

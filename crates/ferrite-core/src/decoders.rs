@@ -144,7 +144,16 @@ impl Decoder {
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
             Decoder::Sonde(d) => block.iter().for_each(|&x| d.push(x, |r, inv| found(Found::Sonde(r, inv)))),
-            Decoder::Flex(_) => {},
+            Decoder::Flex(d) => {
+    for &x in block {
+        let sym = if x >= 0 { 1 } else { -1 };
+
+        d.push_symbol(sym, |msg| {
+            found(Found::Flex(&msg));
+        });
+    }
+}
+
         }
     }
 }

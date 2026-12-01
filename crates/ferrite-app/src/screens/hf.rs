@@ -576,6 +576,9 @@ pub struct Hf {
     pub loaded: bool,
     /// The options page and its row.
     pub menu: bool,
+    /// HF memory browser state.
+    pub memory: bool,
+    pub cur: Cursor,
     pub row: u8,
     /// Typing a frequency (`RadioUi::hf_entry`): how many digits, and the digits after the point + 1 (0: no point).
     pub n: u8,

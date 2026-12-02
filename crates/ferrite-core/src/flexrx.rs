@@ -7,10 +7,14 @@ use crate::flex_bch::{
 use crate::flex_fiw::decode_fiw;
 use crate::flex_biw::decode_biw;
 use crate::flex_alpha::decode_alpha_words;
+use crate::flex_numeric::decode_numeric_word;
+
 use crate::flex_vector::{
     decode_short_address,
     decode_vector,
+    VectorType,
 };
+
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,19 +131,43 @@ self.word_pos = (self.word_pos + 1) % self.words.len();
 
             if non_zero > 0 {
     let _fiw = decode_fiw(block[0]);
-    let _biw = decode_biw(block[1]);
+    let biw = decode_biw(block[1]);
 
-    let capcode = decode_short_address(block[2]);
+let addr_idx = biw.address_start as usize;
+let vec_idx = biw.vector_start as usize;
 
-    let vector = decode_vector(block[3], capcode);
+if addr_idx >= block.len() || vec_idx >= block.len() {
+    return;
+}
+
+let capcode = decode_short_address(block[addr_idx]);
+let vector = decode_vector(block[vec_idx], capcode);
+match vector.kind {
+    VectorType::Alpha => {
+        // traitement alpha
+    }
+
+    VectorType::Numeric
+    | VectorType::NumericFormat
+    | VectorType::NumericNo => {
+        return;
+    }
+
+    _ => return,
+}
+            
 
     let start = vector.start as usize;
 
-    let alpha = if start < block.len() {
-        decode_alpha_words(&block[start..])
-    } else {
-        decode_alpha_words(block)
-    };
+let end = start
+    .saturating_add(vector.length as usize)
+    .min(block.len());
+
+let alpha = if start < end {
+    decode_alpha_words(&block[start..end])
+} else {
+    decode_alpha_words(block)
+};
 
     let mut text = [0u8; 256];
 

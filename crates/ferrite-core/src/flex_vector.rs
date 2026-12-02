@@ -10,31 +10,40 @@ pub enum VectorType {
     NumericNo,
     Null,
 }
+
 #[derive(Debug, Clone, Copy)]
 pub struct FlexVector {
     pub address: u32,
     pub start: u8,
     pub length: u8,
-    pub kind: u8,
+    pub kind: VectorType,
 }
 
 pub fn reverse8(x: u8) -> u8 {
     x.reverse_bits()
 }
-#[derive(Debug, Clone)]
-pub struct FlexAlphaMessage {
-    pub text: [u8; 256],
-    pub len: usize,
-}
 
 pub fn decode_vector(raw: u32, address: u32) -> FlexVector {
-    let kind = reverse8((raw >> 20) as u8) & 0x07;
+    let kind_raw = reverse8((raw >> 20) as u8) & 0x07;
+
+    let kind = match kind_raw {
+        0 => VectorType::Secure,
+        1 => VectorType::Instruction,
+        2 => VectorType::Short,
+        3 => VectorType::Numeric,
+        4 => VectorType::NumericFormat,
+        5 => VectorType::Alpha,
+        6 => VectorType::Hex,
+        7 => VectorType::NumericNo,
+        _ => VectorType::Null,
+    };
 
     let mut start = 0;
     let mut length = 0;
 
-    if kind == 5 {
+    if kind == VectorType::Alpha {
         let mut w = raw >> 10;
+
         length = reverse8(w as u8) & 0x7f;
 
         w >>= 7;
@@ -48,6 +57,7 @@ pub fn decode_vector(raw: u32, address: u32) -> FlexVector {
         kind,
     }
 }
+
 
 pub fn decode_short_address(raw: u32) -> u32 {
     let addr = raw.reverse_bits() & 0x1f_ffff;

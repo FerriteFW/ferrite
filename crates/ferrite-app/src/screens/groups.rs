@@ -101,9 +101,10 @@ const G3: [Entry; 9] = [
     Entry(concat!("ACARS||", txtc!("Aircraft data messages (on trial)."))),
     Entry(concat!("Sondes||", txtc!("RS41 radiosondes: frames, position, altitude."))),
 ];
-const G4: [Entry; 5] = [
+const G4: [Entry; 6] = [
     Entry(concat!("Event log||", txtc!("Every decode and alert."))),
     Entry(concat!("POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."))),
+    Entry(concat!("FLEX|Off|Auto|1600|3200|6400|", txtc!("FLEX pager decoder and baud rate."))),
     Entry(concat!("DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."))),
     Entry(concat!("Popups|5 s|", txtc!("A toast for each decode, and how long it stays."))),
     Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
@@ -490,7 +491,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 104 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 105 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -514,6 +515,7 @@ static SETTINGS: [Setting; 104 + cfg!(feature = "bench") as usize] = [
     field!([4, 2, 4], special),
     field!([4, 2, 5], pocsag_fast: u8, Kind::Pick(&crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
     field!([4, 2, 6], page_ttl: u8, Kind::Pick(&crate::settings::PAGE_TTLS), Nothing), // local build: pages' life
+    field!([4, 3, 1], flex_rate: u8, Kind::Pick(&crate::settings::FLEX_RATES), Nothing),
     field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
     field!([4, 4, 1], popups: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([4, 4, 2], popup_s: u8, Kind::Level(3, 8, 1, popup_text), Nothing), // local build: 3 to 8 s

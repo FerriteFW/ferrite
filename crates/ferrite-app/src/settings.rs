@@ -125,6 +125,7 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
 pub const PAGER_SPEEDS: [&str; 3] = ["512", "1200", "2400"];
+pub const FLEX_RATES: [&str; 5] = ["Off", "Auto", "1600", "3200", "6400"];
 /// 0 4 2 6 (local build): the pages' life, and its minutes (0: kept until the log's ring turns).
 pub const PAGE_TTLS: [&str; 5] = ["Off", "1 min", "5 min", "15 min", "30 min"];
 pub const PAGE_TTL_MIN: [u32; 5] = [0, 1, 5, 15, 30];
@@ -191,10 +192,16 @@ pub struct Settings {
     /// 0 4 2 (DEC-4, DEC-18): the pager decoder on or off, its frequency, and the one capcode it keeps (0: every
     /// capcode).
     pub pocsag_on: bool,
-    pub pocsag_freq: Freq10,
-    pub pocsag_cap: u32,
-    /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, or 2400).
-    pub pocsag_fast: u8,
+pub pocsag_freq: Freq10,
+pub pocsag_cap: u32,
+
+/// FLEX decoder: enabled and rate.
+/// 0=Auto, 1=1600, 2=3200, 3=6400.
+pub flex_on: bool,
+pub flex_rate: u8,
+
+/// 0 4 2 5 (DEC-23): the pager speed...
+pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
     /// event log and the inbox count.
     pub popups: bool,
@@ -562,8 +569,11 @@ impl Settings {
         kiss_port: 0,
         same: true,
         pocsag_on: false,
-        pocsag_freq: 43_998_750,
-        pocsag_cap: 0,
+pocsag_freq: 43_998_750,
+pocsag_cap: 0,
+
+flex_on: true,
+flex_rate: 0,
         pocsag_fast: 0,
         popups: true,
         key_beep: true,

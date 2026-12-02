@@ -43,7 +43,8 @@ pub struct FlexRx {
     word_pos: usize,
 }
 impl FlexRx {
-    pub fn new(rate: FlexRate) -> Self {
+   pub fn new(rate: FlexRate) -> Self {
+
         Self {
             rate,
             synced: false,

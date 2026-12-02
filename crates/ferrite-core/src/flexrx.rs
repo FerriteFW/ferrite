@@ -30,7 +30,7 @@ pub struct FlexMessage {
     pub capcode: u32,
     pub baud: u16,
     pub len: u16,
-    pub text: [u8; 256],
+    pub text: [u8; 128],
 }
 
 pub struct FlexRx {
@@ -152,7 +152,7 @@ if vector.kind != VectorType::Alpha {
             let numeric =
                 decode_numeric_word(block[vec_idx]);
 
-            let mut text = [0u8; 256];
+            let mut text = [0u8; 128];
 
             let copy_len = numeric.len.min(64);
 
@@ -185,7 +185,7 @@ let alpha = if start < end {
     decode_alpha_words(block)
 };
 
-    let mut text = [0u8; 256];
+    let mut text = [0u8; 128];
 
 
 let copy_len = alpha.len.min(255);

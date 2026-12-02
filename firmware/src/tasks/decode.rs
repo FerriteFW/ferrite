@@ -25,6 +25,7 @@ pub struct Decode {
     tone_id: Option<bool>,
     sonde: Option<u8>,
     sonde_dsp: Option<bool>,
+    flex_dsp: Option<bool>,
     /// SONDE-7: what the Radio task was told of the Sondes page (its squelch held open).
     sonde_page: Option<bool>,
     /// SAT-SEED: the built-in satellites added (or nothing left to add), and the last step's time.
@@ -34,7 +35,7 @@ pub struct Decode {
 
 impl Decode {
     pub const fn new() -> Self {
-        Decode { same: None, pager: None, dtmf: None, tone_id: None, sonde: None, sonde_dsp: None, sonde_page: None, seeded: false, seed_at: 0 }
+        Decode { same: None, pager: None, dtmf: None, tone_id: None, sonde: None, sonde_dsp: None,flex_dsp: None,sonde_page: None,seeded: false,seed_at: 0,}
     }
 
     /// One turn of the UI task's loop.
@@ -82,6 +83,21 @@ impl Decode {
         // SONDE-7: the audio decoder on the page too (its own record of what the DSP task was told)
         if self.sonde_dsp != Some(sonde != 0) && DSP.try_send(DspCmd::Sonde(sonde != 0)).is_ok() {
             self.sonde_dsp = Some(sonde != 0);
+         let flex = app.flex_wanted();
+
+if self.flex_dsp != Some(flex)
+    && DSP.try_send(
+        DspCmd::Decoder(
+            if flex {
+                ferrite_core::msg::DecoderKind::Flex
+            } else {
+                ferrite_core::msg::DecoderKind::Off
+            }
+        )
+    ).is_ok()
+{
+    self.flex_dsp = Some(flex);
+}
         }
         if sonde != 0 {
             use core::sync::atomic::Ordering::Relaxed;

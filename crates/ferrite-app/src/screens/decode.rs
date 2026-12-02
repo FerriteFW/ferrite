@@ -83,9 +83,15 @@ pub const SSTV_GROUP: [Freq10; 1] = [14_580_000];
 
 impl App {
     /// SONDE-1: the RS41 modem wanted: the Decode screen up on Sondes (and not in Low Power Mode).
-    pub fn sonde_wanted(&self) -> bool {
-        matches!(self.screen, Screen::Decode(d) if d.mode == SONDE) && !self.low_power()
-    }
+   pub fn sonde_wanted(&self) -> bool {
+    matches!(self.screen, Screen::Decode(d) if d.mode == SONDE)
+        && !self.low_power()
+}
+
+pub fn flex_wanted(&self) -> bool {
+    matches!(self.screen, Screen::Decode(d) if d.mode == FLEX)
+        && !self.low_power()
+}
 
     /// SONDE-5: what the Radio task is told: 0 off, else 1 + the set-up tried.
     pub fn sonde_cmd(&self) -> u8 {

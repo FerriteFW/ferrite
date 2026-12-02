@@ -332,6 +332,7 @@ pub static CAPTURE_MAX_MS: AtomicU32 = AtomicU32::new(0);
 /// opens (SQL-19.4), a packet lost shows where: no open, no capture, nothing heard, or heard but not framed.
 pub static CAPTURES: AtomicU32 = AtomicU32::new(0);
 pub static HEARD: AtomicU32 = AtomicU32::new(0);
+pub static FLEX_COUNT: AtomicU32 = AtomicU32::new(0);
 /// APRS-56.4: the longest a capture half waited for the DSP task after its interrupt, and the longest the task
 /// spent on one, us since power-on: a half is 8 ms, so their sum over that loses audio (`late`).
 #[cfg(feature = "bench")]
@@ -358,6 +359,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
          Found::Acars(b) => acars_found(b),
          Found::Sonde(_, _) => {},
          Found::Flex(m) => {
+    FLEX_COUNT.fetch_add(1, Relaxed);
     let _ = FLEX_RX.try_send(m);
 },
   });

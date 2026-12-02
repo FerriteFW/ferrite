@@ -142,20 +142,35 @@ if addr_idx >= block.len() || vec_idx >= block.len() {
 
 let capcode = decode_short_address(block[addr_idx]);
 let vector = decode_vector(block[vec_idx], capcode);
-match vector.kind {
-    VectorType::Alpha => {
-        // traitement alpha
-    }
+if vector.kind != VectorType::Alpha {
+    match vector.kind {
+        VectorType::Numeric
+        | VectorType::NumericFormat
+        | VectorType::NumericNo => {
 
-    VectorType::Numeric
-    | VectorType::NumericFormat
-    | VectorType::NumericNo => {
-        return;
-    }
+            let numeric =
+                decode_numeric_word(block[vec_idx]);
 
-    _ => return,
+            let mut text = [0u8; 256];
+
+            let copy_len = numeric.len.min(64);
+
+            text[..copy_len]
+                .copy_from_slice(&numeric.text[..copy_len]);
+
+            _found(FlexMessage {
+                capcode,
+                baud: 1600,
+                len: copy_len as u16,
+                text,
+            });
+
+            return;
+        }
+
+        _ => return,
+    }
 }
-            
 
     let start = vector.start as usize;
 

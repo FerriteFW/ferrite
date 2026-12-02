@@ -1,6 +1,7 @@
 //! The UI's commands.
 
 use super::*;
+use crate::bringup;
 
 impl Radio {
     /// MODE-3: the UI stopped renewing the exclusive mode (an app bug, or a UI too busy to run): stop it here and
@@ -320,6 +321,11 @@ impl Radio {
             }
             #[cfg(feature = "tx")]
             RadioCmd::Transmit { slot, on } => {
+    if on {
+        bringup::line(b"TRANSMIT ON");
+    } else {
+        bringup::line(b"TRANSMIT OFF");
+    }
     #[cfg(feature = "bench")]
     defmt::warn!("TRANSMIT slot={} on={}", slot, on);
 

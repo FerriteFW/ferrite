@@ -198,17 +198,17 @@ fn read_calibration(store: &store::Store, flash: bool, cal_ok: bool, mcu_ok: boo
         // TX-13 to TX-15 (TX audit F8): the MCU check, the CRC since install, then the sector itself.
         let tx = gate(if read && cal_ok { TxCal::read(&b) } else { Err(Fault::Blank) }, mcu_ok, cal_crc);
         if let Err(f) = tx {
-            bringup::line(match f {
-                Fault::Blank => b"tx calibration: locked, sector blank or unread",
-                Fault::PaCurve => b"tx calibration: locked, a PA curve byte is 0x00 or 0xFF",
-                Fault::Windows => b"tx calibration: locked, TX windows blank or invalid",
-                Fault::Trim => b"tx calibration: locked, factory crystal trim over 20 ppm",
-                Fault::ToneGain => b"tx calibration: locked, a sub-tone gain byte is over 0x7F",
-                Fault::LevelOrder => b"tx calibration: locked, PA curves not Low < Mid < High",
-                Fault::Mcu => b"tx calibration: locked, the MCU isn't an AT32F403AVGT7",
-                Fault::Changed => b"tx calibration: locked, the sector changed since recorded (or unchecked)",
-            });
-        }
+    bringup::line(match f {
+        Fault::Blank => b"tx calibration: locked, sector blank or unread",
+        Fault::PaCurve => b"tx calibration: locked, a PA curve byte is 0x00 or 0xFF",
+        Fault::Windows => b"tx calibration: locked, TX windows blank or invalid",
+        Fault::Trim => b"tx calibration: locked, factory crystal trim over 20 ppm",
+        Fault::ToneGain => b"tx calibration: locked, a sub-tone gain byte is over 0x7F",
+        Fault::LevelOrder => b"tx calibration: locked, PA curves not Low < Mid < High",
+        Fault::Mcu => b"tx calibration: locked, the MCU isn't an AT32F403AVGT7",
+        Fault::Changed => b"tx calibration: locked, the sector changed since recorded (or unchecked)",
+    });
+}
         // CAL-20.4: what About shows, the sector's own checks first (a sector failing one and changed too reads
         // Invalid, with which check and where); the MCU shows on its own row.
         use ferrite_core::msg::CalState;

@@ -6,8 +6,12 @@ use crate::flex_bch::{
 
 use crate::flex_fiw::decode_fiw;
 use crate::flex_biw::decode_biw;
-use crate::flex_vector::decode_short_address;
 use crate::flex_alpha::decode_alpha_words;
+use crate::flex_vector::{
+    decode_short_address,
+    decode_vector,
+};
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlexRate {
@@ -123,12 +127,22 @@ self.word_pos = (self.word_pos + 1) % self.words.len();
 
             if non_zero > 0 {
     let _fiw = decode_fiw(block[0]);
-let _biw = decode_biw(block[1]);
-let capcode = decode_short_address(block[2]);
+    let _biw = decode_biw(block[1]);
 
-    let alpha = decode_alpha_words(block);
+    let capcode = decode_short_address(block[2]);
 
-let mut text = [0u8; 256];
+    let vector = decode_vector(block[3], capcode);
+
+    let start = vector.start as usize;
+
+    let alpha = if start < block.len() {
+        decode_alpha_words(&block[start..])
+    } else {
+        decode_alpha_words(block)
+    };
+
+    let mut text = [0u8; 256];
+
 
 let copy_len = alpha.len.min(255);
 

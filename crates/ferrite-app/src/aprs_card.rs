@@ -294,6 +294,7 @@ impl App {
             (bottom_warn, fix_note) = (false, false);
             bottom.clear();
             match self.set.pocsag_cap {
+                0 if self.set.pocsag_named => bottom.set(b"Named capcodes"), // DEC-24.2
                 0 => bottom.set(b"Every capcode"),
                 c => {
                     let _ = uwrite!(bottom, "Capcode {}", c);
@@ -349,7 +350,12 @@ impl App {
         let (cap, at) = self.last_page;
         let mut a = Buf::<12>::new();
         age_text(self.now.wrapping_sub(at) / 1000, &mut a);
-        let _ = uwrite!(line, "{} \u{b7} {}", cap, Txt(a.as_bytes()));
+        // DEC-24.1: a named capcode's name in its place
+        let _ = if self.last_page_name.is_empty() {
+            uwrite!(line, "{} \u{b7} {}", cap, Txt(a.as_bytes()))
+        } else {
+            uwrite!(line, "{} \u{b7} {}", Txt(self.last_page_name.as_bytes()), Txt(a.as_bytes()))
+        };
         if hidden > 0 {
             let mut l = *line;
             let _ = uwrite!(l, " \u{b7} {} hidden", hidden);

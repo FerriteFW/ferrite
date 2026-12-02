@@ -438,6 +438,8 @@ pub enum Op {
     Dtmf(u8, Option<Dtmf>),
     /// DTMF memory i's name, up to 10 characters (DTMF-12); empty clears it.
     DtmfName(u8, Buf<10>),
+    /// DEC-24: pager name i (0-15) set, or cleared with None (LINK-75).
+    PagerName(u8, Option<crate::pager::PagerName>),
     /// ACARS-3.2: your own ACARS frequencies, the whole list (0 for none; each in [`crate::acars::OWN_RANGE`]).
     AcarsOwn([Freq10; crate::acars::OWN]),
     /// A waypoint typed as a grid square, at its centre, named with it (GPS-21).
@@ -683,6 +685,14 @@ pub trait Data {
     /// DTMF memory i's name (DTMF-12), empty when it has none.
     fn dtmf_name(&self, _i: u8) -> Buf<10> {
         Buf::new()
+    }
+    /// DEC-24: pager name i (0-15), read from flash when asked (no RAM).
+    fn pager_name(&self, _i: u8) -> Option<crate::pager::PagerName> {
+        None
+    }
+    /// DEC-24.1: the name given to `capcode`, if any (the first of the pager names that has it).
+    fn pager_name_of(&self, capcode: u32) -> Option<Buf<{ crate::pager::NAME_MAX }>> {
+        (0..crate::pager::NAMES).filter_map(|i| self.pager_name(i)).find(|n| n.capcode == capcode).map(|n| n.name)
     }
     /// ACARS-3.2: your own ACARS frequencies (0 for none), read from flash when asked: no RAM while unused.
     fn acars_own(&self) -> [Freq10; crate::acars::OWN] {

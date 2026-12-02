@@ -385,10 +385,12 @@ impl HfMem {
         self.mode != AM || self.band().is_some_and(|b| HAM[b])
     }
 
-    /// HF-32: the next band in the mode's list up or down from here, wrapping.
+    /// HF-32: the next band in the mode's list up or down from here, wrapping. In USB, LSB and CW the list stops
+    /// at 30 MHz (decision 502: 6 m skipped, SSB can't reach it).
     fn next_band(&self, up: bool) -> usize {
         let ham = self.ham_list();
-        let list = || (0..BANDS.len()).filter(move |&i| HAM[i] == ham);
+        let ssb = self.ssb();
+        let list = || (0..BANDS.len()).filter(move |&i| HAM[i] == ham && !(ssb && BANDS[i].1 >= SSB_TOP));
         let cur = self.band().filter(|&b| HAM[b] == ham);
         let found = match (cur, up) {
             (Some(i), true) => list().find(|&b| b > i),
@@ -397,6 +399,25 @@ impl HfMem {
             (None, false) => list().rfind(|&b| BANDS[b].2 < self.freq),
         };
         found.unwrap_or_else(|| if up { list().next().unwrap_or(0) } else { list().next_back().unwrap_or(0) })
+    }
+
+    /// HF-32 (decision 502, ferrite#355): where SIDE1 goes on band `b`: its own VFO as it was left (HF-27), its
+    /// start the first time. From USB, LSB or CW the SI4732 stays in SSB, so the patch stays loaded: CW stays CW,
+    /// else LSB below 10 MHz and USB above (17-10 m too, HF-10.1); the band keeps its frequency, and its step,
+    /// bandwidth and fine tune if it was left in SSB or CW. Left in AM or FM, or never used, it takes the band's
+    /// SSB defaults ([`ssb_defaults`]), never the step and filter in use. Returns the frequency, the mode and the
+    /// step, bandwidth and fine tune.
+    fn side1_vfo(&self, b: usize, region: u8) -> (Freq10, u8, (u8, u8, i16)) {
+        let (f, m, rest) = match self.band_vfo(b) {
+            Some((f, m, step, bw, bfo)) => (f, m, (step, bw, bfo)),
+            None => (BANDS[b].3, BANDS[b].4, (first_step(b, region), self.bw, self.bfo)),
+        };
+        if !self.ssb() || f >= SSB_TOP {
+            return (f, m, rest);
+        }
+        let want = if self.mode == CW { CW } else if f < mhz(10) { LSB } else { USB };
+        let rest = if self.band_vfo(b).is_some() && matches!(m, USB | LSB | CW) { rest } else { ssb_defaults(want) };
+        (f, want, rest)
     }
 
     fn band(&self) -> Option<usize> {
@@ -516,6 +537,13 @@ fn first_step(b: usize, region: u8) -> u8 {
         _ if BANDS[b].4 == AM => 1,
         _ => 2,
     }
+}
+
+/// HF-32.1: a band's SSB defaults, taken by SIDE1 in USB, LSB or CW on a band not yet used in SSB or CW: the
+/// 100 Hz step (as HF-34's first step on an amateur band), and the 3 kHz filter in USB and LSB or 0.5 kHz in CW;
+/// no fine tune.
+fn ssb_defaults(mode: u8) -> (u8, u8, i16) {
+    (2, if mode == CW { 3 } else { 0 }, 0)
 }
 
 /// [`tune_to`], with a band's remembered step, bandwidth and fine tune (HF-27).
@@ -843,16 +871,10 @@ impl View for Hf {
             }
             // HF-12, HF-32: SIDE1 the next band in the mode's list, held the one before
             (Key::Side(1), Short | Long) => {
-                let b = h.next_band(e.press == Short);
-                // HF-27: the band's own VFO as it was left; its start the first time.
-                match app.set.hf.band_vfo(b) {
-                    Some((f, m, step, bw, bfo)) => tune_vfo(app, f, Some(m), Some((step, bw, bfo))),
-                    None => {
-                        let h = &app.set.hf;
-                        let rest = (first_step(b, app.set.region), h.bw, h.bfo);
-                        tune_vfo(app, BANDS[b].3, Some(BANDS[b].4), Some(rest))
-                    }
-                }
+                // HF-27: the band's own VFO as it was left; its start the first time. In SSB or CW it stays so
+                // (decision 502).
+                let (f, m, rest) = h.side1_vfo(h.next_band(e.press == Short), app.set.region);
+                tune_vfo(app, f, Some(m), Some(rest))
             }
             // HF-12: SIDE2 the next mode the frequency allows, its row shown for a moment
             (Key::Side(2), Short) => {
@@ -1160,8 +1182,55 @@ mod band_list_tests {
     #[test]
     fn mode_picks_the_list() {
         assert_eq!(walk(at(90_900, AM), true, 8), ["49 m", "41 m", "31 m", "25 m", "19 m", "13 m", "LW", "MW"]);
-        assert_eq!(walk(at(707_400, LSB), true, 11), ["30 m", "20 m", "17 m", "15 m", "12 m", "CB", "10 m", "6 m", "160 m", "80 m", "40 m"]);
+        assert_eq!(walk(at(707_400, LSB), true, 10), ["30 m", "20 m", "17 m", "15 m", "12 m", "CB", "10 m", "160 m", "80 m", "40 m"]);
+        assert_eq!(walk(at(2_960_000, FM), true, 2), ["6 m", "160 m"], "FM keeps 6 m");
         assert_eq!(walk(at(707_400, LSB), false, 2), ["80 m", "160 m"]);
+    }
+
+    /// HF-32, HF-27 (decision 502, ferrite#355): SIDE1 from USB, LSB or CW stays in SSB on the SI4732: CW stays
+    /// CW, else LSB below 10 MHz and USB above (17-10 m, first time FM, in USB); 6 m skipped; a band keeps its
+    /// frequency, and its step and bandwidth when it was left in SSB.
+    #[test]
+    fn side1_keeps_ssb() {
+        let b = |n: &str| BANDS.iter().position(|x| x.0 == n).unwrap();
+        let walk = |mut h: HfMem, n: usize| -> std::vec::Vec<(&'static str, u8)> {
+            (0..n)
+                .map(|_| {
+                    let nb = h.next_band(true);
+                    let (f, m, (step, bw, _)) = h.side1_vfo(nb, 0);
+                    (h.freq, h.mode, h.step, h.bw) = (f, m, step, bw);
+                    assert!(h.rx() == 1, "{}: on the SI4732 in SSB", BANDS[nb].0);
+                    (BANDS[nb].0, m)
+                })
+                .collect()
+        };
+        let got = walk(at(707_400, LSB), 10);
+        assert_eq!(
+            got,
+            [("30 m", USB), ("20 m", USB), ("17 m", USB), ("15 m", USB), ("12 m", USB), ("CB", USB), ("10 m", USB), ("160 m", LSB), ("80 m", LSB), ("40 m", LSB)]
+        );
+        assert!(walk(at(1_407_400, CW), 9).iter().all(|&(_, m)| m == CW), "CW stays CW");
+        // remembered: 17 m left in FM keeps its frequency, takes USB and SSB's 100 Hz step; 20 m left in USB at
+        // 1 kHz and 2.2 kHz keeps them
+        let mut h = at(1_812_000, FM);
+        (h.step, h.bw) = (3, 1);
+        h.keep_band();
+        h.freq = 1_420_000;
+        (h.mode, h.step, h.bw) = (USB, 3, 1);
+        h.keep_band();
+        h.freq = 707_400;
+        (h.mode, h.step, h.bw) = (LSB, 1, 2);
+        assert_eq!(h.side1_vfo(b("17 m"), 0), (1_812_000, USB, (2, 0, 0)), "17 m's SSB defaults: 100 Hz, 3 kHz");
+        assert_eq!(h.side1_vfo(b("20 m"), 0), (1_420_000, USB, (3, 1, 0)));
+        // never used: the band's start and SSB defaults, whatever the filter in use; CW 0.5 kHz
+        let mut h = at(707_400, LSB);
+        (h.step, h.bw) = (0, 2);
+        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, USB, (2, 0, 0)));
+        h.mode = CW;
+        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, CW, (2, 3, 0)));
+        // not in SSB: the band's own mode, as before
+        let h = at(958_000, AM);
+        assert_eq!(h.side1_vfo(b("17 m"), 0).1, FM);
     }
 
     /// HF-32: AM inside an amateur band or CB keeps the amateur list; AM between bands is broadcast.

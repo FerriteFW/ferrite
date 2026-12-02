@@ -56,6 +56,12 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
     app.last_hit[a as usize] = 0;
     if app.slot(a).on_channel() {
         crate::chanscan::start(app, a);
+        // SCAN-14.1: a zone mixing CB and other channels scans one side only (CHAN-26.3), and says which
+        match crate::chanscan::relay_split(app, a, store) {
+            Some(true) => app.show_toast(b"CB channels only", b"", false),
+            Some(false) => app.show_toast(b"CB channels skipped", b"", false),
+            None => {}
+        }
     } else {
         app.out.push(RadioCmd::ScanResume { slot: a, code: crate::chanscan::preset_resume(app, 0) });
         app.out.push(RadioCmd::Scan { slot: a, on: true });
@@ -65,6 +71,34 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
     }
     app.screen = crate::Screen::Scan(Scan { slot: a, list: false, sel: 0 });
 }
+
+/// SCAN-7.1 (ferrite#308): a channel scan's Target row, whole on its row: "Zone NAME" ("No zone" for the implicit
+/// one, CHAN-37; "Local" for Local, CHAN-34), then the zones added with digits (SCAN-3) after one "+": their digits
+/// for up to four ("+0123"), past four how many ("+7 zones"). The zone's name gives way (fitted to the room left,
+/// as names are elsewhere); the added zones never do.
+pub(crate) fn target_text(added: u16, name: &[u8], implicit: bool, out: &mut Buf<32>) {
+    let mut more = Buf::<12>::new();
+    match added.count_ones() {
+        0 => {}
+        1..=4 => {
+            more.push(b" +");
+            for d in (0..10).filter(|d| added & 1 << d != 0) {
+                let _ = uwrite!(more, "{}", d);
+            }
+        }
+        n => {
+            let _ = uwrite!(more, " +{} zones", n);
+        }
+    }
+    let lead: &[u8] = if implicit { b"" } else { b"Zone " };
+    let room = w::kv_value_w(&w::KV_STATUS, TARGET) - text4_width(lead, &UI_12) - text4_width(more.as_bytes(), &UI_12);
+    out.set(lead);
+    out.push(w::fit(name, &UI_12, room));
+    out.push(more.as_bytes());
+}
+
+/// The scan screen's first row's label.
+const TARGET: &[u8] = b"Target";
 
 /// SCAN-27 (ferrite#83): SIDE2 on a range preset in MENU 0 1 4: the active slot's VFO on the preset (where it is,
 /// if that's inside the range; else its start), at the preset's mode and step, then a scan of the preset's range
@@ -352,17 +386,10 @@ impl View for Scan {
             w::field(lcd, 185, 41, y + 70, y + 88, y + 84, st.as_bytes(), const { &w::st(&UI_12B, GREEN, SURFACE, Align::Right) });
         }
         // SCAN-7: target, resume, position, hits, skips.
-        let mut target = Buf::<28>::new();
+        let mut target = Buf::<32>::new();
         let mut pos = Buf::<28>::new();
         if sl.on_channel() {
-            target.push(b"Zone ");
-            target.push(cx.store.zone_label(sl.zone, b"?", b"?").as_bytes()); // "Local" for Local (CHAN-34)
-            let z = app.radio.zones;
-            if z != 0 {
-                for d in (0..10).filter(|d| z & 1 << d != 0) {
-                    let _ = uwrite!(target, " +{}", d);
-                }
-            }
+            target_text(app.radio.zones, cx.store.zone_label(sl.zone, super::zones::NO_ZONE_NAME, b"?").as_bytes(), sl.zone == crate::chan::NO_ZONE, &mut target);
             let n = app.zlen(cx.store, sl.zone);
             let i = (0..n).position(|i| app.zat(cx.store, sl.zone, i).is_some_and(|c| c.rx == lv.freq));
             match i {
@@ -386,7 +413,7 @@ impl View for Scan {
         let mut resume = Buf::<24>::new();
         super::groups::resume_text(&mut resume, ferrite_core::scan::Resume::code_over(own, app.set.scan_resume));
         let rows: [(&[u8], &[u8]); 5] = [
-            (b"Target", target.as_bytes()),
+            (TARGET, target.as_bytes()),
             (b"Resume", resume.as_bytes()),
             (b"Position", pos.as_bytes()),
             (b"Hits", hits.as_bytes()),

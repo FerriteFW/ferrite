@@ -158,7 +158,7 @@ pub(crate) fn dist_u(m: u32, units: u8, b: &mut Buf<16>) {
 }
 
 /// A speed in the units of 0 6 4: km/h, mph or kn.
-fn speed_u(kmh: u16, units: u8, b: &mut Buf<40>) {
+pub(crate) fn speed_u(kmh: u16, units: u8, b: &mut Buf<40>) {
     let _ = match units {
         1 => uwrite!(b, "{} mph", (kmh as u32 * 621 + 500) / 1000),
         2 => uwrite!(b, "{} kn", (kmh as u32 * 540 + 500) / 1000),
@@ -167,7 +167,7 @@ fn speed_u(kmh: u16, units: u8, b: &mut Buf<40>) {
 }
 
 /// An altitude: feet in imperial, metres otherwise.
-fn alt_u(m: i32, units: u8, b: &mut Buf<40>) {
+pub(crate) fn alt_u(m: i32, units: u8, b: &mut Buf<40>) {
     let _ = if units == 1 { uwrite!(b, "{} ft", m * 3281 / 1000) } else { uwrite!(b, "{} m", m) };
 }
 

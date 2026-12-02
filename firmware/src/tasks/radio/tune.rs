@@ -40,10 +40,9 @@ impl Radio {
     pub(super) async fn run(&mut self, steps: &Steps) {
         ferrite_radio::run(self, steps).await;
         if self.path.take_alarm() {
-            // SAFE-22: the event log's "Relay switching too often".
-            let mut e = Event::new(Kind::Fault, Source::Radio);
-            e.payload = *b"relay switch";
-            EVENTS.immediate_publisher().publish_immediate(e);
+            // SAFE-22.1: the screen says so (the UI's "Relay: wait a moment"); nothing retries on its own. No event
+            // log entry (decision 519).
+            self.live.relay_held = self.live.relay_held.wrapping_add(1);
         }
     }
 

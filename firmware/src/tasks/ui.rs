@@ -19,7 +19,7 @@ use ferrite_app::term::Sink;
 use ferrite_app::App;
 use ferrite_core::chipid;
 use ferrite_core::keys;
-use ferrite_core::msg::{Device, LiveAll, RadioCmd, Source};
+use ferrite_core::msg::{Device, LiveAll, RadioCmd};
 use ferrite_core::VERSION;
 use ferrite_ui::boot::{self, BootInfo, Check, State};
 use ferrite_ui::gfx::BG;
@@ -259,8 +259,11 @@ fn own_frame<F: core::future::Future>(f: F) -> OwnFrame<F> {
 
 /// DISP-27: the ST7789's wait after sleep out before drawing, and between sleep in and sleep out.
 const PANEL_SLEEP_MS: u32 = 120;
-/// DISP-32: how often an awake panel's mode registers (colour format, orientation, inversion) are sent again.
+/// DISP-32: how often an awake panel's mode registers (colour format, orientation, inversion), with sleep out and
+/// display on (DISP-32.1), are sent again.
 const PANEL_MODES_MS: u32 = 10_000;
+/// DISP-32.1: the ST7789's wait after sleep out before the next command.
+const PANEL_SLPOUT_MS: u64 = 5;
 
 /// PWR-24.5: the shortest gap between redraws for live changes in Low Power Mode.
 const LPM_FRAME_MS: u32 = 1000;
@@ -319,7 +322,7 @@ pub async fn task() {
     // The MCU check is ours to make: transmit (in the tx build) needs the expected part (TX-15); receive runs
     // regardless.
     let mcu_ok = crate::hal::sys::idcode() == chipid::EXPECTED_PID;
-    check(Source::Ui, CHECK_MCU, mcu_ok);
+    check(CHECK_MCU, mcu_ok);
     let mut checks = [
         Check { label: "MCU", value: "", state: State::Pending },
         Check { label: "SPI flash", value: "", state: State::Pending },
@@ -352,14 +355,14 @@ pub async fn task() {
             let _ = ufmt::uwrite!(l, "spi parts: {} of {} for this build", ok.count_ones(), ferrite_core::part::KINDS.len());
         });
     }
-    check(Source::Storage, CHECK_FLASH, flash.is_some());
+    check(CHECK_FLASH, flash.is_some());
     // Calibration present: the factory sector isn't blank (read only, CAL-1). Its CRC check comes with 1b.
     let mut cal = [0u8; 32];
     let cal_ok = flash.is_some()
         && ferrite_store::Nor::read(&mut *store.nor(), ferrite_core::layout::CALIBRATION.start, &mut cal).is_ok()
         && cal.iter().any(|&b| b != 0xFF)
         && cal.iter().any(|&b| b != 0);
-    check(Source::Storage, CHECK_CAL, cal_ok);
+    check(CHECK_CAL, cal_ok);
     // CAL-7: the sector's CRC against the one the layout header recorded (recorded on the first boot that checks).
     let cal_crc = if cal_ok && !cfg!(feature = "bringup") { own_frame(store.check_cal()).await } else { ferrite_core::txcal::CalCrc::Unknown };
     bringup::line(match cal_crc {
@@ -384,6 +387,7 @@ pub async fn task() {
     // Bring-up: a key pressed during the boot screen opens the key test (the key map isn't trusted yet).
     let mut key_seen = false;
     ferrite_ui::theme::set(set.theme); // the boot screen in the saved theme (0 7 1)
+    ferrite_ui::theme::set_color(set.theme_color);
     let start = Instant::now();
     // BOOT-18 (decision 321): the logo screen animates for its first ANIM_MS, about 30 frames a second, redrawing
     // only the logo and the wordmark, the self-test running underneath; the Radio task plays the boot sound timed
@@ -900,8 +904,9 @@ pub async fn task() {
             }
             LINK_HELLOS.store(ports.hellos(), Relaxed);
             crate::chan::BT_HELLOS.store(ports.bt_hellos(), Relaxed);
-            LINK_ON.store(ports.link_on(Port::Cable, now_ms()), Relaxed);
-            BT_LINK_ON.store(ports.link_on(Port::Bt, now_ms()), Relaxed);
+            // KISS-6.2: no XON/XOFF into a link's frames or KISS
+            LINK_ON.store(ports.binary(&app, Port::Cable, now_ms()), Relaxed);
+            BT_LINK_ON.store(ports.binary(&app, Port::Bt, now_ms()), Relaxed);
             dev.bt = ports.bt_connected(&app, now_ms());
             dev.link = ferrite_core::msg::LinkLive {
                 cable: ports.link_on(Port::Cable, now_ms()),
@@ -1150,8 +1155,15 @@ pub async fn task() {
         } else if !panel_asleep && now_ms().wrapping_sub(modes_at) >= PANEL_MODES_MS {
             // DISP-32 (#182: every colour inverted after hours with the APRS tracker on, until a restart): the
             // panel's mode registers again now and then while it is awake. Six bytes, a few microseconds.
+            // DISP-32.1: sleep out and display on with them, so a panel that reset itself (black until a power
+            // cycle, Dec 1, 2026) wakes again; both change nothing on a panel that is awake. The ST7789 takes no
+            // command for 5 ms after sleep out.
+            lcd.0.sleep(false);
+            Timer::after_millis(PANEL_SLPOUT_MS).await;
             lcd.0.modes();
+            lcd.0.on(true);
             modes_at = now_ms();
+            panel_at = modes_at; // a sleep in waits 120 ms after a sleep out, as after a wake
         }
         // PWR-24.9, PWR-26: the MCU clock. In Low Power Mode 24 MHz after LPM_CLOCK_MS (and the boost after
         // input, PWR-24.10; transmit stays at 24 MHz); otherwise the governor: 24 MHz at rest, the build's speed

@@ -1,4 +1,4 @@
-//! Help, inside About (MENU 0 9 8; manual chapter 36, HELP-1 to HELP-5): the manual's QR code and the key card as
+//! Help, inside About (MENU 0 9 8; manual chapter 36, HELP-1 to HELP-6): the manual's QR code, the key card and the LEDs as
 //! pages, reached with ◀▶ like the self-test. Read only, rarely opened: the text lives in slow flash.
 
 use super::shared::*;
@@ -72,6 +72,22 @@ pub(crate) const MENU_NOS: [Row; 14] = [
     ("0 9 7 1", "Run setup again"),
 ];
 
+/// HELP-6: what the LEDs say (DISP-17, DISP-21, DISP-30, SAFE-8.1), the colour or pattern in the key column.
+pub(crate) const LEDS: [Row; 12] = [
+    ("", "Steady"),
+    ("Red", "Transmitting"),
+    ("Green", "Receiving"),
+    ("Red, idle", "Fault: off, then on"),
+    ("", "Flashing"),
+    ("Green", "Fast: Console link"),
+    ("R, G, R", "Unread, every 2 s"),
+    ("", "Screen dark: battery, every 5 s"),
+    ("Green", "Over 80 %"),
+    ("Yellow", "31 to 80 %"),
+    ("Red", "30 % or less"),
+    ("", "MENU 0 7 6 sets them"),
+];
+
 /// One key | action line at baseline `b`, or a section heading when the key is empty.
 fn row(lcd: &mut impl Panel, b: i32, (key, action): Row) {
     if key.is_empty() {
@@ -132,6 +148,7 @@ pub enum Help {
     SideKeys,
     Digits,
     MenuNos,
+    Leds,
 }
 
 pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, h: Help) {
@@ -157,5 +174,6 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, h: Help) {
             rows(lcd, b"", all.iter().copied(), HOLD_ROW_H)
         }
         Help::MenuNos => rows(lcd, "MENU, then the number".as_bytes(), MENU_NOS.iter().copied(), ROW_H),
+        Help::Leds => rows(lcd, b"", LEDS.iter().copied(), ROW_H),
     }
 }

@@ -479,6 +479,7 @@ impl SimCore {
     fn draw_boot(&mut self) {
         let set = *self.app.settings();
         ferrite_ui::theme::set(set.theme); // the boot screen in the saved theme (0 7 1)
+        ferrite_ui::theme::set_color(set.theme_color);
         let info = BootInfo { version: VERSION, callsign: set.boot_callsign(), line: set.boot_line(), owner: set.boot_owner(), checks: &CHECKS, note: None };
         // BOOT-18: the logo screen animates as on the radio (no sound: the simulator has no DAC).
         self.boot_anim = !boot::shows_card(&info);
@@ -590,7 +591,7 @@ impl SimCore {
             }
             // The pager decoder (DEC-4, DEC-18): the fake system's pages while a slot sits on 0 4 2's frequency.
             if let Some(p) = radio.take_page(app.pager_wanted(&radio.live)) {
-                if let Some(e) = app.pager_hit(&p, &radio.live) {
+                if let Some(e) = app.pager_hit(&p, &radio.live, store.data()) {
                     store.log(&e);
                 }
             }
@@ -1226,6 +1227,16 @@ impl SimCore {
         let v: Vec<ferrite_core::sat::Sat> = (0..n.min(32)).map(|i| ferrite_core::sat::Sat { id: s[i % 4].id + i as u32 * 100_000, ..s[i % 4] }).collect();
         let list = ferrite_core::sat::List(Box::leak(v.into_boxed_slice()));
         self.app.sat_attach(Box::leak(Box::new(ferrite_core::sat::data::Live::new(list))));
+    }
+
+    /// `--no-zones`: every zone deleted, highest first, as the zones page deletes one (CHAN-12, CHAN-12.1): the
+    /// channels stay, in no zone, and the slots on a zone go to no zone (CHAN-37's UI test).
+    pub fn drop_zones(&mut self) {
+        for z in (0..self.store.zones()).rev() {
+            if self.store.request(ferrite_app::data::Op::DeleteZone(z)) {
+                self.app.zone_deleted(z);
+            }
+        }
     }
 
     pub fn device_mut(&mut self) -> &mut Device {

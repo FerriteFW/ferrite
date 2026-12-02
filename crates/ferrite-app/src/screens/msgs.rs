@@ -393,14 +393,20 @@ impl View for Msgs {
                 return app.row2(lcd, r, &r2);
             }
             let at = walk.at(i);
-            if let Some(e) = match at {
+            if let Some(mut e) = match at {
                 Some(At::Page(j)) => data.event(j),
                 _ => None,
             } {
-                // DEC-22: a page among the messages: "Page", its capcode for a sender, how long ago, its text
-                let (mut time, mut cap) = (Buf::<12>::new(), Buf::<10>::new());
+                // DEC-22: a page among the messages: "Page", its capcode for a sender (DEC-24.1: or its name), how
+                // long ago, its text
+                crate::pager::page_named(data, &mut e);
+                let (mut time, mut cap) = (Buf::<12>::new(), Buf::<12>::new());
                 clock_text(cx.dev.clock_min, e.ago_s, &mut time);
-                let _ = uwrite!(cap, "{}", e.id);
+                if e.name.is_empty() {
+                    let _ = uwrite!(cap, "{}", e.id);
+                } else {
+                    cap.push(e.name.as_bytes());
+                }
                 let r2 = Row2 { tag: b"Page", title: cap.as_bytes(), big: true, right: time.as_bytes(), sub: e.text.as_bytes(), dot: e.unread, selected: i == self.cur.sel, ..Row2::default() };
                 return app.row2(lcd, r, &r2);
             }

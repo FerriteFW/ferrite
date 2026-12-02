@@ -876,3 +876,16 @@ fn fuzz_ports_recover() {
         },
     );
 }
+
+/// KISS-6.2 (decision 517): a port KISS has is binary, as one a link session holds: the link task sends no
+/// XON/XOFF into it. Only KISS's own port: the other one is a terminal's until a session takes it.
+#[test]
+fn kiss_port_is_binary() {
+    let r = Rig::new();
+    r.app.set.bt = true;
+    assert!(!r.p.binary(&r.app, Port::Cable, r.now) && !r.p.binary(&r.app, Port::Bt, r.now), "terminals");
+    r.app.set.kiss_port = 1;
+    assert!(r.p.binary(&r.app, Port::Cable, r.now) && !r.p.binary(&r.app, Port::Bt, r.now), "KISS on the cable");
+    r.app.set.kiss_port = 2;
+    assert!(!r.p.binary(&r.app, Port::Cable, r.now) && r.p.binary(&r.app, Port::Bt, r.now), "KISS on Bluetooth");
+}

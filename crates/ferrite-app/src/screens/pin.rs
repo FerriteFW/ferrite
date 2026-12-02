@@ -193,6 +193,7 @@ impl Pin {
                     app.show_toast(b"Channel-only mode", b"off", false);
                 }
                 _ => {
+                    app.screen = Screen::Home; // PIN-1.1: go_home keeps a power-on PIN up; this one is right
                     app.go_home();
                     app.resume_tool(); // BOOT-19: the tool open at power off, after the PIN
                 }

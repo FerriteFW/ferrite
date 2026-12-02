@@ -321,6 +321,9 @@ pub struct App {
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
     pub(crate) last_page: (u32, u32),
+    /// DEC-24.1: the newest page's capcode's name as it came in (empty: none), for the card (13 bytes, RAM: the card
+    /// never reads the store).
+    pub(crate) last_page_name: Buf<{ crate::pager::NAME_MAX }>,
     /// DEC-4.3: the pages shown lately, to hide one sent again: a hash of each (capcode, function and text) and
     /// when, in seconds (wrapping), oldest replaced first.
     pub(crate) page_seen: ([u32; crate::pager::SEEN], [u16; crate::pager::SEEN]),
@@ -534,6 +537,7 @@ impl App {
             pages_unread: 0,
             pages_boot: 0,
             last_page: (0, 0),
+            last_page_name: Buf::new(),
             page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
             pages_hidden: 0,
             log_unread: 0,
@@ -871,7 +875,7 @@ impl App {
 
     /// CHAN-12.1: zone `z` was deleted (on the radio or over the link): the slots in it, and their copies of its
     /// channels, are in no zone now, so a later edit of the channel doesn't write the old zone back.
-    pub(crate) fn zone_deleted(&mut self, z: ZoneId) {
+    pub fn zone_deleted(&mut self, z: ZoneId) {
         for s in self.slots.iter_mut().filter(|s| s.zone == z) {
             s.zone = chan::NO_ZONE;
             if let Some(c) = &mut s.ch {
@@ -1677,6 +1681,15 @@ impl App {
 
     /// Home, forgetting where BACK would return (HOME-2).
     pub fn go_home(&mut self) {
+        // PIN-1.1: nothing leaves the power-on PIN but the right PIN (Low Power Mode coming on at the first tick, a
+        // timeout, anything else that goes home), nor a screen that opened over it by itself (an alert, WX-4):
+        // home is the PIN again. The PIN screen goes home itself once it's right.
+        let gate = |s: &Screen| matches!(s, Screen::Pin(p) if p.blocks());
+        if let Some(pin) = core::iter::once(&Some(self.screen)).chain(self.back.iter()).flatten().find(|s| gate(s)).copied() {
+            self.screen = pin;
+            self.back = [None; BACK_DEPTH];
+            return;
+        }
         self.screen = Screen::Home;
         self.back = [None; BACK_DEPTH];
         self.group_rows = [0; screens::groups::MEMO_BYTES]; // MENU-24: remembered for one visit to the menu
@@ -1909,7 +1922,7 @@ impl App {
     pub(crate) fn send_radio_settings(&mut self) {
         self.out.push(RadioCmd::ScanTx(self.set.scan_tx));
         self.out.push(RadioCmd::ToneLevel(self.set.tone_level));
-        self.out.push(RadioCmd::BeepVol(self.set.beep_vol.clamp(1, 3)));
+        self.out.push(RadioCmd::BeepVol(self.set.beep_vol.clamp(1, 4)));
         self.out.push(RadioCmd::MicGain(self.set.mic_gain.clamp(1, 9)));
         self.out.push(RadioCmd::TxTimeout(self.set.tx_timeout_s() as u16));
         self.send_vox();

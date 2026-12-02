@@ -106,7 +106,8 @@ PHONE_POS = 0x37  # LINK-72: the phone's position (GPS-3.1: used locally, never 
 QUICK, WAYPOINT, DTMF = 8, 9, 10  # LINK-54 - LINK-56: flags + text; name(16) <ii lat, lon, source; len + symbols + name
 WP_ADD = 0xFFFF  # LINK-55: WRITE_MANY's index for a new waypoint
 PRESET_SKIPS = 11  # LINK-58: a range preset's skipped frequencies, <I each (10 Hz), 0-48; b"" clears
-ONE_FRAME = (CHANNEL, ZONE, PRESET, CONTACT, POSITION, QUICK, WAYPOINT, DTMF, PRESET_SKIPS)  # READ_MANY/WRITE_MANY only; READ/WRITE are for SETTINGS and APRS (LINK-21)
+PAGER_NAME = 17  # LINK-75: a pager name, <I capcode + name (12, 0-padded); b"" clears
+ONE_FRAME = (CHANNEL, ZONE, PRESET, CONTACT, POSITION, QUICK, WAYPOINT, DTMF, PRESET_SKIPS, PAGER_NAME)  # READ_MANY/WRITE_MANY only; READ/WRITE are for SETTINGS and APRS (LINK-21)
 # SUBSCRIBE's mask and flags, EVENT's kinds (Appendix G)
 SUB_HEARD, SUB_MSGS, SUB_UI, SUB_LOG, RENEW = 1, 2, 4, 8, 1
 EV_HEARD, EV_MSG, EV_MSG_STATE, EV_UI, EV_LOG = 1, 2, 3, 4, 5

@@ -212,3 +212,17 @@ fn recall_in_hf_mode() {
     assert_eq!(t.name(), "HF mode");
     assert!(t.toast().starts_with("HF mode / "), "{}", t.toast());
 }
+
+/// SAFE-22.1 (decision 510, ferrite#94): the relay guard refused a switch: the screen says so, once per refusal,
+/// and nothing is sent again on its own.
+#[test]
+fn relay_guard_says_why() {
+    let mut t = open(255);
+    t.cmds();
+    t.live.relay_held = t.live.relay_held.wrapping_add(1);
+    t.wait(100);
+    assert_eq!(t.toast(), "Relay / wait a moment, then retune");
+    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Hf { .. })), "no retune of its own");
+    t.wait(4000);
+    assert_ne!(t.toast(), "Relay / wait a moment, then retune", "shown once");
+}

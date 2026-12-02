@@ -435,9 +435,10 @@ impl App {
     }
 
     fn render_all(&mut self, lcd: &mut impl Panel, live: &LiveAll, dev: &Device, store: &impl ChannelStore) {
-        if ferrite_ui::theme::get() != self.set.theme {
-            // 0 7 1 changed (or the settings were loaded): everything again, in the new colours.
+        if ferrite_ui::theme::get() != self.set.theme || ferrite_ui::theme::color() != self.set.theme_color {
+            // 0 7 1 1 or 0 7 1 2 changed (or the settings were loaded): everything again, in the new colours.
             ferrite_ui::theme::set(self.set.theme);
+            ferrite_ui::theme::set_color(self.set.theme_color);
             self.drawn.screen = None;
             self.drawn.sbar = None;
         }

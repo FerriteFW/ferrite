@@ -221,6 +221,8 @@ pub struct Sample {
     dtmf_names: [Cell<Buf<10>>; DTMF_MEMS as usize],
     /// ACARS-3.2: your own ACARS frequencies (none in the sample).
     acars_own: Cell<[Freq10; crate::acars::OWN]>,
+    /// DEC-24: the pager names (none in the sample).
+    pager_names: [Cell<Option<crate::pager::PagerName>>; crate::pager::NAMES as usize],
     events_read: Cell<u32>,
     /// Events logged since (DTMF heard, [`Sample::log_dtmf`]), newest first, ahead of the sample's.
     logged: Cell<u16>,
@@ -316,6 +318,7 @@ impl Sample {
             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
             acars_own: Cell::new([0; crate::acars::OWN]),
+            pager_names: core::array::from_fn(|_| Cell::new(None)),
             events_read: Cell::new(0),
             logged: Cell::new(0),
             events_cleared: Cell::new(false),
@@ -734,6 +737,9 @@ impl Data for Sample {
     fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
         self.acars_own.get()
     }
+    fn pager_name(&self, i: u8) -> Option<crate::pager::PagerName> {
+        self.pager_names.get(i as usize).and_then(|c| c.get())
+    }
 
     fn request(&self, op: Op) -> bool {
         self.lists_moved(op.lists());
@@ -817,6 +823,7 @@ impl Data for Sample {
                 self.dtmf.get(i as usize).map(|c| c.set(d)).is_some()
             }
             Op::DtmfName(i, n) => self.dtmf_names.get(i as usize).map(|c| c.set(n)).is_some(),
+            Op::PagerName(i, n) => self.pager_names.get(i as usize).map(|c| c.set(n)).is_some(),
             Op::AcarsOwn(own) => {
                 self.acars_own.set(own);
                 true

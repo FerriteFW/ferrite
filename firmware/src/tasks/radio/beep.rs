@@ -3,13 +3,19 @@
 use super::*;
 
 impl Radio {
+    /// DAC1 isn't free for a beep while keyed (an SSTV picture plays from it then: SSTV-5.6, a refusal beep during
+    /// one stopped the playback's timer and DMA; the refused PTT no longer beeps at all).
+    pub(super) fn dac_taken(&self) -> bool {
+        self.path.keyed().is_some()
+    }
+
     /// SND-11: a local beep from the MCU's DAC1 into the speaker amp, as stock's key beeps. The chips keep
     /// receiving; each tuned one only has its audio muted meanwhile (REG_47, `chip::beep_mute`), put back by the
     /// receive tick: no chip's mode, tone register or modem is touched (SND-11.1), so no decoder needs setting up
     /// again after it. Never while keyed. The task waits through it (at most `tonegen::BEEP_MAX_MS`).
     pub(super) async fn beep(&mut self, hz: u16, ms: u16) {
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if !ferrite_core::audioout::beep_plays(self.path.keyed().is_some(), playing, hz, ferrite_app::ALERT_HZ) {
+        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, hz, ferrite_app::ALERT_HZ) {
             return;
         }
         // As stock (V0.27, Oct 12, 2026 trace): key beeps come from the MCU's DAC1 (PA4) into the speaker amp, not
@@ -58,7 +64,7 @@ impl Radio {
     pub(super) async fn chime(&mut self, i: u8, level: u8) {
         let packet = i == tonegen::CHIME_PACKET;
         let Some(notes) = tonegen::CHIMES.get(i as usize).filter(|n| packet || n[0].1 != 0) else { return };
-        if self.path.keyed().is_some() {
+        if self.dac_taken() {
             return;
         }
         self.dac_notes(notes, level.clamp(1, 11), packet).await; // 0 7 5 6, its own volume
@@ -126,7 +132,7 @@ impl Radio {
         let since = || (now_ms() as u32).wrapping_sub(at);
         let end = tonegen::boot_sound_end();
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if self.path.keyed().is_some() || playing || since() > end.saturating_sub(100) {
+        if self.dac_taken() || playing || since() > end.saturating_sub(100) {
             return;
         }
         for n in 0..2u8 {

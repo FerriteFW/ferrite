@@ -396,7 +396,7 @@ fn keyed_hf_and_strip() {
 fn state_names_the_theme() {
     let t = T::new();
     let was = ferrite_ui::theme::get();
-    for theme in [ferrite_ui::theme::DARK, ferrite_ui::theme::DAYLIGHT, ferrite_ui::theme::NIGHT_RED, ferrite_ui::theme::CYBERPUNK] {
+    for theme in [ferrite_ui::theme::DARK, ferrite_ui::theme::DAYLIGHT, ferrite_ui::theme::NIGHT_RED, ferrite_ui::theme::CYBERPUNK, ferrite_ui::theme::COLOR] {
         ferrite_ui::theme::set(theme);
         let s = find(&ui(&t), "state").to_owned();
         assert!(s.ends_with(&std::format!(" theme={theme}")), "{s}");

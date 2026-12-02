@@ -20,7 +20,7 @@ fn pages_golden() {
         // zones
         b"3", b"\x1b[B", b"\x1b[B", b"\x1b[F", b"\x1b[H", b"\x1b[A", b"\r", b"\x1b", b"\x1b[B", b"\r", b"\x1b", M,
         // settings
-        b"4", b"\x1b[B", b"\x1b[F", b"\x1b[H", b"7", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"#", b"1", b"\x1b", b"\x1b", b"9", b"3", b"\x1b[C", b"\x1b", b"\x1b",
+        b"4", b"\x1b[B", b"\x1b[F", b"\x1b[H", b"7", b"\x1b[B", b"\x1b[C", b"\x1b[D", b"#", b"1", b"\x1b", b"\x1b", b"\x1b", b"9", b"3", b"\x1b[C", b"\x1b", b"\x1b",
         b"8", b"8", b"\x1b[B", b"\x1b[B", b"\x1b[B", b"\x1b[B", b"\x1b[C", b"?", b"\x1b", M,
         // the others, and the command line over a page
         b"7", b"?", b"\x1b", M, b"8", b"?", b"\x1b", M,

@@ -17,7 +17,6 @@ pub async fn task() {
         match select(WAKE.wait(), STORAGE.receive()).await {
             Either::First(()) => {}
             Either::Second(StorageCmd::SaveSettings) => {} // the store's own save timer covers it
-            Either::Second(StorageCmd::Log(_)) => {}       // event log ring: milestone 6
         }
     }
 }

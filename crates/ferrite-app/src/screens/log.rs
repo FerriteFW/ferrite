@@ -131,7 +131,10 @@ impl View for Log {
         }
         if self.detail {
             match data.event(self.cur.sel) {
-                Some(e) => detail(app, lcd, &e, cx),
+                Some(mut e) => {
+                    crate::pager::page_named(data, &mut e); // DEC-24.1
+                    detail(app, lcd, &e, cx)
+                }
                 None => app.empty(lcd, b"No such event", b"The log was cleared"),
             }
             return;
@@ -157,7 +160,8 @@ impl View for Log {
         }
         app.list_head(lcd, l.as_bytes(), r.as_bytes());
         let rows = self.cur.rows(n, ROWS2, &k, |row, i| {
-            if let Some(e) = data.event(i) {
+            if let Some(mut e) = data.event(i) {
+                crate::pager::page_named(data, &mut e); // DEC-24.1
                 let (mut t, mut sub, mut time, mut f) = (Buf::<24>::new(), Buf::<48>::new(), Buf::<12>::new(), Buf::<16>::new());
                 title(&e, &mut t, true);
                 summary(&e, &mut sub);
@@ -202,11 +206,12 @@ fn is_distress(e: &Event) -> bool {
 }
 
 /// The row's title: who or what. On a list's row a page's capcode is the number alone (DEC-22: the row's tag says
-/// POCSAG); the detail names it.
+/// POCSAG); the detail names it. A named capcode's name takes its place on both (DEC-24.1: [`crate::pager::page_named`]).
 fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
         Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
+        Src::Pocsag if !e.name.is_empty() => b.push(e.name.as_bytes()),
         Src::Pocsag => {
             let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
         }
@@ -338,6 +343,9 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
             body = e.text.as_bytes();
         }
         Src::Pocsag => {
+            if !e.name.is_empty() {
+                add("Capcode", ferrite_ui::v!(b, "{}", e.id)); // DEC-24.1: the name is the title
+            }
             add("Baud", ferrite_ui::v!(b, "{}", e.x));
             add("Function", ferrite_ui::v!(b, "{} ({})", e.y, (b'A' + (e.y as u8 & 3)) as char));
             body = e.text.as_bytes();
@@ -389,7 +397,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
         if let Some(f) = cx.store.data().fix() {
             let (m, deg) = dist_bearing(f.pos, p);
             let mut d = Buf::<12>::new();
-            dist_text(m, &mut d);
+            dist_text(m, app.set.units, &mut d);
             add("Distance", ferrite_ui::v!(b, "{} {} {}\u{b0}", Txt(d.as_bytes()), compass_name(deg), deg));
         }
     }

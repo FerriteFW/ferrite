@@ -381,6 +381,16 @@ impl Ports {
         self.links[port.i()].active(now)
     }
 
+    /// The port carries binary bytes now, a link session's frames or KISS (KISS-6.2, decision 517): no XON/XOFF
+    /// goes into it (TERM-13.1, LINK-23), and a 0x11 or 0x13 from it is data.
+    pub fn binary(&self, app: &App, port: Port, now: u32) -> bool {
+        let kiss = match port {
+            Port::Cable => app.set.kiss_on_cable(),
+            Port::Bt => app.set.kiss_on_bt(),
+        };
+        kiss || self.link_on(port, now)
+    }
+
     /// A Bluetooth device is connected, as far as the radio can tell: Bluetooth is on and the device has sent
     /// something within [`BT_IDLE_MS`] (the status bar's icon, SBAR).
     pub fn bt_connected(&self, app: &App, now: u32) -> bool {

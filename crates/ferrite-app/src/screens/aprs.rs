@@ -197,7 +197,7 @@ impl Aprs {
                 let arrow = match (s.pos, fix) {
                     (Some(p), Some(f)) => {
                         let (m, deg) = dist_bearing(f.pos, p);
-                        dist_text(m, &mut dist);
+                        dist_text(m, app.set.units, &mut dist);
                         Some(Some(deg))
                     }
                     (Some(_), None) => None,
@@ -350,7 +350,7 @@ fn heard_index(d: &dyn Data, call: &[u8]) -> Option<(u16, Station)> {
 #[inline(never)]
 /// APRS-5.3: a Mic-E station's status follows `position` (`position · En route · 2.1 km NE`), from the heard list
 /// as the distance is; true when it is Emergency (the line in red).
-pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24>, Buf<48>, Buf<12>, bool) {
+pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data, units: u8) -> (Buf<24>, Buf<48>, Buf<12>, bool) {
     use crate::aprs_traffic::{Kind, COUNT_MAX};
     let (mut title, mut sub, mut age) = (Buf::<24>::new(), Buf::<48>::new(), Buf::<12>::new());
     let mut alarm = false;
@@ -383,7 +383,7 @@ pub(crate) fn traffic_row(r: &crate::aprs_traffic::Rec, d: &dyn Data) -> (Buf<24
                 if let Some(p) = s.pos {
                     let (m, deg) = dist_bearing(f.pos, p);
                     let mut t = Buf::<12>::new();
-                    dist_text(m, &mut t);
+                    dist_text(m, units, &mut t);
                     let _ = uwrite!(sub, " \u{b7} {} {}", Txt(t.as_bytes()), compass_name(deg));
                 }
             }
@@ -469,7 +469,7 @@ impl Traffic {
         app.list_head(lcd, l.as_bytes(), b"newest first");
         let rows = self.cur.rows(n, ROWS2C, &ALL, |row, i| {
             if let Some(r) = t.and_then(|t| t.get(i)) {
-                let (title, sub, age, alarm) = traffic_row(&r, data);
+                let (title, sub, age, alarm) = traffic_row(&r, data, app.set.units);
                 let sub_c = if alarm { RED } else { 0 };
                 let r = Row2 { title: title.as_bytes(), right: age.as_bytes(), sub: sub.as_bytes(), sub_c, selected: i == self.cur.sel, compact: true, ..Row2::default() };
                 app.row2(lcd, row, &r);
@@ -531,7 +531,8 @@ const ROWS: [(&str, Val<Station>); 8] = [
             TEXT
         }
         (Some((d, v)), None) => {
-            let _ = uwrite!(b, "{}\u{b0} \u{b7} {} km/h", d, v);
+            let _ = uwrite!(b, "{}\u{b0} \u{b7} ", d);
+            super::gps::speed_u(v, c.app.set.units, b);
             TEXT
         }
         (None, None) => text(b, b"-"),
@@ -545,7 +546,7 @@ const ROWS: [(&str, Val<Station>); 8] = [
     }),
     ("Altitude", |c, b| match c.x.alt_m {
         Some(a) => {
-            let _ = uwrite!(b, "{} m", a);
+            super::gps::alt_u(a, c.app.set.units, b);
             TEXT
         }
         None => text(b, b"-"),
@@ -681,7 +682,7 @@ fn station(app: &mut App, lcd: &mut impl Panel, s: &Station, data: &dyn Data, li
                 Some((m, deg)) => {
                     // the distance big: "4.2" in the digit font, the unit beside it
                     let mut d = Buf::<12>::new();
-                    dist_text(m, &mut d);
+                    dist_text(m, app.set.units, &mut d);
                     let (num, unit) = d.as_bytes().split_at(d.as_bytes().iter().position(|&c| c == b' ').unwrap_or(d.len()));
                     let x = 8 + lcd.text4(8, 98, num, &DIG_28, TEXT, BG);
                     lcd.text4(x + 4, 98, unit.trim_ascii_start(), &UI_12B, TEXT, BG);

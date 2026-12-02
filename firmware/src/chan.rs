@@ -1,16 +1,17 @@
-//! The channels between the tasks (types in ferrite_core::msg): a command channel per owner, one event bus,
-//! and the snapshots the UI draws from. All static; senders wait when a channel is full, nothing is dropped.
+//! The channels between the tasks (types in ferrite_core::msg): a command channel per owner and the snapshots the
+//! UI draws from. All static. A sender to a full channel waits, tries again on its next pass, or, where an old
+//! message is worth less than a late one, drops it (`try_send`: the input sampler's keys and knob steps, the pager's
+//! pages, SAME alerts).
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as M;
 use embassy_sync::channel::Channel;
-use embassy_sync::pubsub::PubSubChannel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
 use crate::ring::Ring;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU16, AtomicU32, AtomicU8};
 #[cfg(feature = "bench")]
 use ferrite_core::msg::{DebugAns, DebugReq};
-use ferrite_core::msg::{GGA_MAX, DspCmd, Event, GpsFix, GpsSky, LiveAll, RadioCmd, SameDecoded, StorageCmd};
+use ferrite_core::msg::{GGA_MAX, DspCmd, GpsFix, GpsSky, LiveAll, RadioCmd, SameDecoded, StorageCmd};
 
 pub static RADIO: Channel<M, RadioCmd, 8> = Channel::new();
 pub static STORAGE: Channel<M, StorageCmd, 8> = Channel::new();
@@ -30,9 +31,6 @@ pub enum Input {
     Knob(i8),
 }
 pub static INPUT: Channel<M, Input, 16> = Channel::new();
-
-/// Everything that happened: 16 deep, 4 subscribers (UI, Link, Storage, spare), 6 publishers (one per task).
-pub static EVENTS: PubSubChannel<M, Event, 16, 4, 6> = PubSubChannel::new();
 
 /// Alerts the decoders heard (SAME headers), to the UI task: it raises the alert screen (`App::same_alert`).
 /// Two deep: a second header (SAME repeats each three times) waits while the first is shown.
@@ -133,7 +131,7 @@ pub fn term_out_locked<R>(f: impl FnOnce() -> R) -> R {
 /// The link protocol on the cable (manual chapter 29), between the UI task (which runs the session next to the
 /// App, as it runs the terminal) and the Link task (which owns UART4): a rate agreed by `BAUD`, to switch to once
 /// the answer has gone; the `HELLO`s seen, the proof the new rate works (LINK-11); the rate now; and whether the
-/// link holds the port (no XON/XOFF in its binary frames then).
+/// link or KISS holds the port (no XON/XOFF in their binary frames then, KISS-6.2).
 pub static LINK_BAUD: Signal<M, u32> = Signal::new();
 pub static LINK_HELLOS: AtomicU16 = AtomicU16::new(0);
 pub static CABLE_BAUD: AtomicU32 = AtomicU32::new(115_200);
@@ -142,7 +140,7 @@ pub static LINK_ON: AtomicBool = AtomicBool::new(false);
 /// Bluetooth (manual chapter 29, roadmap 3d): the Link task moves USART1's bytes into `BT_IN` and sends `BT_OUT`,
 /// as it does the cable's; the UI task runs the terminal, the link or KISS on them ([`ferrite_app::ports`]).
 /// 64 B in (the UART's own 256 B ring is behind it), 512 B out (a terminal page in a few turns, a link answer,
-/// a KISS frame). `BT_ON` is 0 9 2 1 (the module's power, PB9), `BT_LINK_ON` the link holding Bluetooth (no
+/// a KISS frame). `BT_ON` is 0 9 2 1 (the module's power, PB9), `BT_LINK_ON` the link or KISS holding Bluetooth (no
 /// XON/XOFF then).
 static BT_IN_BUF: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static BT_OUT_BUF: [AtomicU8; 512] = [const { AtomicU8::new(0) }; 512];

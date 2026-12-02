@@ -54,8 +54,8 @@ def build_info(build):
     commit = os.environ.get("FERRITE_COMMIT") or run("git", "rev-parse", "--short", "HEAD").stdout.strip()
     dirty = bool(run("git", "status", "--porcelain", "--", ".").stdout.strip())
     version = re.search(r'^version = "([^"]+)"', open(os.path.join(ROOT, "Cargo.toml")).read(), re.M).group(1)
-    # SELF-5.1: About's "Unofficial build" label is in the image unless the release workflow built it (FERRITE_OFFICIAL=1)
-    official = b"Unofficial build" not in img
+    # SELF-5.1: About's "Unofficial" label is in the image unless the release workflow built it (FERRITE_OFFICIAL=1)
+    official = b"Unofficial" not in img
     return dict(build=build, version=version, commit=commit, dirty=dirty, official=official,
                 date=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                 rustc=run("rustc", "-V").stdout.strip(), image=os.path.basename(btf),

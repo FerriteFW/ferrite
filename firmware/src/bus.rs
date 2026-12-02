@@ -129,18 +129,19 @@ fn byte(b: u8, reps: u32) {
     // cycles); at 120 MHz with no padding one-colour fills were lost.
     // Each write is read back before the wait, so the strobe's low and high times have a floor whatever the
     // write buffer does (unrolled nops alone left the screen blank on the radio, Oct 12, 2026; 6 low / 4 high left grey specks
-    // around redrawn boxes, so 10 / 8).
+    // around redrawn boxes, so 10 / 8). DISP-32.2 (Dec 1, 2026): 14 / 12, for slower panels: two users' radios showed
+    // striped noise in redrawn areas at 10 / 8; about 0.31 us a byte against 0.24.
     // Above 120 MHz (a `clock-*` bench build) the nops repeat, so the strobe never gets shorter than at 120.
     gpio::write_high_byte_clear(LCD_DATA_PORT, b, WR_LOW);
     gpio::sync(LCD_DATA_PORT);
     for _ in 0..reps {
         // SAFETY: nops only.
-        unsafe { core::arch::asm!("nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", options(nomem, nostack, preserves_flags)) };
+        unsafe { core::arch::asm!("nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", options(nomem, nostack, preserves_flags)) };
     }
     LCD_WR.set();
     gpio::sync(LCD_DATA_PORT);
     for _ in 0..reps {
-        unsafe { core::arch::asm!("nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", options(nomem, nostack, preserves_flags)) };
+        unsafe { core::arch::asm!("nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", "nop", options(nomem, nostack, preserves_flags)) };
     }
 }
 

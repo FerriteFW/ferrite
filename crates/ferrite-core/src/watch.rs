@@ -5,6 +5,8 @@
 //! - Two chips: slots on the same chip take turns on it (WATCH-2), [`ACTIVE_DWELL_MS`] on the active slot and
 //!   [`WATCHED_DWELL_MS`] on each watched one; a slot with its squelch open keeps the chip, and for
 //!   [`HOLD_MS`] after it closes (the reply after the squelch tail).
+//! - While the receive path hops between the chips, a turn counts only while its chip has the path, and without a
+//!   priority slot each slot's turn is one turn of the path (WATCH-17.6): A and B sharing a chip beside C, A, C, B, C.
 //! - Priority (APRS-21.1, decision 181): a slot in [`Cfg::prio`] (APRS mode's or KISS's C) has turns of
 //!   [`PRIO_DWELL_MS`], counted only while its chip has the receive path; once its squelch opens it keeps the chip
 //!   (and the path) until it closes, muted or not, with no hold after; another slot's hold after its squelch
@@ -303,10 +305,12 @@ impl Watch {
             let cur = self.on[n as usize].filter(|&s| mine(s));
             // APRS-21.1: the priority slot sharing this chip, if any.
             let p = (0..SLOTS as u8).find(|&x| prio & 1 << x != 0 && mine(x));
-            if let Some(s) = cur.filter(|_| prio != 0 && !listened[n as usize]) {
-                // APRS-21.1, WATCH-17.2: with a priority slot in the watch, turns on either chip count only while
-                // the chip has the receive path, so each is listened to whole (the Hop goes round this chip's
-                // slots, then to the other chip); a turn on the other chip doesn't run out while C has the path.
+            if let Some(s) = cur.filter(|_| !listened[n as usize] && (prio != 0 || self.on[(n ^ 1) as usize].is_some())) {
+                // APRS-21.1, WATCH-17.2, WATCH-17.6: while the receive path hops between the chips (or with a
+                // priority slot in the watch), turns on either chip count only while the chip has the path, so
+                // each is listened to whole (the Hop goes round this chip's slots, then to the other chip); a turn
+                // doesn't run out while the other chip has the path (B, sharing A's chip beside C on the other
+                // band, was never listened to: its turns fell exactly in C's).
                 if open & 1 << s == 0 {
                     self.since[n as usize] = now;
                 }
@@ -485,8 +489,9 @@ impl Hop {
                     (None, Some(c)) => {
                         let s = out.chip[c as usize];
                         let was_prio = self.slot.is_some_and(|x| out.prio & 1 << x != 0);
-                        if s != self.slot && was_prio {
+                        if s != self.slot && (was_prio || out.prio == 0) {
                             // APRS-21.1: the priority slot's turn on this chip is over: the other chip's turn.
+                            // WATCH-17.6: without one, each slot's turn is one turn of the path (A, C, B, C).
                             Some(c ^ 1)
                         } else {
                             if s != self.slot && s.is_some_and(|x| out.prio & 1 << x != 0) {
@@ -1109,6 +1114,46 @@ mod tests {
         assert_eq!(awake(&out, hop.next(0, &out, 0), c.prio), [false, true]);
     }
 
+    /// WATCH-17.6 (Discord, 0.9.9): A (active) and B on 70 cm share chip 1, C on 2 m has chip 0. B's turn on chip 1
+    /// began just as the path hopped to chip 0 (A's 150 ms turn and the path's on chip 1 end together) and ended
+    /// as it hopped back, so B was never listened to and a call on it never heard. With C also on 70 cm (one chip,
+    /// no hop) all three were heard. A turn counts only while its chip has the receive path: B gets whole looks,
+    /// and a call on it opens and plays within a second, whenever it starts.
+    #[test]
+    fn slot_sharing_the_active_chip_is_listened_to_beside_the_other_band() {
+        extern crate std;
+        let c = Cfg { set: 0b111, active: 0, freq: [mhz(446) + 6_250, mhz(439) + 98_750, mhz(145) + 49_500], ..cfg() };
+        let (mut w, mut hop) = (Watch::new(), Hop::new());
+        let (mut path, mut ms, mut order) = (None, [0u32; SLOTS], std::vec::Vec::new());
+        for t in (0..3_000u32).step_by(10) {
+            let out = w.turn(t, &c, [false; 2], [path == Some(0), path == Some(1)], false);
+            path = hop.next(t, &out, c.active);
+            if let Some(s) = path.and_then(|n| out.chip[n as usize]) {
+                ms[s as usize] += 10;
+                if order.last() != Some(&s) {
+                    order.push(s);
+                }
+            }
+        }
+        assert!(ms.iter().all(|&m| m >= 300), "each slot has the path a tenth of the time: {ms:?} ms of 3000");
+        assert_eq!(order[..8], [0, 2, 1, 2, 0, 2, 1, 2], "the turns go A, C, B, C");
+        // A call on B (A and C quiet), starting at any point of the hop: heard within a second.
+        for start in (0..600u32).step_by(10) {
+            let (mut w, mut hop) = (Watch::new(), Hop::new());
+            let mut path = None;
+            let mut heard = None;
+            for t in (0..start + 2_000).step_by(10) {
+                let on_b = path == Some(1) && t >= start;
+                let out = w.turn(t, &c, [false, on_b && w.on[1] == Some(1)], [path == Some(0), path == Some(1)], false);
+                path = hop.next(t, &out, c.active);
+                if out.audio == Some(1) && heard.is_none() {
+                    heard = Some(t - start.min(t));
+                }
+            }
+            assert!(heard.is_some_and(|d| d < 1_000), "call on B from {start} ms: heard after {heard:?} ms");
+        }
+    }
+
     /// WATCH-3.2, SQL-14: a latched monitor holds the active slot open (`held`), as stock's squelch 0 never hops:
     /// the path stays on A's chip and B (the other chip) is never listened to, so it is never heard.
     #[test]
@@ -1209,7 +1254,7 @@ mod sim {
     /// Decision 181's cause, and APRS-29 (beacons alone give C no priority): C without priority, sharing chip 0 with
     /// the active A on another 2 m frequency, gets 70 ms turns, each from a retune; with stock's open delay its
     /// squelch never reads open within one, so a whole 1.2 s APRS frame is missed wherever it starts. With B watched
-    /// on chip 1 too, C's turn mostly falls while chip 1 has the receive path. The hop is the plain WATCH-2 one.
+    /// on chip 1 too, C's turn waits while chip 1 has the receive path (WATCH-17.6). The hop is the plain WATCH-2 one.
     #[test]
     fn without_priority_a_shared_aprs_slot_misses_the_frame() {
         for set in [0b101, 0b111] {
@@ -1218,9 +1263,10 @@ mod sim {
                 let st = run(&c, &[Carrier { freq: APRS, start, end: start + 1_200 }], settle(0), start + 2_000);
                 assert_eq!(caught(&st, 2, start), None, "set {set:03b}, frame at {start}");
             }
-            // C's turns are the ordinary watched ones.
+            // C's turns are the ordinary watched ones, counted while chip 0 has the path (WATCH-17.6).
             let st = run(&c, &[], settle(0), 2_000);
-            let turn = st.iter().skip_while(|x| x.chip[0] != Some(2)).take_while(|x| x.chip[0] == Some(2)).count() as u32 * 10;
+            let on = |x: &Step| x.chip[0] == Some(2);
+            let turn = st.iter().skip_while(|x| !on(x)).take_while(|x| on(x)).filter(|x| x.path == Some(0)).count() as u32 * 10;
             assert_eq!(turn, WATCHED_DWELL_MS, "set {set:03b}");
         }
     }

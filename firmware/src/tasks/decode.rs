@@ -45,7 +45,7 @@ impl Decode {
             self.pager = Some(pager);
         }
         while let Ok(p) = PAGES.try_receive() {
-            if let Some(e) = app.pager_hit(&p, live) {
+            if let Some(e) = app.pager_hit(&p, live, store) {
                 store.log(&e);
             }
         }

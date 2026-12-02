@@ -305,6 +305,20 @@ impl View for Sstv {
         }
     }
 
+    /// SSTV-5.6: PTT while a picture keys up or goes out is refused: the picture carries on and the screen stays
+    /// (BACK still stops it); otherwise PTT transmits as from any screen (KEY-7).
+    fn ptt(self, app: &mut App, down: bool) {
+        if app.sstv.tx.is_some() || app.sstv.send.is_some() {
+            if down {
+                app.show_toast(b"Sending SSTV", b"BACK stops it", false);
+            }
+            return;
+        }
+        if down {
+            super::nav::transmit(app);
+        }
+    }
+
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
         match self.send {
             Some(i) => app.screen = Screen::Sstv(Sstv { send: Some((i as i32 + d).rem_euclid(SEND_MODES.len() as i32) as u8) }),

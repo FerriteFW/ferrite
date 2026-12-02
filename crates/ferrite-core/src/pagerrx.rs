@@ -32,8 +32,9 @@ pub struct PagerRx {
     sync_left: u8,
     sync_hi: u16,
     over: bool,
-    /// The last batch's polarity, for a batch with no idle codeword either way.
-    neg: bool,
+    /// DEC-4.4: this frame's polarity as its last sync codeword between batches showed it (None in the first batch,
+    /// whose sync the modem took).
+    sync_neg: Option<bool>,
 }
 
 impl Default for PagerRx {
@@ -46,7 +47,7 @@ impl PagerRx {
     pub const fn new(baud: u16) -> Self {
         let mut dec = Decoder::new();
         dec.baud = baud;
-        PagerRx { dec, half: None, batch: [0; 16], n: 0, sync_left: 0, sync_hi: 0, over: false, neg: false }
+        PagerRx { dec, half: None, batch: [0; 16], n: 0, sync_left: 0, sync_hi: 0, over: false, sync_neg: None }
     }
 
     pub fn baud(&self) -> u16 {
@@ -57,7 +58,7 @@ impl PagerRx {
     pub fn sync(&mut self, mut found: impl FnMut(Page)) {
         self.flush(&mut found);
         self.dec.sync();
-        (self.half, self.sync_left, self.over) = (None, 0, false);
+        (self.half, self.sync_left, self.over, self.sync_neg) = (None, 0, false, None);
     }
 
     /// The next FIFO word as the modem gives it: the first byte off the air in its low half (bench, Nov 24, 2026:
@@ -74,10 +75,12 @@ impl PagerRx {
                 return;
             }
             let cw = (self.sync_hi.swap_bytes() as u32) << 16 | w.swap_bytes() as u32;
-            if (cw ^ upocsag::SYNC).count_ones().min((!cw ^ upocsag::SYNC).count_ones()) > SYNC_ERRS {
+            let (plain, inv) = ((cw ^ upocsag::SYNC).count_ones(), (!cw ^ upocsag::SYNC).count_ones());
+            if plain.min(inv) > SYNC_ERRS {
                 self.over = true; // the transmission ended: what follows is noise
                 self.dec.end(|m| found(Page::from(m)));
             } else {
+                self.sync_neg = Some(inv < plain); // DEC-4.4: the next batch is the way up its sync is
                 self.dec.sync();
             }
             return;
@@ -94,16 +97,28 @@ impl PagerRx {
         }
     }
 
-    /// The batch's codewords to the decoder, the right way up.
+    /// The batch's codewords to the decoder, the right way up (DEC-4.4): as its sync codeword showed; in a
+    /// frame's first batch, by its idle codewords, else by its first codeword, which can't be a message's (nothing
+    /// came before it to continue). An inverted codeword is a codeword too, with address and message swapped: read
+    /// upside down, a busy network's run of tone-only addresses came out as one "message" repeated ("05.2[05.2[",
+    /// Dec 1, 2026), and its text pages were lost. The polarity never carries over from another frame.
     fn flush(&mut self, found: &mut impl FnMut(Page)) {
         let words = &self.batch[..self.n as usize];
         let idle = |cw: u32| upocsag::bch::correct(cw).is_some_and(|(c, _)| c == upocsag::IDLE);
-        let (plain, inv) = (words.iter().filter(|&&c| idle(c)).count(), words.iter().filter(|&&c| idle(!c)).count());
-        if plain != inv {
-            self.neg = inv > plain;
-        }
+        let neg = match self.sync_neg {
+            Some(neg) => neg,
+            None => {
+                let (plain, inv) = (words.iter().filter(|&&c| idle(c)).count(), words.iter().filter(|&&c| idle(!c)).count());
+                if plain != inv {
+                    inv > plain
+                } else {
+                    // the first codeword that corrects, either way up: a message codeword (top bit set) is upside down
+                    words.iter().find_map(|&c| upocsag::bch::correct(c)).is_some_and(|(c, _)| c >> 31 == 1)
+                }
+            }
+        };
         for i in 0..self.n as usize {
-            let cw = if self.neg { !self.batch[i] } else { self.batch[i] };
+            let cw = if neg { !self.batch[i] } else { self.batch[i] };
             // all zeros (or ones) is what a stalled modem's FIFO reads back, and it passes the check as address 0:
             // taken as idle, never as a page
             let cw = if cw == 0 || cw == u32::MAX { upocsag::IDLE } else { cw };
@@ -177,6 +192,61 @@ mod tests {
         let n = page(42, 0, upocsag::encode::Content::Numeric(b"5551234"));
         let p = run(&n, false, 1200);
         assert_eq!((p[0].capcode, p[0].numeric, &p[0].text[..p[0].len as usize]), (42, true, &b"5551234"[..]));
+    }
+
+    /// DEC-4.4: a busy network's transmission with no idle codeword: a run of tone-only addresses (capcodes that share
+    /// a codeword in different frames), then a text page across the next batches. Either way up, after a frame of the
+    /// other polarity, it comes out as tone pages and the text, never as a repeated "message".
+    #[test]
+    fn busy_batches_without_idles_either_polarity() {
+        let addr = |cap: u32, f: u32| upocsag::bch::encode(((cap >> 3) & 0x3_FFFF) << 2 | f);
+        let text = b"TEMPERATURE ALERT: FRIDGE 3 AT 20.3C";
+        let mut msg = page(1_313_022, 2, upocsag::encode::Content::Alpha(text));
+        msg.retain(|&c| c != upocsag::IDLE && c != upocsag::SYNC);
+        // frame 0 onwards: tone-only addresses in frames 0-5 (two each), then the text page (frame 6: its capcode ends in 6) and its message
+        let mut cws = Vec::from([upocsag::SYNC]);
+        for f in 0..6u32 {
+            cws.push(addr(2_012_512 + f, 3));
+            cws.push(addr(2_012_512 + f, 3));
+        }
+        let mut n = 12;
+        for &c in &msg {
+            if n % 16 == 0 {
+                cws.push(upocsag::SYNC);
+            }
+            cws.push(c);
+            n += 1;
+        }
+        while n % 16 != 0 {
+            cws.push(upocsag::IDLE);
+            n += 1;
+        }
+        assert!(!cws[1..17].contains(&upocsag::IDLE), "the first batch has no idle codeword");
+        for (before, inv) in [(true, false), (false, true), (false, false), (true, true)] {
+            let mut rx = PagerRx::new(1200);
+            let mut out = Vec::new();
+            // a frame of the other polarity first (idles only)
+            rx.sync(|p| out.push(p));
+            for _ in 0..16 {
+                let c = if before { !upocsag::IDLE } else { upocsag::IDLE };
+                rx.word(((c >> 16) as u16).swap_bytes(), |p| out.push(p));
+                rx.word((c as u16).swap_bytes(), |p| out.push(p));
+            }
+            rx.end(|p| out.push(p));
+            out.clear();
+            rx.sync(|p| out.push(p));
+            for &cw in &cws[1..] {
+                let cw = if inv { !cw } else { cw };
+                rx.word(((cw >> 16) as u16).swap_bytes(), |p| out.push(p));
+                rx.word((cw as u16).swap_bytes(), |p| out.push(p));
+            }
+            rx.end(|p| out.push(p));
+            let texts: Vec<_> = out.iter().filter(|p| p.len > 0).collect();
+            assert_eq!(texts.len(), 1, "inv {inv} after {before}: one text page, no repeated codeword");
+            assert_eq!((texts[0].capcode, texts[0].function), (1_313_022, 2));
+            assert_eq!(&texts[0].text[..texts[0].len as usize], text);
+            assert!(out.iter().filter(|p| p.len == 0).all(|p| (2_012_512..2_012_518).contains(&p.capcode)), "inv {inv}: tone pages are the addresses");
+        }
     }
 
     /// A stalled FIFO's zero words make no page.

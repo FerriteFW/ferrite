@@ -24,7 +24,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as M;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use ferrite_app::aprs_live::FRAME_MAX;
-use ferrite_core::audio::{afsk_tx_at, to_dac, tx_bits, uafsk, Decim, TxBits, BLOCK_DAC, BLOCK_IN, BLOCK_OUT};
+use ferrite_core::audio::{afsk_tx_at, burst_bits, to_dac, uafsk, Decim, TxBits, BLOCK_DAC, BLOCK_IN, BLOCK_OUT, BURST_MAX};
 use ferrite_core::decoders::{Claim, Decoder, Found, Page};
 use ferrite_core::msg::{DecoderKind, DspCmd};
 
@@ -47,6 +47,20 @@ impl Frame {
     }
 }
 
+/// KISS-14 (decision 516): what one key-up sends: one frame (ours, or a KISS client's), or a KISS client's frames
+/// back to back, each after its 2-byte length (`ferrite_core::audio::burst_push`), [`BURST_MAX`] bytes at most.
+#[derive(Clone, Copy)]
+pub struct Burst {
+    pub len: u16,
+    /// The flags ahead of it, in 10 ms (the TX delay: KISS's, or 0 5 9 3's).
+    pub txdelay_10ms: u8,
+    /// FX.25 check bytes (16, 32, 64) for a frame alone, or 0 for plain AX.25 (APRS-45).
+    pub fx25: u8,
+    /// The AFSK level (APRS-49: 0 Low, 1 Mid, 2 High).
+    pub level: u8,
+    pub b: [u8; BURST_MAX],
+}
+
 /// What the decoder heard, for the APRS task: a frame, or an FX.25 block for it to correct (APRS-44: 0.27 to 1.03
 /// M instructions, 3 to 13 ms at 120 MHz, too long for this task's 8 ms halves).
 pub enum Heard {
@@ -60,7 +74,7 @@ pub enum Heard {
 /// Frames heard, to the UI task's APRS task: two deep (a second waits while the first is read; 672 B).
 pub static APRS_RX: Channel<M, Heard, 2> = Channel::new();
 /// A frame to send on the transmission the UI task just keyed, and its "sent" (true) or "not sent" (false).
-pub static AFSK_TX: Signal<M, Frame> = Signal::new();
+pub static AFSK_TX: Signal<M, Burst> = Signal::new();
 pub static AFSK_DONE: Signal<M, bool> = Signal::new();
 /// TERM-33, TERM-34: the transmit test's generator to play now (Some, from the key-up; another Some takes over
 /// seamlessly) or to stop (None, at the release), and the equaliser its samples go through (TERM-33.16).
@@ -687,11 +701,12 @@ pub async fn task() {
 
 /// One frame out of DAC1: both halves filled, then each half refilled as it goes out; mid-scale after the last
 /// sample, and stopped once that has played too.
-async fn play(f: &Frame) {
-    // The TX delay's flags first: the transmitter's key-up fits in them. FX.25 (APRS-45) when the frame asks for it.
+async fn play(f: &Burst) {
+    // The TX delay's flags first: the transmitter's key-up fits in them. FX.25 (APRS-45) when a frame alone asks
+    // for it; KISS-14: a client's frames back to back.
     let cfg = afsk_tx_at(f.txdelay_10ms as u16 * 10, f.level);
     let mut enc = None;
-    let mut m = uafsk::Modulator::from_bits(tx_bits(f.bytes(), f.fx25, &cfg, &mut enc), cfg);
+    let mut m = uafsk::Modulator::from_bits(burst_bits(&f.b[..f.len as usize], f.fx25, &cfg, &mut enc), cfg);
     let fill = |half: usize, m: &mut uafsk::Modulator<TxBits>| -> bool {
         let mut more = true;
         for d in &audio::DAC_BUF[half * BLOCK_DAC..(half + 1) * BLOCK_DAC] {

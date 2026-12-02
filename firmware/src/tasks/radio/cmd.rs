@@ -102,11 +102,10 @@ impl Radio {
             RadioCmd::ScanTx(on) => self.scan_tx = on,
             RadioCmd::ToneLevel(l) => self.tone_level = l.min(2),
             RadioCmd::BeepVol(v) => {
-                // SND-3: Low, Mid, High. The DAC beep at levels 5, 7, 9 (a quiet Low; 11 would be full scale); the DTMF sidetone (on the
-                // BK4829, it goes on air) at the matching points of the generator's old 1-5 scale.
-                let i = v.clamp(1, 3) as usize - 1;
-                self.beep_gain = tonegen::beep_gain([2, 3, 5][i]);
-                self.beep_level = [5, 7, 9][i];
+                // SND-3, SND-3.1: Low, Mid, High, Max. The DAC beep at levels 5, 7, 9, 11 (11 full scale); the DTMF
+                // sidetone (on the BK4829, it goes on air) at the matching points of the generator's 1-5 scale, Max as High.
+                self.beep_gain = tonegen::sidetone_gain(v);
+                self.beep_level = tonegen::beep_level(v);
             }
             #[cfg(feature = "tx")]
             RadioCmd::MicGain(g) => self.tx.mic = g.clamp(1, ferrite_core::vox::MIC_MAX),

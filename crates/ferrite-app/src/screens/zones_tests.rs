@@ -623,3 +623,36 @@ fn home_arrows_reach_local() {
     t.tap(Key::Right);
     assert_eq!(t.app.slot(0).zone, 0, "Local off: from the last zone round to the first");
 }
+
+/// CHAN-37 (decision 506): with no zones, the page lists the implicit zone, "No zone", with every channel (no
+/// settings: ABC and \* do nothing on it, its preview has no "scan off"); OK puts the active slot on its first
+/// channel and goes home, as on any zone.
+#[test]
+fn no_zones_lists_the_implicit_zone() {
+    let mut t = T::new();
+    for z in (0..t.s.zones()).rev() {
+        assert!(t.s.data().request(Op::DeleteZone(z)));
+    }
+    assert_eq!(t.s.zones(), 0);
+    let all = t.s.count();
+    assert_eq!(t.s.zone_len(NO_ZONE), all, "every channel in no zone");
+    t.open();
+    let ui = t.ui();
+    let rows: Vec<&String> = ui.iter().filter(|l| l.contains("kind=zone")).collect();
+    assert_eq!(rows.len(), 1, "{ui:?}");
+    assert!(rows[0].starts_with(&std::format!("row 0 \"No zone\" \"{all}\" sel kind=zone")), "{}", rows[0]);
+    assert!(ui.contains(&std::format!("head \"No zones \u{b7} {all} ch\"")), "{ui:?}");
+    assert!(ui.iter().any(|l| l.starts_with("preview \"NO ZONE\"")), "{ui:?}");
+    assert!(!ui.iter().any(|l| l.contains("scan off")), "{ui:?}");
+    t.tap(Key::Slot);
+    assert_eq!(t.zones().edit(), None, "no editor: it has no settings");
+    t.tap(Key::Star);
+    assert!(matches!(t.app.screen(), Screen::Zones(_)), "nothing to delete");
+    t.tap(Key::Menu);
+    let a = t.app.active;
+    let s = *t.app.slot(a);
+    assert!(s.on_channel() && s.zone == NO_ZONE, "the slot on the implicit zone");
+    assert_eq!(s.ch, accept_pos(&t.app, &t.s, NO_ZONE).and_then(|p| t.s.zone_at(NO_ZONE, p)));
+    assert!(matches!(t.app.screen(), Screen::Home), "home");
+    assert_eq!(toast(&t).as_deref(), Some("toast \"Slot A\" \"No zone\""));
+}

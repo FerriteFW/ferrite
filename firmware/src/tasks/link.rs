@@ -42,7 +42,7 @@ struct Port {
     uart: usize,
     rx: &'static Ring<'static>,
     tx: &'static Ring<'static>,
-    /// The link holds the port: its binary frames can't carry XON/XOFF.
+    /// The link or KISS holds the port: their binary frames can't carry XON/XOFF (KISS-6.2).
     link: &'static AtomicBool,
     /// XON/XOFF for the terminal (TERM-13).
     flow: Flow,

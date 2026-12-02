@@ -277,6 +277,24 @@ pub fn beep_gain(vol: u8) -> u8 {
     BEEP_GAINS[vol.clamp(1, 5) as usize - 1]
 }
 
+/// SND-3 (0 7 5 2): Low, Mid, High and Max as the DAC1 level of the local
+/// sounds (key beeps, alert tones): each level twice the amplitude of the one below, 11 the DAC's
+/// full scale, as Message volume's Max.
+pub const BEEP_LEVELS: [u8; 4] = [5, 7, 9, 11];
+/// The same steps for the DTMF sidetone on the BK4829, which goes on air: on the 1-5 scale of [`BEEP_GAINS`]. Max
+/// keeps High's, so the louder speaker setting changes nothing transmitted (SND-3.1).
+pub const SIDETONE_VOLS: [u8; 4] = [2, 3, 5, 5];
+
+/// The DAC1 level for beep volume `v` (1-4; out of range clamps).
+pub const fn beep_level(v: u8) -> u8 {
+    BEEP_LEVELS[(if v < 1 { 1 } else if v > 4 { 4 } else { v }) as usize - 1]
+}
+
+/// The DTMF sidetone's gain for beep volume `v` (1-4; out of range clamps).
+pub fn sidetone_gain(v: u8) -> u8 {
+    beep_gain(SIDETONE_VOLS[v.clamp(1, 4) as usize - 1])
+}
+
 /// The counter (TSRCH-10): stock (0x08021BC4) takes two frequency-scan readings in a row and keeps them only when
 /// they agree within 500 Hz, then the mean. 10 Hz units.
 pub fn counter_agree(a: Freq10, b: Freq10) -> Option<Freq10> {
@@ -515,6 +533,16 @@ mod tests {
         assert_eq!(beep_gain(3), 0x17);
         assert!(BEEP_GAINS.windows(2).all(|w| w[0] < w[1]));
         assert_eq!((beep_gain(0), beep_gain(9)), (0x0B, 0x2D));
+    }
+
+    /// SND-3, SND-3.1: Low, Mid and High keep levels 5, 7 and 9; Max is 11, the DAC's full scale (12 dB over High);
+    /// the on-air DTMF sidetone at Max stays at High's gain.
+    #[test]
+    fn snd_3_1_max_is_full_scale_and_nothing_on_air_changes() {
+        assert_eq!([1, 2, 3, 4].map(beep_level), [5, 7, 9, 11]);
+        assert_eq!((beep_level(0), beep_level(9)), (5, 11), "out of range clamps");
+        assert_eq!([1, 2, 3].map(sidetone_gain), [beep_gain(2), beep_gain(3), beep_gain(5)], "as before");
+        assert_eq!(sidetone_gain(4), sidetone_gain(3), "Max: the sidetone (on air) as High");
     }
 
     /// Lower-case A-D send as upper case; a speed of 0 counts as 1 wpm (no division by zero); a chime row is its

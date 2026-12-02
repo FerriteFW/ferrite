@@ -330,7 +330,7 @@ pub const ALL: [Dest; 72] = {
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 57] = [
+pub const MENU0: [(&[u8], Dest); 58] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -363,6 +363,7 @@ pub const MENU0: [(&[u8], Dest); 57] = [
     (&[6, 7], Dest::Waypoints),
     (&[6, 9], Dest::PositionEntry),
     (&[5, 5, 5], Dest::PositionEntry), // APRS-31: the same fixed position
+    (&[7, 1], Dest::Sub(7, 1)), // DISP-18.2: Theme and the Colour theme's colour
     (&[7, 3], Dest::Sub(7, 3)),
     (&[7, 4], Dest::Sub(7, 4)),
     (&[7, 5], Dest::Sub(7, 5)),

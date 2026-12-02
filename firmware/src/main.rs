@@ -34,7 +34,6 @@ mod tasks;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use cortex_m_rt::{entry, exception, ExceptionFrame};
 use embassy_executor::{raw, InterruptExecutor, Spawner};
-use ferrite_core::chipid;
 use hal::irq::Irq;
 use report::{UART_BT, UART_CPS, UART_GPS};
 
@@ -226,8 +225,6 @@ fn main() -> ! {
         board::stopped();
     }
     hal::time::us_init();
-    // Transmit (in the tx build) also needs the expected MCU; receive runs regardless.
-    let _mcu_ok = hal::sys::idcode() == chipid::EXPECTED_PID;
 
     hal::sys::paint_stack();
     hal::sys::wake_on_pending();

@@ -630,6 +630,10 @@ pub mod what {
     /// units, little-endian, 0 for none), [`super::ACARS_OWN_LEN`] bytes. A write takes each in the airband
     /// (118.000-137.000 MHz) or 0, and refuses the record (`invalid`, with the reason) otherwise.
     pub const ACARS_OWN: u8 = 16;
+    /// A pager name (DEC-24, LINK-75, decision 514), index 0-15, by `READ_MANY` and `WRITE_MANY` as the DTMF memories
+    /// go: the capcode (u32, 1 to 2,097,151), then the name (12 bytes, 0-padded, 1-12 printable ASCII),
+    /// [`super::PAGER_NAME_LEN`] bytes; a record of length 0 clears it.
+    pub const PAGER_NAME: u8 = 17;
 }
 
 /// A satellite record's length (LINK-63).
@@ -640,6 +644,8 @@ pub const SAT_INFO_LEN: usize = crate::sat::wire::INFO_LEN;
 pub const RADIO_LEN: usize = 14;
 /// [`what::ACARS_OWN`]'s length.
 pub const ACARS_OWN_LEN: usize = 32;
+/// [`what::PAGER_NAME`]'s length.
+pub const PAGER_NAME_LEN: usize = 16;
 /// The most satellites (SAT-2).
 pub const SATS_MAX: u16 = 32;
 

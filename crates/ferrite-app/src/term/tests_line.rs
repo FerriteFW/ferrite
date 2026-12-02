@@ -73,7 +73,7 @@ fn command_line_only() {
     assert!(s.contains("terminal: type a command") && s.ends_with("> "), "{s:?}");
     assert!(!s.contains("\x1b[2J"), "no full-screen page");
     let s = r.send(b"set 0 7 1 Daylight\r");
-    assert!(s.contains("  0 7 1 Theme: Daylight\r\n"), "{s:?}");
+    assert!(s.contains("  0 7 1 1 Theme: Daylight\r\n"), "{s:?}");
     let s = r.send(b":frob\r");
     assert!(s.contains("frob: no such command; help lists them"), "{s:?}");
     let s = r.send(b"help\r");

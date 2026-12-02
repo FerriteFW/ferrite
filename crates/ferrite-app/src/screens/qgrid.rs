@@ -82,7 +82,7 @@ impl QGrid {
         for x in p {
             let _ = uwrite!(path, " {}", x);
         }
-        let h = match groups::greyed(app, p) {
+        let h = match groups::greyed_on_menu(app, p) {
             Some(why) => groups::Help::Why(why),
             None => groups::Help::Note(groups::entry_of(p).and_then(|e| e.help())),
         };
@@ -99,7 +99,7 @@ impl QGrid {
                 false
             }
         };
-        (v, dot, groups::greyed(app, p).is_some())
+        (v, dot, groups::greyed_on_menu(app, p).is_some())
     }
 }
 

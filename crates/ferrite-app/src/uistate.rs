@@ -398,7 +398,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         keyed_remote_mode(app, cx.live, l);
         kn(l, "fm", app.radio.fm_on as u32);
         kn(l, "leave", app.lpm_leave_progress().unwrap_or(0) as u32); // PWR-24.4: the SIDE1 + SIDE2 hold, thousandths
-        // LINK-19.8: the theme the screen is drawn in (0 7 1: 0 dark, 1 daylight, 2 night red, 3 cyberpunk), so Live
+        // LINK-19.8: the theme the screen is drawn in (0 7 1 1: 0 dark, 1 daylight, 2 night red, 3 cyberpunk, 4 Colour), so Live
         // View paints a `t` line's `-` (the screen's own background) and its own parts in the radio's colours
         kn(l, "theme", ferrite_ui::theme::get() as u32);
     }
@@ -946,7 +946,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             let t = data.traffic();
             st.cur.rows(t.map_or(0, |t| t.len()), screens::lists::ROWS2C, &|_| true, |_, i| {
                 if let (Some(r), Some(l)) = (t.and_then(|t| t.get(i)), d.ln()) {
-                    let (title, sub, age, _) = aprs::traffic_row(&r, data);
+                    let (title, sub, age, _) = aprs::traffic_row(&r, data, app.set.units);
                     l.push(b"traffic ");
                     q(l, title.as_bytes());
                     l.push(b" ");

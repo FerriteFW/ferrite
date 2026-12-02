@@ -29,7 +29,7 @@ import re
 import time
 
 # SELF-5.1 (decision 466): About's version row is labelled so on any build but an official release.
-UNOFFICIAL = "Unofficial build"
+UNOFFICIAL = "Unofficial"
 
 REGISTRY = []
 
@@ -177,7 +177,7 @@ class U:
         return None
 
     def names(self):
-        """The rows' names; About's "Unofficial build" (SELF-5.1) as "Version", the row it is."""
+        """The rows' names; About's "Unofficial" (SELF-5.1) as "Version", the row it is."""
         return [("Version" if r["name"] == UNOFFICIAL else r["name"]) for r in self.rows]
 
     @property

@@ -36,7 +36,7 @@ fn no_parts_every_fallback() {
     r.sim.term_feed(b"get 0 7 1\r");
     r.wait(400);
     let s = String::from_utf8_lossy(&r.sim.term_take()).to_string();
-    assert!(s.contains("0 7 1 Theme"), "commands still answer: {s:?}");
+    assert!(s.contains("0 7 1 1 Theme"), "commands still answer: {s:?}");
     // The boot screen: the wordmark, no logo (the logo's square is the background).
     let checks = [ferrite_ui::boot::Check { label: "MCU", value: "", state: ferrite_ui::boot::State::Ok }];
     let info = ferrite_ui::boot::BootInfo { version: "v0", callsign: None, line: None, owner: None, checks: &checks, note: None };

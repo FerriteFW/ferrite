@@ -29,7 +29,7 @@ pub const DIM: u16 = rgb565(0x5A, 0x61, 0x6B);
 pub const WHITE: u16 = 0xFFFF;
 pub const BLACK: u16 = 0x0000;
 
-// Role tokens (DISP-9, DISP-18): drawn as the token beside them in dark, daylight and night red, their own colour
+// Role tokens (DISP-9, DISP-18): drawn as the token beside them in dark, daylight, Colour and night red, their own colour
 // in cyberpunk. Their values only name them: a theme always maps them ([`crate::theme::map`]).
 /// A card's frequency digits (TEXT).
 pub const FREQ: u16 = TEXT - 1;

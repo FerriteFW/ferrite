@@ -1173,6 +1173,11 @@ fn path(t: &mut Toks) -> Result<([u8; 3], usize), No> {
         if (p[0], p[1]) == (8, 9) && !third {
             return Ok((p, 2));
         }
+        // DISP-18.2: 0 7 1 alone still names the theme, as before the Colour theme's colour joined it (0 7 1 1,
+        // 0 7 1 2): older dumps, scripts and Console's lines keep working.
+        if (p[0], p[1]) == (7, 1) && !third {
+            return Ok(([7, 1, 1], 3));
+        }
         p[2] = digit(t, groups::items(p[0], p[1]).len())?;
         return Ok((p, 3));
     }
@@ -1228,7 +1233,8 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
     if blocked(p) {
         return Err(no!(t, "{} changes only on the radio", name));
     }
-    if super::radio_setting(app).is_some_and(|(q, ql)| &q[..ql] == p) {
+    // TERM-17 (DISP-18.2: the radio's 0 7 1 row is 0 7 1 1, the theme)
+    if super::radio_setting(app).is_some_and(|(q, ql)| &q[..ql] == p || (q[..ql] == [7, 1] && p == [7, 1, 1])) {
         return Err(no!(t, "{} is open on the radio's menu", name)); // TERM-17
     }
     if let Some(why) = groups::greyed(app, p) {

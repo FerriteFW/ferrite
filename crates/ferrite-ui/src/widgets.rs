@@ -725,6 +725,14 @@ pub const KV_DETAIL: KvStyle = KvStyle { vx: 68, right: false, base: 13, line: t
 /// A pair on a card ("Last alert   14:28"): no line, 17 px.
 pub const KV_PAIR: KvStyle = KvStyle { vx: 90, right: false, base: 13, line: false, wrap: false };
 
+/// The space between a label and a value against the right edge ([`KvStyle::right`]).
+const KV_GAP: i32 = 8;
+
+/// The room a value against the right edge has beside `label` (one wider is cut, #309).
+pub fn kv_right_room(label: &[u8]) -> i32 {
+    232 - 8 - KV_GAP - text4_width(label, &UI_12)
+}
+
 /// A row's height: `h`, or for a wrapping style 19 px, 36 for a value on two lines.
 pub fn kv_h(st: &KvStyle, value: &[u8], h: i32) -> i32 {
     if !st.wrap {
@@ -734,6 +742,12 @@ pub fn kv_h(st: &KvStyle, value: &[u8], h: i32) -> i32 {
     } else {
         36
     }
+}
+
+/// How wide a [`kv`] row's value may be beside `label`: against the right edge, the room its label leaves
+/// ([`kv_right_room`], #309); else from the style's column to x = 232.
+pub fn kv_value_w(st: &KvStyle, label: &[u8]) -> i32 {
+    if st.right { kv_right_room(label) } else { 232 - st.vx as i32 }
 }
 
 /// A label + value row from y, `h` tall ([`kv_h`]): the label in SUB at x = 8, the value in `vc`; all white on
@@ -752,8 +766,10 @@ pub fn kv(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], valu
 fn kv_now(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], value: &[u8], vc: u16, selected: bool) {
     let bg = if selected { BLUE } else { BG };
     let (lc, vc) = if selected { (BLUE_FG, BLUE_FG) } else { (SUB, vc) };
-    // A value against the right edge may use the room a short label leaves (8 px clear of it).
-    let vx = if st.right { (st.vx as i32).min(16 + text4_width(label, &UI_12)) } else { st.vx as i32 };
+    // The label and the value never overlap (#309): a label is cut at vx (a value at vx) or short of the right edge,
+    // and a value against the right edge starts KV_GAP after its label however long that is (cut if it doesn't fit).
+    let label = cut(label, &UI_12, if st.right { 224 } else { st.vx as i32 - 8 });
+    let vx = if st.right { 8 + KV_GAP + text4_width(label, &UI_12) } else { st.vx as i32 };
     let vw = 232 - vx;
     let y1 = y + h - st.line as i32;
     let base = y + if st.base == 0 { h / 2 + 5 } else { st.base as i32 };
@@ -1184,6 +1200,29 @@ mod tests {
         assert_eq!(&v[cut..], "123\u{b0}49.249'W".as_bytes());
     }
 
+    /// UI rule 8, #309: a right-aligned value starts after its label however long the label is, so the two never
+    /// overlap; a value that doesn't fit is cut (About's old "Unofficial build" label over a long version once came
+    /// within a few pixels, and a longer one ran over the label).
+    #[test]
+    fn kv_value_never_overlaps_a_long_label() {
+        let ink = |label: &[u8], value: &[u8]| {
+            let mut fb = FrameBuffer::new();
+            kv(&mut fb, 20, 18, &KV_STATUS, label, value, GREEN, false, Cue::default());
+            (0..240).map(|x| (21..37).map(|y| fb.at(x, y)).collect::<std::vec::Vec<_>>()).collect::<std::vec::Vec<_>>()
+        };
+        let label: &[u8] = b"Unofficial build";
+        assert!(text4_width(label, &UI_12) > KV_STATUS.vx as i32 - 16, "wider than the old room's start");
+        for value in [&b"v0.9.8 abc1234+"[..], b"v0.9.10-rc1 abcdef12+ dirty"] {
+            let (both, alone) = (ink(label, value), ink(label, b""));
+            let label_end = (0..240).rev().find(|&x| alone[x].iter().any(|&c| c != BG)).unwrap();
+            let value_start = (0..240).find(|&x| both[x] != alone[x]).unwrap();
+            assert!(value_start > label_end, "value from x = {value_start} over the label to x = {label_end}");
+        }
+        // About's version row (SELF-5.1): "Unofficial" leaves room for a dirty build's whole version, two-digit parts
+        let room = kv_right_room(b"Unofficial");
+        assert!(text4_width(b"v0.9.10 1234567+", &UI_12) <= room);
+    }
+
     #[test]
     fn meter_levels() {
         assert_eq!(meter_level(-140), 0);
@@ -1200,7 +1239,7 @@ mod tests {
     #[test]
     fn meter_peak_reads_apart_in_every_theme() {
         let row = |fb: &FrameBuffer, seg: i32, y: i32| (0..8).map(|dx| fb.at(10 + seg * 10 + dx, y)).collect::<std::vec::Vec<_>>();
-        for th in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK] {
+        for th in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(th);
             let mut fb = FrameBuffer::new();
             // segments 0-2 lit, 3-5 empty, 6 the peak (a level of 7), 7-19 empty
@@ -1306,7 +1345,7 @@ mod tests {
     /// theme; night red stays red or black (DISP-18).
     #[test]
     fn status_bar_dry_mark() {
-        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK] {
+        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(t);
             let off = StatusBar { gps: GpsState::Fix, bt: true, battery: 4, ..Default::default() };
             let on = StatusBar { dry: true, ..off };
@@ -1348,7 +1387,7 @@ mod tests {
     /// night red stays red or black (DISP-18).
     #[test]
     fn status_bar_vox_mark() {
-        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK] {
+        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(t);
             let off = StatusBar { scan: true, watch: 3, inbox: 12, battery: 4, ..Default::default() };
             let on = StatusBar { vox: true, ..off };
@@ -1386,7 +1425,7 @@ mod tests {
     /// inside the right half, with DRY beside it too, in every theme.
     #[test]
     fn status_bar_lpm_mark() {
-        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK] {
+        for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(t);
             let off = StatusBar { battery: 2, ..Default::default() };
             for on in [StatusBar { lpm: true, ..off }, StatusBar { lpm: true, dry: true, ..off }] {

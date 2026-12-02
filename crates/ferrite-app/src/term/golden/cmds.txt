@@ -96,14 +96,14 @@
   |   not in this build; a bench build (bring-up, tx-bench) has them.
 > Get 0 7 1
   writes false
-  = 0 7 1 Theme: Dark
+  = 0 7 1 1 Theme: Dark
 > get
   writes false
   list Changed
   | All settings are at their defaults.
 > get 0 7 1
   writes false
-  = 0 7 1 Theme: Dark
+  = 0 7 1 1 Theme: Dark
 > get 0 5 1
   writes false
   = 0 5 1 Heard: a page on the radio, not a setting
@@ -127,16 +127,16 @@
   ! a menu number from MENU, e.g. 0 7 1 (Theme)
 > get 0 7 1 1 1
   writes false
-  = 0 7 1 Theme: Dark
+  = 0 7 1 1 Theme: Dark
 > set 0 7 1 Daylight
   writes true
-  = 0 7 1 Theme: Daylight
+  = 0 7 1 1 Theme: Daylight
 > set 0 7 1 night
   writes true
-  = 0 7 1 Theme: Night red
+  = 0 7 1 1 Theme: Night red
 > set 0 7 1 purple
   writes true
-  ! Theme: one of Night red, Cyberpunk, Dark, Daylight
+  ! Theme: one of Night red, Cyberpunk, Colour, Dark, Daylight
 > set 0 7 1
   writes true
   ! set needs a value, e.g. set 0 7 1 Dark
@@ -668,6 +668,7 @@
   | set 0 4 2 3 439.987               # Frequency
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
+  | set 0 4 2 6 Off                   # Named only
   | set 0 4 3 On                      # DTMF decode
   | set 0 4 4 On                      # Popups
   | set 0 5 3 Off                     # APRS mode
@@ -702,7 +703,8 @@
   | set 0 6 5 UTC                     # Time zone
   | set 0 6 6 24 h, GPS               # Clock
   | set 0 6 8 Never                   # GPS off during
-  | set 0 7 1 Night red               # Theme
+  | set 0 7 1 1 Night red             # Theme
+  | set 0 7 1 2 Phosphor              # Colour
   | set 0 7 2 Watch                   # Layout
   | set 0 7 3 1 Bars                  # S-meter
   | set 0 7 3 2 Callsign              # Power-on text
@@ -877,7 +879,7 @@
   writes true
   ! pin: not in this build: a bench build has it
 < set 0 7 1 Dark
-  = 0 7 1 Theme: Dark
+  = 0 7 1 1 Theme: Dark
 < ch 12 power low
   ! power: this channel is RX only
 < zone 1
@@ -930,6 +932,7 @@
   | set 0 4 2 3 439.987               # Frequency
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
+  | set 0 4 2 6 Off                   # Named only
   | set 0 4 3 On                      # DTMF decode
   | set 0 4 4 On                      # Popups
   | set 0 5 3 Off                     # APRS mode
@@ -964,7 +967,8 @@
   | set 0 6 5 UTC                     # Time zone
   | set 0 6 6 24 h, GPS               # Clock
   | set 0 6 8 Never                   # GPS off during
-  | set 0 7 1 Dark                    # Theme
+  | set 0 7 1 1 Dark                  # Theme
+  | set 0 7 1 2 Phosphor              # Colour
   | set 0 7 2 Watch                   # Layout
   | set 0 7 3 1 Bars                  # S-meter
   | set 0 7 3 2 Callsign              # Power-on text

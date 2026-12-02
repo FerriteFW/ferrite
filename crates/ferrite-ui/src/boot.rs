@@ -368,7 +368,7 @@ mod tests {
     /// line, never the version under them.
     #[test]
     fn the_animation_ends_on_the_still_screen() {
-        for theme in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK] {
+        for theme in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(theme);
             let b = info(None, &[]);
             let (mut still, mut anim) = (FrameBuffer::new(), FrameBuffer::new());

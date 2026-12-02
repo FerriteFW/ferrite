@@ -753,7 +753,7 @@ fn command_line_set_and_get() {
     r.send(b" 1 night red\r");
     r.poll();
     assert_eq!(r.app.set.theme, 2, "set by the value the radio shows, any case");
-    assert!(r.bottom().contains("0 7 1 Theme: Night red"), "{}", r.bottom());
+    assert!(r.bottom().contains("0 7 1 1 Theme: Night red"), "{}", r.bottom());
     // TERM-12.1: a row that is a page, not a setting, says so rather than an empty value.
     r.cmd("get 0 5 1");
     assert!(r.bottom().contains("0 5 1 Heard: a page on the radio, not a setting"), "{}", r.bottom());
@@ -845,7 +845,9 @@ fn set_short_forms() {
         ("set 0 7 7 1 3", "0 7 7 1 Battery Save: Level 3"),
         ("set 0 7 7 1 of", "0 7 7 1 Battery Save: Off"),
         ("set 0 7 7 1 level 2", "0 7 7 1 Battery Save: Level 2"),
-        ("set 0 7 1 night", "0 7 1 Theme: Night red"),
+        ("set 0 7 1 co", "0 7 1 1 Theme: Colour"), // DISP-18.2
+        ("set 0 7 1 2 am", "0 7 1 2 Colour: Amber"),
+        ("set 0 7 1 night", "0 7 1 1 Theme: Night red"),
         ("set 0 7 4 2 1", "0 7 4 2 Brightness: 1"),
         ("set 0 7 4 1 1", "0 7 4 1 Timeout: 1 min"),
         ("set 0 7 4 1 15", "0 7 4 1 Timeout: 15 s"),
@@ -856,7 +858,7 @@ fn set_short_forms() {
     assert_eq!(r.app.set.brightness_night, 1, "Night red has its own level");
     let (theme, bs) = (r.app.set.theme, r.app.bsave);
     for (cmd, says) in [
-        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Dark, Daylight"),
+        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Colour, Dark, Daylight"),
         ("set 0 7 7 1 level", "Battery Save: one of"),
         ("set 0 7 7 1 4", "Battery Save: one of"),
         ("set 0 7 4 1 7", "Timeout: one of"),
@@ -901,6 +903,7 @@ fn command_errors() {
     let theme = r.app.set.theme;
     for (c, says) in [
         ("set 0 7 1 purple", "Theme: one of Dark, Daylight, Night red"),
+        ("set 0 7 1 2 red", "Colour: one of Phosphor, Amber, Aurora, Ice, Plasma, Neon, Xenon, Sodium, Radiu"),
         ("set 0 7 1", "set needs a value"),
         ("set 7 1 Dark", "a menu number from MENU"),
         ("set 0 9 4 EU", "changes only on the radio"),
@@ -973,7 +976,7 @@ fn command_lists() {
     assert_eq!(r.term.con, Con::Off);
     r.cmd("set 0 7 1 Daylight");
     r.cmd("get");
-    assert!(r.raw().contains("set 0 7 1 Daylight"), "{}", r.raw());
+    assert!(r.raw().contains("set 0 7 1 1 Daylight"), "{}", r.raw());
 }
 
 /// TERM-13: the dump starts with its version, has every section, and ends with `end`.
@@ -983,7 +986,8 @@ fn dump_format() {
     let d = dump(&r.app, &r.store, &r.dev);
     assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.9");
     for l in [
-        "set 0 7 1 Dark                    # Theme",
+        "set 0 7 1 1 Dark                  # Theme",
+        "set 0 7 1 2 Phosphor              # Colour",
         "set 0 6 6 24 h, GPS               # Clock",
         "zone 2 \"Repeaters\" scan=on shown=on distance=off resume=radio dwell=radio pri1=12",
         "preset 3 \"Airband\" 118.00000 137.00000 step=25kHz mode=AM resume=carrier",

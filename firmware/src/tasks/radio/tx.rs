@@ -128,7 +128,6 @@ impl Radio {
         let s = slot as usize % 4;
         let home = slot < SLOTS as u8;
         let rx = if home { self.slots[s].freq } else { f };
-        self.tx.data = data;
         // TERM-33: a PTT key-up with a test armed goes out as a data key-up (REG_7D 0x34, the audio stage after the
         // PA ramp, no end tone or ID) at the slot's power, still a person's (the emergency prompt holds); the
         // arming is used up only once the key-up is made.
@@ -165,6 +164,9 @@ impl Radio {
         if let Err(r) = self.tx.seq.check(&req, &self.path, now) {
             return self.refuse(slot, r);
         }
+        // SSTV-5.6: only a key-up that passed the checks is this one's: a PTT refused during an SSTV picture had made the
+        // picture's unkey a voice one (end tone, CW ID)
+        self.tx.data = data;
         // TX-11 (TX audit F16): the PA lookup refuses outside its rows, before anything is touched.
         // CAL-6.1: a band whose curves failed a check is locked (the rest of the radio transmits).
         let pa = match self.tx.cal.map(|c| c.pa(f, req.power)) {
@@ -472,7 +474,7 @@ impl Radio {
         let e = self.tx.end_heard.take_due();
         let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if !ferrite_core::audioout::beep_plays(self.path.keyed().is_some(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
+        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
             return;
         }
         self.dac_notes(notes, self.beep_level, false).await;

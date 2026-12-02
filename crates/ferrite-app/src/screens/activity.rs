@@ -142,6 +142,8 @@ pub struct RadioUi {
     /// ACARS-3.2: the frequency picked when it is one of your own, as read from the store (0: not read yet).
     pub acars_own_f: Freq10,
     pub lease_drops: u8,
+    /// SAFE-22.1: the relay guard's refusals as last seen ([`LiveAll::relay_held`]).
+    pub relay_held: u8,
     /// BCR-22: the slot playing broadcast FM, and the slots in the broadcast band as last seen (one coming in
     /// takes the broadcast).
     pub bcast: Option<u8>,
@@ -186,6 +188,7 @@ impl RadioUi {
             acars_scan: None,
             acars_own_f: 0,
             lease_drops: 0,
+            relay_held: 0,
             zones: 0,
             act: [0; SLOTS],
             act_bucket: 0,
@@ -537,6 +540,12 @@ impl App {
         if live.lease_drops != self.radio.lease_drops {
             self.radio.lease_drops = live.lease_drops;
             (self.radio.mode, self.radio.fm_on) = (Mode::Off, false);
+        }
+        // SAFE-22.1 (decision 510): the relay guard refused a switch (more than 10 a minute): the receiver stays on
+        // the old path, so say why it is silent; the user retunes in a moment (nothing retries on its own)
+        if live.relay_held != self.radio.relay_held {
+            self.radio.relay_held = live.relay_held;
+            self.show_toast(b"Relay", b"wait a moment, then retune", false);
         }
         if self.radio.keyed.is_none() {
             self.radio.dtmf_seen = live.tx.dtmf_sent;

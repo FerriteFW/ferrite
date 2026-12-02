@@ -101,6 +101,22 @@ mod tests {
         assert_eq!(f.step(64), Some(Flow::XOFF));
     }
 
+    /// KISS-6.2 (decision 517): KISS bytes are binary too. A client's settings (TXDELAY, persistence, slot time:
+    /// no 0x00 in them) waiting while the UI task is busy got an XOFF, a 0x13 in the client's KISS stream, maybe
+    /// in the middle of a frame going to it. Taken as binary (`ports::Ports::binary`), the link task sends neither.
+    #[test]
+    fn no_xoff_into_kiss() {
+        let settings = [0xC0u8, 0x01, 30, 0xC0, 0xC0, 0x02, 63, 0xC0, 0xC0, 0x03, 10, 0xC0];
+        let mut f = Flow::default();
+        for &b in settings.iter().cycle().take(64) {
+            f.got(b);
+        }
+        assert_eq!(f.step(64), Some(Flow::XOFF), "taken as a terminal: the XOFF the KISS client got");
+        // binary, the link task calls `link` and never `step`: what was held is let go without an XON
+        f.link();
+        assert_eq!(f.step(0), None, "no XON into it either");
+    }
+
     /// TERM-13.1 (issue #236): bytes that keep coming after an XOFF get another one every 64; none after a 0x00.
     #[test]
     fn xoff_again_while_bytes_still_come() {

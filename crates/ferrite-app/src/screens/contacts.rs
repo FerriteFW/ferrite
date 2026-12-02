@@ -223,7 +223,7 @@ impl View for Contacts {
                 let st = heard_at(data, c.call.as_bytes()).and_then(|k| data.station(k));
                 let mut dist = Buf::<12>::new();
                 match (st.and_then(|s| s.pos), fix) {
-                    (Some(p), Some(f)) => dist_text(dist_bearing(f.pos, p).0, &mut dist),
+                    (Some(p), Some(f)) => dist_text(dist_bearing(f.pos, p).0, app.set.units, &mut dist),
                     _ => dist.set(b"-"),
                 }
                 let r2 = Row2 {

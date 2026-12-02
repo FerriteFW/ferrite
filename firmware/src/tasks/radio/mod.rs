@@ -38,7 +38,7 @@
 
 use crate::board::{ACC_ROUTE, AMP_EN, BK_CS, BK_SCK, BK_SDA, RELAY, REPEAT_AUDIO, RF_PINS, SI4732_ADDR, SI_IN, SI_RST, SI_SCL, SI_SDA};
 use crate::bus::{BusyDelay, Io, Out, SiBus};
-use crate::chan::{ALERTS, EVENTS, LIVE, RADIO};
+use crate::chan::{ALERTS, LIVE, RADIO};
 #[cfg(feature = "bench")]
 use crate::chan::{DEBUG_ANS, DEBUG_REQ, TERM_WAKE};
 use crate::hal::gpio::Mode;
@@ -51,7 +51,7 @@ use embassy_time::{Instant, Timer};
 use ferrite_core::freq::{self, mhz, Freq10};
 #[cfg(feature = "bench")]
 use ferrite_core::msg::{bk_write_refused, DebugAns, DebugReq};
-use ferrite_core::msg::{BroadcastCmd, Event, Kind, LiveAll, ModeLive, Param, RadioCmd, SameDecoded, SiOpts, Source, SLOTS};
+use ferrite_core::msg::{BroadcastCmd, LiveAll, ModeLive, Param, RadioCmd, SameDecoded, SiOpts, SLOTS};
 use ferrite_core::chipown::{Act, Owners, Use};
 use ferrite_core::same_rx::{Assembler, Repeats, Step};
 #[cfg(feature = "bench")]
@@ -797,7 +797,7 @@ fn start_chips(r: &mut Radio) {
             }
             r.chip(n).sleep(); // until the engines give it a slot
         }
-        check(Source::Radio, if n == 0 { CHECK_BK0 } else { CHECK_BK1 }, found);
+        check(if n == 0 { CHECK_BK0 } else { CHECK_BK1 }, found);
     }
     // PWR-26.12: found and set up at stock's speed; then Ferrite's, kept only if every chip reads its ID right at
     // it eight times running.
@@ -979,7 +979,7 @@ pub async fn task() {
     // SELF-*: the SI4732 at boot: out of reset (PA6), FM power-up, answering within 500 ms, then powered down and
     // held in reset again until FM broadcast or HF mode needs it. Silent (no audio path changes).
     let si_ok = si_probe(&mut r.si).await;
-    check(Source::Radio, crate::tasks::CHECK_SI, si_ok);
+    check(crate::tasks::CHECK_SI, si_ok);
     r.select_rx(DEFAULT, Cause::ActiveSlot).await;
     r.tick().await;
     let live = LIVE.sender();

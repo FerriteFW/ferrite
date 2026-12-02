@@ -113,6 +113,59 @@ fn hit_list_hold_9_saves() {
     assert_eq!(t.app.slot(a).freq(), HIT);
 }
 
+/// SCAN-7.1 (ferrite#308): the Target row fits whatever the zone's name and the zones added: a full 16-character
+/// name gives way (fitted), the added zones stay whole; the implicit zone (CHAN-37) is "No zone".
+#[test]
+fn scan_target_fits() {
+    use crate::screens::scan::target_text;
+    use ferrite_ui::assets::UI_12;
+    use ferrite_ui::gfx::text4_width;
+    use ferrite_ui::widgets as w;
+    let room = w::kv_value_w(&w::KV_STATUS, b"Target");
+    let show = |added: u16, name: &[u8], implicit: bool| {
+        let mut b = Buf::<32>::new();
+        target_text(added, name, implicit, &mut b);
+        assert!(text4_width(b.as_bytes(), &UI_12) <= room, "{:?} too wide", core::str::from_utf8(b.as_bytes()));
+        String::from_utf8_lossy(b.as_bytes()).into_owned()
+    };
+    assert_eq!(show(0, b"Repeaters", false), "Zone Repeaters");
+    assert_eq!(show(0b1111, b"Repeaters", false), "Zone Repeaters +0123");
+    assert_eq!(show(0b11_1111_1111, b"Repeaters", false), "Zone Repeaters +10 zones");
+    assert_eq!(show(0, b"No zone", true), "No zone");
+    for added in [0u16, 1, 0b1111, 0b1_1111, 0b11_1111_1111] {
+        let s = show(added, b"WWWWWWWWWWWWWWWW", false);
+        assert!(s.starts_with("Zone W"), "{s}");
+        if added != 0 {
+            assert!(s.contains(" +"), "the added zones kept: {s}");
+        }
+    }
+}
+
+/// SCAN-14.1: SIDE2 on a zone mixing CB and other channels says which side the scan takes; a plain zone says
+/// nothing.
+#[test]
+fn mixed_zone_scan_says_which_side() {
+    use crate::chan::{channel, Table};
+    let cfg = crate::slot::DEFAULT_CFG;
+    let mixed = [channel(1, 0, mhz(27) + 5_500, "CB 9", cfg), channel(2, 0, mhz(446) + 625, "PMR 1", cfg)];
+    let store = Table { zones: &[b"Mix"], channels: &mixed };
+    for (pos, want) in [(0, "CB channels only / "), (1, "CB channels skipped / ")] {
+        let mut t = T::ready();
+        let a = t.app.active;
+        t.app.set_channel(a, 0, pos, &store);
+        scan::side2(&mut t.app, &store);
+        assert!(matches!(t.screen(), Screen::Scan(_)));
+        assert_eq!(t.toast(), want);
+    }
+    let plain = [channel(1, 0, mhz(446) + 625, "PMR 1", cfg), channel(2, 0, mhz(446) + 13_125, "PMR 2", cfg)];
+    let store = Table { zones: &[b"PMR"], channels: &plain };
+    let mut t = T::ready();
+    let a = t.app.active;
+    t.app.set_channel(a, 0, 0, &store);
+    scan::side2(&mut t.app, &store);
+    assert!(!t.toast().starts_with("CB"), "{}", t.toast());
+}
+
 /// SCAN-3, SCAN-7, SCAN-23.2: a channel scan shows its zone (with the zones added), where it is in the zone,
 /// the channel it stops on and the hits by channel name; OK on a hit goes to that channel.
 #[test]
@@ -131,8 +184,19 @@ fn channel_scan_as_drawn() {
     t.tap(Key::Digit(3));
     assert_eq!(t.toast(), "Zone 3 added / ");
     t.shows(&std::format!("Zone {zname} +3"));
+    // SCAN-7.1 (ferrite#308): more added, one "+" and their digits up to four, past four how many; whole
+    for d in [5, 7, 2] {
+        t.tap(Key::Digit(d));
+    }
+    t.shows(&std::format!("Zone {zname} +2357"));
+    t.tap(Key::Digit(1));
+    t.shows(&std::format!("Zone {zname} +5 zones"));
+    for d in [1, 5, 7, 2] {
+        t.tap(Key::Digit(d));
+    }
     t.tap(Key::Digit(3));
     assert_eq!(t.toast(), "Zone 3 removed / ");
+    t.shows(&std::format!("Zone {zname}"));
     stop_on(&mut t, a, ch.rx, -60);
     let name = String::from_utf8_lossy(ch.name()).into_owned();
     t.live.slots[a as usize].squelch_open = true;

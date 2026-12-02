@@ -1,6 +1,6 @@
 //! What the six tasks say to each other (`docs/firmware-design.md`, "Messages"). Each piece of hardware has one
-//! owning task; others send it a command on its channel, and owners announce what happened as [`Event`]s on one
-//! bus. Live values the UI draws every frame ([`Live`]) are published as a snapshot, never queued.
+//! owning task; others send it a command on its channel. Live values the UI draws every frame ([`Live`]) are
+//! published as a snapshot, never queued.
 //!
 //! The channels themselves are statics in the firmware; these are the types, so the logic and the simulator can
 //! use them without an executor.
@@ -283,7 +283,6 @@ pub enum BroadcastCmd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageCmd {
     SaveSettings,
-    Log(Event),
 }
 
 /// A SAME header the decoder heard (DSP task to the UI task, which raises the alert: WX-4, WX-5).
@@ -331,45 +330,6 @@ pub enum DecoderKind {
     Off,
     Afsk,
     Dsc,
-}
-
-/// Who announced it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    Radio,
-    Dsp,
-    Link,
-    Storage,
-    Gps,
-    Ui,
-}
-
-/// What happened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Boot check result: payload[0] = check index, payload[1] = 1 passed / 0 failed.
-    Check,
-    SquelchOpen,
-    SquelchClose,
-    /// A decoder found something; the payload is the start of it, the full record goes to the event log.
-    Decoded,
-    GpsFix,
-    LinkConnected,
-    Fault,
-}
-
-/// One event: small and fixed-size, so the bus is a static array.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Event {
-    pub kind: Kind,
-    pub source: Source,
-    pub payload: [u8; 12],
-}
-
-impl Event {
-    pub const fn new(kind: Kind, source: Source) -> Self {
-        Event { kind, source, payload: [0; 12] }
-    }
 }
 
 /// The receiver's state now, published by the Radio task, drawn by the UI.
@@ -443,6 +403,9 @@ pub struct LiveAll {
     /// MODE-3: counts the exclusive modes the Radio task stopped itself because the UI's lease ran out; the UI
     /// takes a change as "nothing runs" and starts again whatever it still wants.
     pub lease_drops: u8,
+    /// SAFE-22.1 (decision 510): counts the relay switches the guard refused since power-on (wrapping); the UI
+    /// says "Relay: wait a moment" when it moves on.
+    pub relay_held: u8,
     /// BCR-24: the broadcast plays on the speaker now (no amateur slot heard). Apart from [`ModeLive::Fm`], which
     /// home's strip replaces with its bars while it sweeps beside a broadcast (MODE-5).
     pub bcast_heard: bool,
@@ -1275,8 +1238,6 @@ mod tests {
 
     #[test]
     fn small() {
-        // The bus holds a few dozen of these; keep them small.
-        assert!(core::mem::size_of::<Event>() <= 16);
         assert!(core::mem::size_of::<RadioCmd>() <= 8);
         // The snapshot isn't queued (one copy in the watch, the Radio task's and the UI's); the exclusive
         // modes share one slot in it, the largest being the band scope's 240 bars (SCOPE-9: 308 bytes, about
@@ -1285,17 +1246,12 @@ mod tests {
         // PTT bits (SAFE-14.1, one byte, 4 with alignment) to 328; a scan's held flag and its step's and last hit's
         // channel numbers (SCAN-19.1, HOME-4.1: 5 bytes a slot, 4 more with the padding, 22 in 24) to 340; the
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
-        // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372.
-        assert!(core::mem::size_of::<LiveAll>() <= 372, "{}", core::mem::size_of::<LiveAll>());
+        // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
+        // byte, 4 with alignment) to 376.
+        assert!(core::mem::size_of::<LiveAll>() <= 376, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);
-    }
-
-    #[test]
-    fn event_starts_with_an_empty_payload() {
-        let e = Event::new(Kind::GpsFix, Source::Gps);
-        assert_eq!((e.kind, e.source, e.payload), (Kind::GpsFix, Source::Gps, [0; 12]));
     }
 
     /// BCR-32, HF-35: the fixed AGC scale maps 1 to index 0 (the most gain) and 10 to the chip's top; 0 is

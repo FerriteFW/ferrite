@@ -391,7 +391,7 @@ impl View for Browse {
                 chan_label(c.num, &mut l);
                 sub.push(l.as_bytes());
                 if let Some((m, _)) = db {
-                    dist_text(m, &mut right);
+                    dist_text(m, app.set.units, &mut right);
                     let _ = uwrite!(sub, " \u{b7} {}", Txt(f.as_bytes()));
                 } else {
                     right.set(f.as_bytes());

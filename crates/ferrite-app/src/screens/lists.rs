@@ -572,14 +572,13 @@ pub fn compass_name(deg: u16) -> &'static str {
     ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][((deg as u32 * 2 + 45) / 90 % 8) as usize]
 }
 
-/// "850 m", "4.2 km", "23 km".
-pub fn dist_text(m: u32, b: &mut Buf<12>) {
+/// A distance in the units of 0 6 4 (GPS-16): "850 m", "4.2 km"; "300 ft", "2.6 mi"; "1.84 nmi". The GPS
+/// screen's own ([`super::gps::dist_u`]), for the lists' narrower buffers.
+pub fn dist_text(m: u32, units: u8, b: &mut Buf<12>) {
+    let mut t = Buf::<16>::new();
+    super::gps::dist_u(m, units, &mut t);
     b.clear();
-    let _ = match m {
-        0..=999 => uwrite!(b, "{} m", m),
-        1000..=9_949 => uwrite!(b, "{}.{} km", (m + 50) / 1000, (m + 50) % 1000 / 100),
-        _ => uwrite!(b, "{} km", (m + 500) / 1000),
-    };
+    b.push(t.as_bytes());
 }
 
 /// A distance for a narrow column (the zones page, CHAN-28): at most three digits and never wrapping. Under 10:
@@ -826,17 +825,25 @@ mod tests {
     }
 
     /// GPS-15.5: 0 6 3's four names, and a list row's one-line position in its format with the GPS page's symbols.
+    /// GPS-16.1: a list's distance in 0 6 4's units.
     #[test]
     fn texts() {
         assert_eq!(crate::settings::COORD_FORMATS, ["Decimal", "DDM", "DMS", "Grid square"], "GPS-15.5");
         let mut b = Buf::<12>::new();
         let s = |b: &Buf<12>| std::string::String::from_utf8(b.as_bytes().to_vec()).unwrap();
-        dist_text(4200, &mut b);
+        dist_text(4200, 0, &mut b);
         assert_eq!(s(&b), "4.2 km");
-        dist_text(23_400, &mut b);
+        dist_text(23_400, 0, &mut b);
         assert_eq!(s(&b), "23 km");
-        dist_text(850, &mut b);
+        dist_text(850, 0, &mut b);
         assert_eq!(s(&b), "850 m");
+        // GPS-16: 0 6 4's units, as the GPS screen (a heard station's distance was always km to 0.9.9)
+        dist_text(4200, 1, &mut b);
+        assert_eq!(s(&b), "2.6 mi");
+        dist_text(4200, 2, &mut b);
+        assert_eq!(s(&b), "2.26 nmi");
+        dist_text(1_234_000, 2, &mut b);
+        assert_eq!(s(&b), "666 nmi");
         age_text(120, &mut b);
         assert_eq!(s(&b), "2 min");
         age_text(4800, &mut b);

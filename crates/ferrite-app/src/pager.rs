@@ -13,6 +13,43 @@ pub const SEEN: usize = 16;
 /// DEC-4.3: a page the same as one shown this long ago or less is a repeat, in seconds.
 pub const REPEAT_S: u16 = 600;
 
+/// DEC-24 (decision 514): how many capcodes can be named (the pager names, set from Ferrite Console, LINK-75).
+pub const NAMES: u8 = 16;
+/// DEC-24: a name's most characters (it takes the capcode's place on the pages' rows).
+pub const NAME_MAX: usize = 12;
+
+/// DEC-24: a capcode's name (one of [`NAMES`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PagerName {
+    pub capcode: u32,
+    pub name: Buf<NAME_MAX>,
+}
+
+impl PagerName {
+    /// DEC-24: checked as the radio keeps one: a capcode 1 to 2,097,151 (21 bits) and a name of 1 to 12 printable
+    /// characters; why not, in the radio's words.
+    pub fn check(capcode: u32, name: &[u8]) -> Result<PagerName, &'static str> {
+        if capcode == 0 || capcode > ferrite_core::decoders::CAPCODE_MAX {
+            return Err("capcode: 1 to 2097151");
+        }
+        if name.is_empty() || name.len() > NAME_MAX || !name.iter().all(|c| (0x20..0x7F).contains(c)) || name.iter().all(|&c| c == b' ') {
+            return Err("name: 1 to 12 printable characters");
+        }
+        Ok(PagerName { capcode, name: Buf::from(name) })
+    }
+}
+
+/// DEC-24.1: a page's event as shown: its capcode's name (if it has one now) in `name`, for the rows and the page
+/// view to put in the capcode's place. Pages are logged without it, so a name given later shows on the older pages
+/// too.
+pub fn page_named(d: &dyn crate::data::Data, e: &mut Event) {
+    if e.src == Src::Pocsag && e.name.is_empty() {
+        if let Some(n) = d.pager_name_of(e.id) {
+            e.name = Buf::from(n.as_bytes());
+        }
+    }
+}
+
 /// DEC-4.2: a page with nothing to read: tone only (no text), or text without a single letter or digit (blanks,
 /// padding, punctuation alone).
 pub fn page_empty(p: &Page) -> bool {
@@ -44,17 +81,23 @@ impl App {
         self.pager_slot(live).is_some()
     }
 
-    /// A page the decoder heard: through the capcode filter (0 4 2 3), past the empty pages (DEC-4.2) and the
-    /// repeats (DEC-4.3), into the inbox with a toast if Popups is on (DEC-7), and the event log record to keep
-    /// (INBOX-6). None when it is dropped.
-    pub fn pager_hit(&mut self, p: &Page, live: &LiveAll) -> Option<Event> {
+    /// A page the decoder heard: through the capcode filter (0 4 2 4) and Named only (0 4 2 6, DEC-24.2), past the
+    /// empty pages (DEC-4.2) and the repeats (DEC-4.3), into the inbox with a toast if Popups is on (DEC-7), and the
+    /// event log record to keep (INBOX-6). `names` are the pager names (DEC-24, the store's). None when it is
+    /// dropped.
+    pub fn pager_hit(&mut self, p: &Page, live: &LiveAll, names: &dyn crate::data::Data) -> Option<Event> {
         let cap = self.set.pocsag_cap;
         if cap != 0 && p.capcode != cap {
             return None;
         }
-        // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names (a pager's own alert);
-        // DEC-20.1: the card counts what was hidden
-        if cap == 0 && page_empty(p) || self.page_repeat(p) {
+        let name = names.pager_name_of(p.capcode);
+        // DEC-24.2: Named only keeps the named capcodes' pages (the capcode filter, when set, goes first)
+        if cap == 0 && self.set.pocsag_named && name.is_none() {
+            return None;
+        }
+        // DEC-4.2: a tone-only or empty page is shown only for the capcode the filter names or a named one (a
+        // pager's own alert, DEC-24.1); DEC-20.1: the card counts what was hidden
+        if cap == 0 && name.is_none() && page_empty(p) || self.page_repeat(p) {
             self.pages_hidden = self.pages_hidden.saturating_add(1);
             return None;
         }
@@ -62,12 +105,20 @@ impl App {
         let slot = self.pager_slot(live).unwrap_or(0);
         let freq = s.pocsag_freq;
         let mut head = Buf::<20>::new();
-        let _ = uwrite!(head, "Pager {}", p.capcode);
+        // DEC-24.1: the name in the capcode's place
+        match &name {
+            Some(n) => {
+                head.push(b"Pager ");
+                head.push(n.as_bytes());
+            }
+            None => _ = uwrite!(head, "Pager {}", p.capcode),
+        }
         let text: &[u8] = if p.len == 0 { b"(tone only)" } else { p.text() };
         self.notify_decode(head.as_bytes(), text);
         self.pages_unread = self.pages_unread.saturating_add(1); // DEC-22: in the mail badge
         self.pages_boot = self.pages_boot.saturating_add(1); // DEC-20.1: the card's count and newest page
         self.last_page = (p.capcode, self.now);
+        self.last_page_name = name.unwrap_or_default();
         Some(Event { src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
     }
 
@@ -129,13 +180,13 @@ mod tests {
         let mut live = LiveAll::default();
         live.slots[2].freq = 43_998_750;
         let before = (t.app.badge(), t.app.log_unread);
-        let e = t.app.pager_hit(&page(1_234_567, b"MEETING MOVED TO 1930"), &live).expect("logged");
+        let e = t.app.pager_hit(&page(1_234_567, b"MEETING MOVED TO 1930"), &live, &crate::sample::Sample::new()).expect("logged");
         assert_eq!((e.id, e.x, e.y, e.slot, e.freq), (1_234_567, 1200, 3, 2, 43_998_750));
         assert_eq!(e.text.as_bytes(), b"MEETING MOVED TO 1930");
         assert_eq!((t.app.badge(), t.app.log_unread), (before.0 + 1, before.1 + 1), "DEC-22: in the mail badge and the log's count");
         t.app.set.pocsag_cap = 42;
-        assert!(t.app.pager_hit(&page(1_234_567, b"NOT FOR US"), &live).is_none(), "filtered");
-        assert!(t.app.pager_hit(&page(42, b""), &live).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
+        assert!(t.app.pager_hit(&page(1_234_567, b"NOT FOR US"), &live, &crate::sample::Sample::new()).is_none(), "filtered");
+        assert!(t.app.pager_hit(&page(42, b""), &live, &crate::sample::Sample::new()).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
     }
 
     /// DEC-4.2: tone-only pages, and pages without a letter or digit, are dropped (no toast, no record, counted as
@@ -147,19 +198,19 @@ mod tests {
         let live = LiveAll::default();
         let badge = t.app.badge();
         for text in [&b""[..], b"   ", b"|%", b"-- ."] {
-            assert!(t.app.pager_hit(&page(460_292, text), &live).is_none(), "{text:?} hidden");
+            assert!(t.app.pager_hit(&page(460_292, text), &live, &crate::sample::Sample::new()).is_none(), "{text:?} hidden");
         }
         assert!(t.app.toast.is_none() && t.app.badge() == badge && t.app.pages_boot == 0, "nothing counted");
         assert_eq!(t.app.pages_hidden, 4, "DEC-20.1: counted as hidden");
         for text in [&b"|u"[..], b"O%", b"---- 911 ----"] {
-            assert!(t.app.pager_hit(&page(460_293, text), &live).is_some(), "{text:?} has a letter or digit: shown");
+            assert!(t.app.pager_hit(&page(460_293, text), &live, &crate::sample::Sample::new()).is_some(), "{text:?} has a letter or digit: shown");
         }
-        assert!(t.app.pager_hit(&page(873_253, b"OK"), &live).is_some(), "a short page stays");
-        assert!(t.app.pager_hit(&page(873_254, b"5"), &live).is_some(), "a one-digit page stays");
-        assert!(t.app.pager_hit(&page(873_255, b"555-1234"), &live).is_some(), "a phone number stays");
-        assert!(t.app.pager_hit(&page(873_256, b"OK!"), &live).is_some());
+        assert!(t.app.pager_hit(&page(873_253, b"OK"), &live, &crate::sample::Sample::new()).is_some(), "a short page stays");
+        assert!(t.app.pager_hit(&page(873_254, b"5"), &live, &crate::sample::Sample::new()).is_some(), "a one-digit page stays");
+        assert!(t.app.pager_hit(&page(873_255, b"555-1234"), &live, &crate::sample::Sample::new()).is_some(), "a phone number stays");
+        assert!(t.app.pager_hit(&page(873_256, b"OK!"), &live, &crate::sample::Sample::new()).is_some());
         t.app.set.pocsag_cap = 460_292;
-        assert!(t.app.pager_hit(&page(460_292, b""), &live).is_some_and(|e| e.text.as_bytes() == b"(tone only)"), "the filter's capcode shows its tones");
+        assert!(t.app.pager_hit(&page(460_292, b""), &live, &crate::sample::Sample::new()).is_some_and(|e| e.text.as_bytes() == b"(tone only)"), "the filter's capcode shows its tones");
     }
 
     /// DEC-4.3: the same page (capcode, function, text) again within 10 minutes is dropped, even with 15 other
@@ -170,20 +221,60 @@ mod tests {
         t.app.set.pocsag_on = true;
         let live = LiveAll::default();
         t.app.now = 5_000;
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_some());
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live, &crate::sample::Sample::new()).is_some());
         t.app.now = 35_000;
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_none(), "repeat hidden");
-        assert!(t.app.pager_hit(&page(1_920_383, b"CASE 0255"), &live).is_some(), "another capcode: a group page");
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0256"), &live).is_some(), "other text");
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live, &crate::sample::Sample::new()).is_none(), "repeat hidden");
+        assert!(t.app.pager_hit(&page(1_920_383, b"CASE 0255"), &live, &crate::sample::Sample::new()).is_some(), "another capcode: a group page");
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0256"), &live, &crate::sample::Sample::new()).is_some(), "other text");
         for k in 0..13 {
-            assert!(t.app.pager_hit(&page(2_000 + k, b"OTHER"), &live).is_some());
+            assert!(t.app.pager_hit(&page(2_000 + k, b"OTHER"), &live, &crate::sample::Sample::new()).is_some());
         }
         t.app.now = 580_000;
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_none(), "15 pages later, 9 min 35 s on: still a repeat");
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live, &crate::sample::Sample::new()).is_none(), "15 pages later, 9 min 35 s on: still a repeat");
         assert_eq!(t.app.pages_hidden, 2);
         t.app.now = 606_000;
-        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live).is_some(), "past 10 minutes it shows again");
+        assert!(t.app.pager_hit(&page(1_920_424, b"CASE 0255"), &live, &crate::sample::Sample::new()).is_some(), "past 10 minutes it shows again");
         assert_eq!(t.app.pages_boot, 17);
+    }
+
+    /// DEC-24, DEC-24.1, DEC-24.2 (decision 514): a named capcode's pages carry its name (the toast's head, the
+    /// card); its tone-only pages show (a pager's own alert); Named only (0 4 2 6) keeps only the named capcodes'
+    /// pages, the capcode filter going first when set.
+    #[test]
+    fn dec_24_named_capcodes() {
+        use crate::data::{Data, Op};
+        use crate::pager::PagerName;
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set.pocsag_on = true;
+        let live = LiveAll::default();
+        let d = crate::sample::Sample::new();
+        assert!(d.request(Op::PagerName(3, Some(PagerName::check(1_234_567, b"Fire hall 3").unwrap()))));
+        assert_eq!(d.pager_name_of(1_234_567).unwrap().as_bytes(), b"Fire hall 3");
+        assert!(d.pager_name_of(1_234_568).is_none());
+        let e = t.app.pager_hit(&page(1_234_567, b"STRUCTURE FIRE"), &live, &d).expect("shown");
+        assert_eq!(e.id, 1_234_567, "logged by capcode");
+        assert!(e.name.is_empty(), "the name isn't stored with the page: a name given later shows on it too");
+        assert_eq!(t.app.toast.unwrap().head.as_bytes(), b"Pager Fire hall 3");
+        assert_eq!(t.app.last_page_name.as_bytes(), b"Fire hall 3", "for the card");
+        let mut shown = e;
+        super::page_named(&d, &mut shown);
+        assert_eq!(shown.name.as_bytes(), b"Fire hall 3");
+        // DEC-24.1: a named capcode's tone-only page shows; another's stays hidden (DEC-4.2)
+        assert!(t.app.pager_hit(&page(1_234_567, b""), &live, &d).is_some_and(|e| e.text.as_bytes() == b"(tone only)"));
+        assert!(t.app.pager_hit(&page(7_777, b""), &live, &d).is_none());
+        assert!(t.app.pager_hit(&page(7_777, b"OTHER"), &live, &d).is_some());
+        assert!(t.app.last_page_name.is_empty(), "an unnamed capcode: none");
+        // DEC-24.2: Named only
+        t.app.set.pocsag_named = true;
+        assert!(t.app.pager_hit(&page(7_777, b"OTHER 2"), &live, &d).is_none(), "not named: dropped");
+        assert!(t.app.pager_hit(&page(1_234_567, b"SECOND CALL"), &live, &d).is_some());
+        t.app.set.pocsag_cap = 7_777;
+        assert!(t.app.pager_hit(&page(7_777, b"OTHER 3"), &live, &d).is_some(), "the capcode filter goes first");
+        assert!(t.app.pager_hit(&page(1_234_567, b"THIRD CALL"), &live, &d).is_none());
+        // a name as the radio keeps one
+        assert!(PagerName::check(0, b"x").is_err() && PagerName::check(2_097_152, b"x").is_err());
+        assert!(PagerName::check(5, b"").is_err() && PagerName::check(5, b"   ").is_err() && PagerName::check(5, b"ABCDEFGHIJKLM").is_err());
+        assert!(PagerName::check(5, b"caf\xc3\xa9").is_err() && PagerName::check(2_097_151, b"ABCDEFGHIJKL").is_ok());
     }
 
     /// DEC-7: with Popups (0 4 4) off a page still counts in the log's unread and is logged, but shows no toast.
@@ -195,11 +286,11 @@ mod tests {
         let mut live = LiveAll::default();
         live.slots[0].freq = 43_998_750;
         let before = (t.app.badge(), t.app.log_unread);
-        assert!(t.app.pager_hit(&page(7, b"QUIET"), &live).is_some(), "still logged");
+        assert!(t.app.pager_hit(&page(7, b"QUIET"), &live, &crate::sample::Sample::new()).is_some(), "still logged");
         assert_eq!((t.app.badge(), t.app.log_unread), (before.0 + 1, before.1 + 1), "DEC-22: in the mail badge and the log's count");
         assert!(t.app.toast.is_none(), "no toast with Popups off");
         t.app.set.popups = true;
-        t.app.pager_hit(&page(7, b"LOUD"), &live);
+        t.app.pager_hit(&page(7, b"LOUD"), &live, &crate::sample::Sample::new());
         assert!(t.app.toast.is_some(), "a toast with Popups on");
     }
 }

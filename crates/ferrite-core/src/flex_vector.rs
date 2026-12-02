@@ -1,3 +1,33 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VectorType {
+    Secure,
+    Instruction,
+    Short,
+    Numeric,
+    NumericFormat,
+    Alpha,
+    Hex,
+    NumericNo,
+    Null,
+}
+#[derive(Debug, Clone)]
+pub struct FlexAlphaMessage {
+    pub text: [u8; 256],
+    pub len: usize,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct FlexVector {
+    pub address: u32,
+    pub start: u8,
+    pub length: u8,
+    pub kind: VectorType,
+}
+
+pub fn decode_short_address(raw: u32) -> u32 {
+    let addr = raw.reverse_bits() & 0x1f_ffff;
+    short_to_capcode(addr)
+}
+
 pub const SHORT_CAPCODE_CONVERSION: u32 = 32768;
 pub const LONG_CAPCODE_CONVERSION: u32 = 2_068_480;
 

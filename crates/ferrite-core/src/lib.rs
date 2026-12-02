@@ -55,6 +55,7 @@ pub mod flex_bch;
 pub mod flex_fiw;
 pub mod flex_biw;
 pub mod flex_vector;
+pub mod flex_alpha;
 pub mod path;
 pub mod rawaudio;
 pub mod rxmeter;

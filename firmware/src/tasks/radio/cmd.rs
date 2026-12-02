@@ -320,6 +320,14 @@ impl Radio {
             }
             #[cfg(feature = "tx")]
             RadioCmd::Transmit { slot, on } => {
+    #[cfg(feature = "bench")]
+    defmt::warn!("TRANSMIT slot={} on={}", slot, on);
+
+    if on {
+        self.xb_hold(true).await;
+    }
+    self.transmit(slot, on, None).await;
+    
                 // XB-14: local PTT interrupts a pass (unkeyed first) and holds the repeater until it's released.
                 if on {
                     self.xb_hold(true).await;

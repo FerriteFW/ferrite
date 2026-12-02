@@ -107,6 +107,11 @@ word = if validate_bch(word) {
 
 
 if (word ^ FLEX_SYNC_MARKER).count_ones() <= 4 {
+    #[cfg(feature = "bench")]
+    {
+        defmt::info!("FLEX SYNC");
+    }
+
     self.synced = true;
     self.word_pos = 0;
     return;

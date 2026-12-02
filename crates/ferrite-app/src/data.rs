@@ -48,10 +48,25 @@ pub enum Src {
 
 impl Src {
     /// In the order the log stores them (a record's source byte): new sources go at the end.
-    pub const ALL: [Src; 10] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::Sonde, Src::Acars];
+   pub const ALL: [Src; 11] = [
+    Src::Aprs,Src::Pocsag,Src::Flex, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf,Src::Selcall,Src::Gps,Src::Sonde,Src::Acars,
+];
 
     pub fn name(self) -> &'static str {
-        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "Sonde", "ACARS"][self as usize]
+    [
+        "APRS",
+        "Pager",
+        "Flex",
+        "SAME",
+        "DSC",
+        "AIS",
+        "DTMF",
+        "Selcall",
+        "GPS",
+        "Sonde",
+        "ACARS",
+    ][self as usize]
+
     }
 }
 

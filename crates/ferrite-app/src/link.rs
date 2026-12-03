@@ -17,6 +17,7 @@ use crate::settings::Settings;
 use crate::slot::{SlotCfg, STEPS};
 use crate::term::Sink;
 use crate::App;
+use crate::aprs_live::{FRAME_MAX, FRAME_MIN};
 use ferrite_core::freq::mhz;
 use ferrite_core::link::{self as wire, msg, what, Ptt, Status, MAX_PAYLOAD, MAX_WIRE, PROTOCOL};
 use crate::remote::RemoteEnd;
@@ -56,6 +57,10 @@ pub struct Session {
     asm: [u8; RECORD_MAX],
     asm_key: (u8, u16, u16),
     asm_len: u16,
+    /// The frame a `FRAME` is assembling (LINK-76): its total length and bytes so far.
+    fasm: [u8; FRAME_MAX],
+    fasm_total: u16,
+    fasm_len: u16,
     /// A write session (`BEGIN` .. `END`, LINK-9): records announced and done, cancelled by BACK.
     session: bool,
     total: u16,
@@ -145,6 +150,9 @@ impl Session {
             asm: [0; RECORD_MAX],
             asm_key: (0, 0, 0),
             asm_len: 0,
+            fasm: [0; FRAME_MAX],
+            fasm_total: 0,
+            fasm_len: 0,
             session: false,
             total: 0,
             done: 0,
@@ -190,12 +198,18 @@ impl Session {
         self.lz = false; // LINK-51: the shared block goes back
         self.audio = 0; // LINK-13.5: listening ends with the connection
         self.ssb = None; // LINK-73: a patch half sent is begun again
+        self.fasm_len = 0; // LINK-76: a frame half sent is begun again
         self.unsubscribe(); // LINK-46: events end with the connection
     }
 
     /// A write is under way: a write session (`BEGIN` .. `END`) or a record half assembled (LINK-28).
     pub fn writing(&self) -> bool {
         self.session || self.asm_len > 0 || self.many.is_some()
+    }
+
+    /// LINK-76: this session subscribed to frames, so the app is the APRS engine.
+    pub fn frames(&self) -> bool {
+        self.sub.frames()
     }
 
     /// LINK-28: the other port's session is mid-write (set by [`crate::ports::Ports`] before each poll).
@@ -612,12 +626,13 @@ impl Session {
                 }
                 _ => Status::BadArg,
             },
-            msg::SUBSCRIBE => self.subscribe(st, now, p, &mut o),
+            msg::SUBSCRIBE => self.subscribe(app, st, now, p, &mut o),
             msg::HEARD => sub::heard(st, p, &mut o),
             msg::MSGS => sub::msgs(st, p, &mut o),
             msg::MSG_SEND => sub::msg_send(app, st, dev, p, &mut o),
             msg::MSG_STOP => sub::msg_stop(st, p, &mut o),
             msg::MSG_DELETE => sub::msg_delete(st, p, &mut o),
+            msg::FRAME => frame(app, self, p, &mut o),
             // LINK-13.4: receive audio, the cable only (Bluetooth can't carry 4-12 KB/s, research/ble-speed.md)
             msg::AUDIO if self.by != crate::remote::BY_CABLE => Status::Refused,
             msg::AUDIO => match p.first() {
@@ -1120,6 +1135,52 @@ fn remote_ptt<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8]
             Status::Invalid
         }
     }
+}
+
+/// `FRAME` (LINK-76): one AX.25 frame for the radio to send, in parts as `WRITE` sends a record (total, offset,
+/// bytes), queued when the last arrives. It is refused until the session subscribed to frames (`SUBSCRIBE`): the
+/// radio's own engine is quiet only once the app says it is the one sending (KISS-10's reason: never two engines).
+fn frame(app: &mut App, s: &mut Session, p: &[u8], o: &mut Out) -> Status {
+    // KISS-10: one engine. KISS already carries the app's frames, so this path waits for it to go off.
+    if app.set.kiss_on() {
+        o.put(b"KISS on: one engine at a time");
+        return Status::Invalid;
+    }
+    if !s.sub.frames() {
+        o.put(b"subscribe to frames first");
+        return Status::Invalid;
+    }
+    // PWR-24: nothing goes out in Low Power Mode, so a frame is refused rather than held until the mode's end (the
+    // APRS task drops one that was already queued, as it drops KISS's).
+    if app.low_power() {
+        o.put(b"Low Power Mode: nothing is sent");
+        return Status::Invalid;
+    }
+    if p.len() < 5 {
+        return Status::BadArg;
+    }
+    let (total, off) = (le16(p), le16(&p[2..]));
+    let data = &p[4..];
+    if !(FRAME_MIN..=FRAME_MAX).contains(&(total as usize)) || off as usize + data.len() > total as usize {
+        return Status::BadArg;
+    }
+    if off == 0 {
+        (s.fasm_total, s.fasm_len) = (total, 0);
+    } else if s.fasm_total != total || off > s.fasm_len {
+        return Status::BadArg; // parts in order, of one frame; one held again is copied again
+    }
+    s.fasm[off as usize..off as usize + data.len()].copy_from_slice(data);
+    s.fasm_len = off + data.len() as u16;
+    if s.fasm_len < total {
+        o.put(&s.fasm_len.to_le_bytes());
+        return Status::Ok;
+    }
+    if !app.link_frames.push_tx(&s.fasm[..total as usize]) {
+        return Status::Busy; // one already waits: the same last part again once it has gone
+    }
+    s.fasm_len = 0;
+    o.put(&total.to_le_bytes());
+    Status::Ok
 }
 
 /// `SLOT` (LINK-33): the slot, then optionally a mask and its fields; the slot after, or `invalid` and the reason

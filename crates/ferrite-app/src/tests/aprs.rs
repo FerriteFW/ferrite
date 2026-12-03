@@ -221,6 +221,25 @@ fn beacons_need_aprs_mode() {
     assert_eq!(a.app.aprs_holder(), Some(Holder::Kiss));
 }
 
+/// LINK-76, decision 111: the app over the link holds C as KISS does, so C's chip stays awake for its frames.
+#[test]
+fn frames_keep_c_awake() {
+    use crate::aprs::Holder;
+    let mut a = A::new();
+    a.app.set_watch(0);
+    a.cmds();
+    a.app.link_frames.set_on(true);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Frames));
+    let c = a.cmds();
+    assert!(c.contains(&RadioCmd::Awake(0b100)), "the app sends: C's chip stays awake ({c:?})");
+    assert!(c.contains(&RadioCmd::AprsSlot(0b100)), "and C is the APRS slot ({c:?})");
+    a.app.link_frames.set_on(false);
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), None);
+    assert!(a.cmds().contains(&RadioCmd::Awake(0)), "the app done: C is an ordinary watched slot");
+}
+
 /// APRS-18: with the APRS slot (C) active, PTT A opens compose from any screen without keying; in compose PTT
 /// sends. PTT B keys B as ever.
 #[test]

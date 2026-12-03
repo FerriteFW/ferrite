@@ -178,8 +178,9 @@ fn ram_is_small() {
     // times, 20 bytes) and your own ACARS frequency picked (ACARS-3.2: 4 bytes; the list stays in flash), 24, to 2416;
     // the newest page's capcode's name for C's card (DEC-24.1: 13 bytes; the names stay in flash), 24 with padding,
     // to 2440; the active channel's place on home, found once, not per frame (HOME-19: 12 bytes), 16 with padding,
-    // to 2456
-    assert!(n <= 2456, "App is {n} bytes");
+    // to 2456; the AX.25 frames a link session sends and hears (LINK-76: one frame each way, 328 bytes each, with
+    // its length and which frame it is), 680, to 3136
+    assert!(n <= 3136, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");

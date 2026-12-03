@@ -31,6 +31,7 @@ pub mod chan;
 pub mod chanscan;
 pub mod chfield;
 pub mod data;
+pub mod frames;
 pub mod gpsdata;
 pub mod keys;
 pub mod lights;
@@ -511,6 +512,9 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    /// The AX.25 frames a link session sends and hears (LINK-76), and whether it is doing APRS: 1 KB, the price
+    /// of the app owning the stack (KISS-8's limit otherwise).
+    pub(crate) link_frames: frames::Frames,
 }
 
 /// Screens remembered for BACK: menu, group, item and one more.
@@ -633,6 +637,7 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            link_frames: frames::Frames::new(),
         };
         app.region_steps(); // VFO-18: the region's step on 2 m and 1.25 m (saved slots bring their own)
         for s in 0..SLOTS as u8 {

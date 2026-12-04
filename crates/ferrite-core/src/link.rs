@@ -648,6 +648,10 @@ pub mod what {
     /// go: the capcode (u32, 1 to 2,097,151), then the name (12 bytes, 0-padded, 1-12 printable ASCII),
     /// [`super::PAGER_NAME_LEN`] bytes; a record of length 0 clears it.
     pub const PAGER_NAME: u8 = 17;
+    /// An FT8 QSO, newest first (the radio's log). `READ_MANY` lists the ones held. `WRITE_MANY` at [`super::ADD`]
+    /// with an empty record clears the log; a full record ([`super::FT8_QSO_LEN`]) appends one, oldest first when
+    /// the whole log is written back. A clear and the appends in one session replace the log.
+    pub const FT8_QSO: u8 = 18;
 }
 
 /// A satellite record's length (LINK-63).
@@ -660,6 +664,8 @@ pub const RADIO_LEN: usize = 14;
 pub const ACARS_OWN_LEN: usize = 32;
 /// [`what::PAGER_NAME`]'s length.
 pub const PAGER_NAME_LEN: usize = 16;
+/// [`what::FT8_QSO`]'s length. The field order is [`crate::ft8qso::encode_link`].
+pub const FT8_QSO_LEN: usize = crate::ft8qso::LINK_LEN;
 /// The most satellites (SAT-2).
 pub const SATS_MAX: u16 = 32;
 

@@ -31,6 +31,10 @@ pub const NO_RST: i8 = i8::MIN;
 pub const PEERS_CAP: usize = 12;
 pub const BLACKLIST_CAP: usize = 12;
 pub const CALL_CAP: usize = 12;
+/// How many QSO records the flash log holds (`FT8_QSO`: 4 sectors × 63).
+pub const LOG_CAP: usize = 252;
+/// One QSO as the link carries it (`what::FT8_QSO`): fixed, no sequence number and no CRC.
+pub const LINK_LEN: usize = 52;
 pub const MSG_CAP: usize = 28;
 
 /// Fixed-capacity ASCII string (zero-padded).
@@ -258,6 +262,85 @@ pub struct Ft8Qso {
     pub freq: Freq10,
     pub tx_hz: u16,
     pub rx_hz: u16,
+}
+
+/// The link record (`LINK_LEN` bytes, little-endian): start and end (u32 UTC seconds), both calls (12 bytes
+/// each, 0-padded), stage (u8, 1..=6), doubtful (u8, 0 or 1), RST sent and received (i8, [`NO_RST`] when absent),
+/// both grids (4 bytes, 0 when absent), frequency (u32, 10 Hz), TX and RX audio (u16 Hz, 0 when absent).
+pub fn encode_link(q: &Ft8Qso) -> [u8; LINK_LEN] {
+    let mut b = [0u8; LINK_LEN];
+    b[0..4].copy_from_slice(&q.start_time.to_le_bytes());
+    b[4..8].copy_from_slice(&q.end_time.to_le_bytes());
+    let mc = q.my_call.as_bytes();
+    b[8..8 + mc.len().min(CALL_CAP)].copy_from_slice(&mc[..mc.len().min(CALL_CAP)]);
+    let pc = q.peer_call.as_bytes();
+    b[20..20 + pc.len().min(CALL_CAP)].copy_from_slice(&pc[..pc.len().min(CALL_CAP)]);
+    b[32] = q.stage;
+    b[33] = u8::from(q.doubtful);
+    b[34] = q.rst_sent as u8;
+    b[35] = q.rst_rcvd as u8;
+    b[36..40].copy_from_slice(&q.my_grid);
+    b[40..44].copy_from_slice(&q.peer_grid);
+    b[44..48].copy_from_slice(&q.freq.to_le_bytes());
+    b[48..50].copy_from_slice(&q.tx_hz.to_le_bytes());
+    b[50..52].copy_from_slice(&q.rx_hz.to_le_bytes());
+    b
+}
+
+/// [`encode_link`] back, or None when a field is not one the log can store.
+pub fn decode_link(b: &[u8]) -> Option<Ft8Qso> {
+    if b.len() != LINK_LEN {
+        return None;
+    }
+    let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let call = |i: usize| {
+        let n = b[i..i + CALL_CAP].iter().position(|&c| c == 0).unwrap_or(CALL_CAP);
+        let s = &b[i..i + n];
+        if s.is_empty() || !s.iter().all(|&c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'/') {
+            return None;
+        }
+        Some(StrBuf::from_bytes(s))
+    };
+    let grid = |i: usize| {
+        let g = [b[i], b[i + 1], b[i + 2], b[i + 3]];
+        if g == [0; 4] {
+            return Some(g);
+        }
+        let ok = (b'A'..=b'R').contains(&g[0])
+            && (b'A'..=b'R').contains(&g[1])
+            && g[2].is_ascii_digit()
+            && g[3].is_ascii_digit();
+        ok.then_some(g)
+    };
+    let rst = |c: u8| {
+        let v = c as i8;
+        (v == NO_RST || (-30..=30).contains(&v)).then_some(v)
+    };
+    let stage = b[32];
+    let hz = |v: u16| v == 0 || (100..=2600).contains(&v);
+    let tx_hz = u16_at(48);
+    let rx_hz = u16_at(50);
+    let start = u32_at(0);
+    let end = u32_at(4);
+    if !(1..=6).contains(&stage) || b[33] > 1 || start == 0 || (end != 0 && end < start) || !hz(tx_hz) || !hz(rx_hz) {
+        return None;
+    }
+    Some(Ft8Qso {
+        start_time: start,
+        end_time: end,
+        my_call: call(8)?,
+        peer_call: call(20)?,
+        stage,
+        doubtful: b[33] != 0,
+        rst_sent: rst(b[34])?,
+        rst_rcvd: rst(b[35])?,
+        my_grid: grid(36)?,
+        peer_grid: grid(40)?,
+        freq: u32_at(44),
+        tx_hz,
+        rx_hz,
+    })
 }
 
 impl Ft8Qso {

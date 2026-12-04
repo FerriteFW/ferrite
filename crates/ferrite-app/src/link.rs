@@ -367,7 +367,7 @@ impl Session {
                 p[..pl].copy_from_slice(f.payload);
                 (self.last, self.seen) = (now, true);
                 if transfer(ty, &p[..pl]) && self.authorised(app) {
-                    app.link_transfer(now); // DISP-30: the LED flashes
+                    app.link_transfer(now); // DISP-30
                 }
                 if ty == msg::STREAM {
                     // LINK-50: its first frame now; the rest as the port has room (the top of `poll`)
@@ -497,7 +497,7 @@ impl Session {
     /// A `WRITE_MANY`'s next record (LINK-41), and its answer once the last is applied or one is refused.
     fn many_poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, now: u32, out: &mut dyn Sink) {
         self.last = now;
-        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` keeps the LED flashing
+        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` stays a transfer
         let seq = self.many.map_or(0, |m| m.seq);
         let mut ans = [0u8; MAX_PAYLOAD];
         while write_room(app, store, self.many.map_or(0, |m| m.what)) {
@@ -633,6 +633,7 @@ impl Session {
             msg::MSG_STOP => sub::msg_stop(st, p, &mut o),
             msg::MSG_DELETE => sub::msg_delete(st, p, &mut o),
             msg::FRAME => frame(app, self, p, &mut o),
+            msg::MSG_READ => sub::msg_read(app, st, p, &mut o), // LINK-52.1
             // LINK-13.4: receive audio, the cable only (Bluetooth can't carry 4-12 KB/s, research/ble-speed.md)
             msg::AUDIO if self.by != crate::remote::BY_CABLE => Status::Refused,
             msg::AUDIO => match p.first() {
@@ -1596,7 +1597,8 @@ fn name_of<const N: usize>(b: &[u8]) -> Option<Buf<N>> {
 }
 
 /// DISP-30: the requests of a big transfer, records read or written (channels, zones, presets, settings, the lists,
-/// APRS heard and messages, the event log, a stock restore), which flash the LED; not the screen readback, keys,
+/// APRS heard and messages, the event log, a stock restore), for the busy note (the LED stays dark, decision 537); not
+/// the screen readback, keys,
 /// commands, events or audio.
 fn transfer(ty: u8, p: &[u8]) -> bool {
     match ty {
@@ -1799,7 +1801,7 @@ fn log_read_at<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, Optio
 /// One event log record (LINK-42) as `LOG_READ` and the event log's `EVENT` (LINK-57) give it; false (nothing put)
 /// when it doesn't fit.
 fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
-    use ferrite_core::link::{LOG_FIXED, LOG_POS, LOG_UNREAD};
+    use ferrite_core::link::{LOG_FIXED, LOG_LONG, LOG_PART, LOG_PART_SHIFT, LOG_POS, LOG_UNREAD};
     let (nm, tx) = (e.name.as_bytes(), e.text.as_bytes());
     let k = LOG_FIXED + if e.pos.is_some() { 8 } else { 0 } + 2 + nm.len() + tx.len();
     if o.n + k > MAX_PAYLOAD {
@@ -1807,7 +1809,14 @@ fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
     }
     o.put(&seq.to_le_bytes());
     o.put(&e.ago_s.to_le_bytes());
-    let flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    let mut flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    // DEC-4.5: a long page's first record, or one of its later parts and its number
+    if e.part & crate::data::PART_LONG != 0 {
+        flags |= LOG_LONG;
+    }
+    if e.is_part() {
+        flags |= LOG_PART | (e.part & 3) << LOG_PART_SHIFT;
+    }
     o.put(&[e.src as u8, e.slot, flags]);
     o.put(&e.freq.to_le_bytes());
     o.put(&e.id.to_le_bytes());

@@ -208,6 +208,11 @@ pub mod msg {
     /// Delete one APRS message (LINK-52, APRS-46.1): flags (1: one to us), the station (length, text: from, or
     /// to), the message (length, text); the newest that matches goes, as the radio's own Delete message.
     pub const MSG_DELETE: u8 = 0x59;
+    /// Mark APRS messages read (LINK-52.1, INBOX-7.1): the station (length, text); every unread message to us from it
+    /// (any case) is read, with its log entry, as opening it on the radio does; an empty station reads them all, as
+    /// Mark all read does (APRS-46). The answer: how many were read (u8). A `MSGS` state event follows for each one
+    /// subscribers watch (LINK-46).
+    pub const MSG_READ: u8 = 0x5A;
     /// Receive audio to the PC (LINK-13.1, LINK-13.4): the cable only; payload one byte, 1 to listen (12 kHz µ-law,
     /// decision 330), 0 to stop
     /// (2 or 3: the bench's raw stream at 12 or 16 kHz, LINK-13.9).
@@ -412,12 +417,21 @@ pub mod event {
 }
 
 /// A `LOG_READ` record's fixed part (LINK-42): sequence number (u32), seconds ago (u32), source (u8), slot (u8),
-/// flags (u8: [`LOG_UNREAD`], [`LOG_POS`]), frequency (u32, 10 Hz), id (u32), x (u16), y (u16).
+/// flags (u8: [`LOG_UNREAD`], [`LOG_POS`], [`LOG_LONG`], [`LOG_PART`]), frequency (u32, 10 Hz), id (u32), x (u16),
+/// y (u16).
 pub const LOG_FIXED: usize = 23;
 /// A `LOG_READ` record's flags: not yet read on the radio.
 pub const LOG_UNREAD: u8 = 1;
 /// The record has a position: latitude and longitude (i32 each, degrees x 1e7) follow the fixed part.
 pub const LOG_POS: u8 = 2;
+/// DEC-4.5: a long page's first record: its text goes on in later records (newer sequence numbers, the same
+/// source and id, [`LOG_PART`]).
+pub const LOG_LONG: u8 = 4;
+/// DEC-4.5: a long page's later part, never a page of its own: its text follows the earlier parts'. Its number,
+/// 1 to 3, is in bits 4-5 ([`LOG_PART_SHIFT`]).
+pub const LOG_PART: u8 = 8;
+/// Where a [`LOG_PART`] record's part number sits in the flags.
+pub const LOG_PART_SHIFT: u8 = 4;
 
 /// The radio state record (LINK-67, decision 373), all little-endian: the radio's part ([`RADIO_LEN`] bytes), then
 /// one part per slot ([`SLOT_LEN`] bytes each, A to C).

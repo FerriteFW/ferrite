@@ -23,10 +23,13 @@ use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
-/// Rows of the decoded list.
-const ROWS: u16 = 13;
+/// Waterfall strip between the 15 s bar (`y = 44..48`) and the decoded list.
+const WF_Y: i32 = 48;
+const WF_H: i32 = 32;
+/// Rows of the decoded list (`12 × 18 = 216 px`, `y = 80..296`, above `HINT_Y = 300`).
+const ROWS: u16 = 12;
 const ROW_H: i32 = 18;
-const LIST_Y: i32 = 52;
+const LIST_Y: i32 = 80;
 
 /// `ft8d`-aligned row colours (`ft8.html` / `MainScreen.kt`).
 const BG_TX: u16 = rgb565(0x3B, 0x30, 0x10);
@@ -54,7 +57,7 @@ pub struct Ft8 {
     pub band: u8,
     pub mode: Ft8Mode,
     pub lsb: bool,
-    /// Index into [`ft8::WINDOWS`].
+    /// Index into [`ft8::windows`] for the current mode.
     pub win: u8,
     pub seq: u8,
     /// Last UTC slot (`unix / 15`) the screen has seen.
@@ -74,7 +77,7 @@ impl Ft8 {
             band: ft8::BAND_DEFAULT,
             mode: Ft8Mode::Stream,
             lsb: false,
-            win: ft8::WINDOW_DEFAULT,
+            win: ft8::WIDE_DEFAULT,
             seq: 1,
             slot: 0,
             primed: false,
@@ -164,14 +167,19 @@ fn on_key(s: Ft8, app: &mut App, e: KeyEvent, st: &impl ChannelStore) {
                 Ft8Mode::Wide => Ft8Mode::Zoom,
                 Ft8Mode::Zoom => Ft8Mode::Stream,
             };
-            put(app, Ft8 { mode, ..s });
+            let win = match mode {
+                Ft8Mode::Stream => s.win,
+                other => ft8::window_default(other),
+            };
+            put(app, Ft8 { mode, win, ..s });
             ft8::bump_seq(app, data);
         }
         (Key::Star, Short) => {
             if s.mode == Ft8Mode::Stream {
                 app.show_toast(b"FT8", b"Full band", false);
             } else {
-                let win = (s.win + 1) % ft8::WINDOWS.len() as u8;
+                let n = ft8::windows(s.mode).len() as u8;
+                let win = (s.win + 1) % n;
                 put(app, Ft8 { win, ..s });
                 ft8::bump_seq(app, data);
             }
@@ -323,6 +331,9 @@ fn draw(s: Ft8, app: &mut App, lcd: &mut impl Panel, cx_live: &ferrite_core::msg
     if app.dirty(R_NOTE, Mix::new().h(&slot_s).h(&tx_on).get()) {
         paint_bar(lcd, slot_s, tx_on);
     }
+    if app.dirty(R_LINE, 1) {
+        lcd.fill(0, WF_Y, 240, WF_H, BLACK);
+    }
     if app.dirty(R_ROW, Mix::new().h(&s.cur.sel).h(&s.cur.top).h(&n).h(&ver).h(&clock).get()) {
         draw_rows(lcd, s, app, live, n, clock);
     }
@@ -448,10 +459,10 @@ fn badge(s: Ft8, live: Option<&ft8::Ft8Live>) -> Buf<16> {
     match s.mode {
         Ft8Mode::Stream => b.set(b"STRM"),
         Ft8Mode::Wide => {
-            let _ = uwrite!(b, "W{}", ft8::center_hz(s.win) / 100);
+            let _ = uwrite!(b, "W{}", ft8::center_hz(s.mode, s.win) / 100);
         }
         Ft8Mode::Zoom => {
-            let _ = uwrite!(b, "Z{}", ft8::center_hz(s.win) / 100);
+            let _ = uwrite!(b, "Z{}", ft8::center_hz(s.mode, s.win) / 100);
         }
     }
     if let Some(l) = live {

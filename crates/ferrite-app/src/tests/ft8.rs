@@ -39,16 +39,33 @@ fn menu_opens_on_20m_usb_stream() {
     assert!(matches!(t.app.screen(), Screen::Ft8(_)));
     assert_eq!(t.app.radio.mode, Mode::Ft8);
     let s = scr(&t);
-    assert_eq!((s.band, s.lsb, s.mode, s.win), (ft8::BAND_DEFAULT, false, Ft8Mode::Stream, ft8::WINDOW_DEFAULT));
+    assert_eq!((s.band, s.lsb, s.mode, s.win), (ft8::BAND_DEFAULT, false, Ft8Mode::Stream, ft8::WIDE_DEFAULT));
     assert_eq!(ft8::band(s.band).0, 1_407_400);
     let c = cfg(&t);
-    assert_eq!((c.mode, c.center_hz, c.invert), (Ft8Mode::Stream, 1_500, false));
+    assert_eq!((c.mode, c.center_hz, c.invert), (Ft8Mode::Stream, 1_200, false));
     assert!(t.cmds().contains(&RadioCmd::Ft8Rx { freq: 1_407_400, lsb: false }));
     assert_eq!(t.freq(), slot, "slot A stays where it was");
     assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::TuneSlot { .. } | RadioCmd::Tune(_))));
 }
 
-/// ◀▶ walks the ten dial frequencies and wraps. Slot A is not retuned.
+/// OK on the Grid row opens the editor while FT8 receive stays up. The page is drawn
+/// without a band buffer; that buffer overflowed the main stack on the radio.
+#[test]
+fn grid_editor_opens_while_ft8_runs() {
+    let mut t = T::new();
+    t.open(Dest::Ft8);
+    t.hold(Key::Menu);
+    assert!(matches!(t.app.screen(), Screen::Ft8(s) if s.opt == 1));
+    t.tap(Key::Menu);
+    assert!(matches!(t.app.screen(), Screen::Text(s) if s.to == crate::screens::text::TextFor::GridFt8));
+    assert_eq!(t.app.radio.mode, Mode::Ft8);
+    let mut fb = FrameBuffer::new();
+    t.render(&mut fb);
+    let ink = (24..280).flat_map(|y| (0..240).map(move |x| (x, y))).filter(|&(x, y)| fb.at(x, y) != ferrite_ui::gfx::BG).count();
+    assert!(ink > 400, "grid editor drew, ink {ink}");
+}
+
+/// ◀▶ walks the dial frequencies and wraps. Slot A is not retuned.
 #[test]
 fn arrows_walk_the_dial_and_wrap() {
     let mut t = T::new();
@@ -56,7 +73,7 @@ fn arrows_walk_the_dial_and_wrap() {
     let slot = t.freq();
     let mut got = Vec::new();
     got.push(ft8::band(scr(&t).band).0);
-    for _ in 0..10 {
+    for _ in 0..ft8::BANDS.len() {
         t.tap(Key::Right);
         let f = ft8::band(scr(&t).band).0;
         got.push(f);
@@ -69,9 +86,15 @@ fn arrows_walk_the_dial_and_wrap() {
     assert_eq!(got, expect);
     t.tap(Key::Left);
     assert_eq!(ft8::band(scr(&t).band).0, 1_013_600, "◀ from 20 m is 30 m");
+    for _ in 0..ft8::BANDS.len() {
+        if ft8::band(scr(&t).band).0 == 184_000 {
+            break;
+        }
+        t.tap(Key::Left);
+    }
+    assert_eq!(ft8::band(scr(&t).band).0, 184_000, "◀ reaches 160 m");
     t.tap(Key::Left);
-    t.tap(Key::Left);
-    assert_eq!(ft8::band(scr(&t).band).0, 43_217_400, "◀ from 40 m wraps to 70 cm");
+    assert_eq!(ft8::band(scr(&t).band).0, 43_217_400, "◀ from 160 m wraps to 70 cm");
     let cmds = t.cmds();
     assert_eq!(t.freq(), slot);
     assert!(!cmds.iter().any(|c| matches!(c, RadioCmd::TuneSlot { .. } | RadioCmd::Tune(_))));
@@ -85,7 +108,7 @@ fn hash_and_star() {
     t.open(Dest::Ft8);
     assert_eq!(scr(&t).mode, Ft8Mode::Stream);
     t.tap(Key::Star);
-    assert_eq!(scr(&t).win, ft8::WINDOW_DEFAULT, "stream already covers the band");
+    assert_eq!(scr(&t).win, ft8::WIDE_DEFAULT, "stream already covers the band");
     assert_eq!(t.app.toast.map(|x| std::string::String::from_utf8_lossy(x.body.as_bytes()).into_owned()).as_deref(), Some("Full band"));
     t.tap(Key::Hash);
     assert_eq!(scr(&t).mode, Ft8Mode::Wide);
@@ -94,15 +117,21 @@ fn hash_and_star() {
     t.tap(Key::Hash);
     assert_eq!(scr(&t).mode, Ft8Mode::Stream);
     t.tap(Key::Hash); // Wide, so * has a window
-    assert_eq!(cfg(&t).center_hz, 1_500);
+    assert_eq!(cfg(&t).center_hz, 1_200);
     let seq = cfg(&t).seq;
     t.tap(Key::Star);
-    assert_eq!(cfg(&t).center_hz, 2_100);
+    assert_eq!(cfg(&t).center_hz, 1_600);
     assert_ne!(cfg(&t).seq, seq, "moving the window resets the slot");
+    for _ in 0..ft8::WIDE_WINDOWS.len() - 1 {
+        t.tap(Key::Star);
+    }
+    assert_eq!(cfg(&t).center_hz, 1_200, "Wide windows wrap");
+    t.tap(Key::Hash); // Zoom opens on its own middle window
+    assert_eq!(cfg(&t).center_hz, 1_200);
     t.tap(Key::Star);
-    assert_eq!(cfg(&t).center_hz, 800);
-    t.tap(Key::Star);
-    assert_eq!(cfg(&t).center_hz, 1_500);
+    assert_eq!(cfg(&t).center_hz, 1_400);
+    t.tap(Key::Hash); // back to Stream; the next # starts Wide at 1 200 again
+    t.tap(Key::Hash);
     // 20 m is below 24 MHz: LSB does not invert.
     t.hold(Key::Star);
     assert!(scr(&t).lsb);
@@ -159,8 +188,12 @@ fn heard_lines_clear_and_back() {
     }), Some(5), "a weaker copy does not replace it");
     let mut fb = FrameBuffer::new();
     app.render(&mut fb, &live, &Device::default(), &s);
+    // Waterfall band sits between the 15 s bar (`y = 44..48`) and the decoded list (`y = 80..296`).
+    assert!((48..80).all(|y| (0..240).all(|x| fb.at(x, y) == ferrite_ui::gfx::BLACK)), "waterfall band y=48..80 is black");
+    let list_ink = (80..296).flat_map(|y| (0..240).map(move |x| (x, y))).filter(|&(x, y)| fb.at(x, y) != ferrite_ui::gfx::BG).count();
+    assert!(list_ink > 200, "decoded rows render below y=80");
     let green = (0..320).flat_map(|y| (0..240).map(move |x| (x, y))).filter(|&(x, y)| fb.at(x, y) == GREEN).count();
-    assert!(green > 20, "CQ is drawn in green");
+    assert!(green > 20, "progress bar / status indicators drawn in green");
     let mut line = crate::term::cmd::Line::new();
     let mut i = 0;
     let mut saw = false;
@@ -421,7 +454,7 @@ fn ptt1_tx_poc_window_title_row_and_recovery() {
     app.key_up(Key::Ptt(PTT_A), now + 50, &s);
     assert_eq!(app.toast.map(|x| std::string::String::from_utf8_lossy(x.body.as_bytes()).into_owned()).as_deref(), Some("Receive only here"));
 
-    // Step to 6 m (index 7: 50.313 MHz).
+    // Five steps right from 20 m: 17 m, 15 m, 12 m, 10 m, then 50.313 MHz.
     for _ in 0..5 {
         app.key_down(Key::Right, now, &s);
         now += 50;

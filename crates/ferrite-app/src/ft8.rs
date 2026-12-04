@@ -11,7 +11,7 @@ use ferrite_core::ft8qso::{
     Ft8Engine, QsoCtx, TxResponse, CQ_MAX_REPEATS, TX_DELTA_MAX_HZ, TX_DELTA_MIN_HZ,
 };
 use ferrite_core::ft8tx::{pack_tones, FT8_END_MS, FT8_MAX_START_MS, FT8_TONES};
-use ferrite_core::msg::{Ft8DspCfg, LiveAll, ModeLive, RadioCmd};
+use ferrite_core::msg::{Ft8DspCfg, Ft8Mode, LiveAll, ModeLive, RadioCmd};
 use ferrite_core::txplan;
 use uft8::{decode_message, encode_nonstd, encode_std, CallHashTable};
 
@@ -22,19 +22,30 @@ use crate::screens::lists::grid;
 use crate::screens::Screen;
 use crate::App;
 
-/// Rows kept, oldest first (the screen shows 13 at once). The newest title is rewritten until a line lands under it.
+/// Rows kept, oldest first (the screen shows 12 at once). The newest title is rewritten until a line lands under it.
 pub const KEEP: usize = 16;
 /// Characters kept per FT8 line (`<11-char> <11-char> R-15` is 28).
 pub const TEXT_CAP: usize = 28;
 /// Callsigns remembered in the 22-bit hash ring (`CallHashTable<16>` is 242 B).
 const HASH_CAP: usize = 16;
 /// Audio windows `*` steps through in Wide and Zoom (Hz). The middle one is the default.
-pub const WINDOWS: [u16; 3] = [800, 1_500, 2_100];
-pub const WINDOW_DEFAULT: u8 = 1;
+/// Wide centers. Each window is ±400 Hz; the 400 Hz step overlaps the next window by half.
+pub const WIDE_WINDOWS: [u16; 6] = [400, 800, 1_200, 1_600, 2_000, 2_400];
+/// 1 200 Hz, the middle Wide window.
+pub const WIDE_DEFAULT: u8 = 2;
+/// Zoom centers. Each window is ±200 Hz; the 200 Hz step overlaps the next window by half.
+pub const ZOOM_WINDOWS: [u16; 12] = [200, 400, 600, 800, 1_000, 1_200, 1_400, 1_600, 1_800, 2_000, 2_200, 2_400];
+/// 1 200 Hz, the middle Zoom window.
+pub const ZOOM_DEFAULT: u8 = 5;
 
 /// Standard FT8 dial frequencies (10 Hz units) and the band each one is known by. ◀▶ walks this table.
 /// Nothing here reads or writes slot A.
-pub const BANDS: [(Freq10, &str); 10] = [
+pub const BANDS: [(Freq10, &str); 19] = [
+    (184_000, "160m"),
+    (353_100, "80m"),
+    (357_300, "80m"),
+    (535_700, "60m"),
+    (704_100, "40m"),
     (707_400, "40m"),
     (1_013_600, "30m"),
     (1_407_400, "20m"),
@@ -43,11 +54,15 @@ pub const BANDS: [(Freq10, &str); 10] = [
     (2_491_500, "12m"),
     (2_807_400, "10m"),
     (5_031_300, "6m"),
+    (5_032_300, "6m"),
     (14_417_400, "2m"),
+    (14_446_000, "2m"),
+    (22_217_400, "1.25m"),
+    (43_051_000, "70cm"),
     (43_217_400, "70cm"),
 ];
-/// 20 m, 14.074 MHz.
-pub const BAND_DEFAULT: u8 = 2;
+/// 20 m, 14.074 MHz. Index 7: 160 m through the JA 40 m dial sit in front of it.
+pub const BAND_DEFAULT: u8 = 7;
 /// BK4829 Zero-IF starts here (10 Hz units). Below it the SI4732 sideband is already upright.
 const ZIF_HZ: Freq10 = 2_400_000;
 
@@ -66,9 +81,26 @@ pub fn band(i: u8) -> (Freq10, &'static str) {
     BANDS[i as usize % BANDS.len()]
 }
 
-/// Window `i` of [`WINDOWS`], wrapping.
-pub fn center_hz(i: u8) -> u16 {
-    WINDOWS[i as usize % WINDOWS.len()]
+/// Centers `*` steps through. Stream does not use them; the Wide list is the fallback.
+pub fn windows(mode: Ft8Mode) -> &'static [u16] {
+    match mode {
+        Ft8Mode::Zoom => &ZOOM_WINDOWS,
+        _ => &WIDE_WINDOWS,
+    }
+}
+
+/// Middle window for `mode`. Stream keeps the Wide default until `#` selects a windowed mode.
+pub fn window_default(mode: Ft8Mode) -> u8 {
+    match mode {
+        Ft8Mode::Zoom => ZOOM_DEFAULT,
+        _ => WIDE_DEFAULT,
+    }
+}
+
+/// Window `i` of [`windows`], wrapping.
+pub fn center_hz(mode: Ft8Mode, i: u8) -> u16 {
+    let w = windows(mode);
+    w[i as usize % w.len()]
 }
 
 /// Tone inversion for the decoder. Below 24 MHz the SI4732 selects USB or LSB itself; from 24 MHz up the
@@ -1154,7 +1186,7 @@ fn follow(app: &mut App, before: u16, after: u16) {
     } else if s.cur.sel >= after {
         s.cur.sel = after.saturating_sub(1);
     }
-    const PAGE: u16 = 13;
+    const PAGE: u16 = 12;
     if after == 0 {
         s.cur.sel = 0;
         s.cur.top = 0;
@@ -1206,7 +1238,7 @@ fn dsp_cfg(app: &App, live: &LiveAll, data: &dyn Data) -> Option<Ft8DspCfg> {
         return None;
     }
     let (freq, _) = band(s.band);
-    Some(Ft8DspCfg { mode: s.mode, band: s.band, center_hz: center_hz(s.win), invert: invert(s.lsb, freq), seq: s.seq })
+    Some(Ft8DspCfg { mode: s.mode, band: s.band, center_hz: center_hz(s.mode, s.win), invert: invert(s.lsb, freq), seq: s.seq })
 }
 
 fn heard(

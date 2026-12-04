@@ -14,6 +14,7 @@ use crate::tasks::{check, CHECK_CAL, CHECK_FLASH, CHECK_MCU, CHECK_STATE, FAILED
 use core::sync::atomic::Ordering::Relaxed;
 use embassy_futures::select::{select, select4, Either, Either4};
 use embassy_time::{Duration, Instant, Timer};
+use ferrite_app::chan::ChannelStore;
 use ferrite_app::ports::{Port, Ports};
 use ferrite_app::term::Sink;
 use ferrite_app::App;
@@ -655,6 +656,8 @@ pub async fn task() {
     let mut decode = super::decode::Decode::new();
     let mut sstv = super::sstv::Sstv::new();
     let mut acars = super::acars::Acars::new();
+    let mut ft8 = super::ft8::Ft8::new();
+    let mut ft8_wf = super::ft8wf::UiState::new();
     // MODE-6: the command taken from the App that the Radio task's channel had no room for; it goes first.
     let mut held: Option<RadioCmd> = None;
     // LINK-38: when the screen was last drawn, and whether input since wants it drawn now.
@@ -879,6 +882,9 @@ pub async fn task() {
             }
             // BACKUP-7 (decision 261): the way back to stock has the cable from here until it resets.
             if let Some(seq) = ports.take_restore() {
+                if ft8_wf.is_active() {
+                    ft8_wf_off(&mut lcd, &mut ft8_wf);
+                }
                 send_shutdown(&mut app, &mut held).await;
                 super::restore::run(store, &mut lcd, seq, app.settings().leds != 0).await; // DISP-30: LEDs per 0 7 6
             }
@@ -1016,6 +1022,11 @@ pub async fn task() {
             }
         }
         sec!(1); // link poll
+        // GPS before APRS on the housekeeping turn so `GpsAuto` (`app.gps_cfg`) and the latest fix are ready first.
+        if house {
+            gps.step(&mut app, store, &mut dev); // PWR-26.15: fixes come once a second
+        }
+        sec!(4); // gps
         // TERM-28.1: only the bring-up build (no store) holds them; the normal build's cable log never does.
         if !(cfg!(feature = "bringup") && bringup::ON.load(Relaxed)) {
             // PWR-26.15: once a second, or at once when a frame or a page waits
@@ -1032,6 +1043,10 @@ pub async fn task() {
             // ACARS-11: every turn while it decodes, or a frame waits
             if house || acars.due(&app, &live) {
                 acars.poll(&app, store, &live);
+            }
+            // FT8: every turn while its screen is open, a candidate waits, or a waterfall is ready
+            if house || ft8.due(&app, store, &live) {
+                urgent |= ft8.poll(&mut app, store, &live);
             }
         }
         sec!(2); // aprs, decode
@@ -1071,6 +1086,9 @@ pub async fn task() {
                 // TX-33, PWR-17: each step in the cable log with the time (ms since boot; the Radio task's
                 // "shutdown" lines carry the same clock), so the order and the 3 s can be judged off the radio.
                 power_log(if auto_off { "auto off" } else { "switch off" });
+                if ft8_wf.is_active() {
+                    ft8_wf_off(&mut lcd, &mut ft8_wf);
+                }
                 app.power_off();
                 app.render(&mut lcd, &live, &dev, store);
                 send_shutdown(&mut app, &mut held).await;
@@ -1117,10 +1135,6 @@ pub async fn task() {
             }
         }
         sec!(3); // radio cmds, store
-        if house {
-            gps.step(&mut app, store, &mut dev); // PWR-26.15: fixes come once a second
-        }
-        sec!(4); // gps
         // LINK-38: a redraw for live changes alone at most every FRAME_MIN_MS. During a scan the Radio task reports
         // every step and each scan page redraw is ~14 KB (12-17 ms): back to back they left the Link task (same
         // executor) a turn only between draws, too little to answer the link or carry the cable log. Keys and the
@@ -1139,6 +1153,9 @@ pub async fn task() {
                 Timer::after_millis((PANEL_SLEEP_MS - gap) as u64).await;
             }
             if want_sleep {
+                if ft8_wf.is_active() {
+                    ft8_wf_off(&mut lcd, &mut ft8_wf);
+                }
                 lcd.0.on(false);
                 lcd.0.sleep(true);
             } else {
@@ -1161,6 +1178,10 @@ pub async fn task() {
             lcd.0.sleep(false);
             Timer::after_millis(PANEL_SLPOUT_MS).await;
             lcd.0.modes();
+            if ft8_wf.is_active() {
+                lcd.0.scroll_area(ferrite_core::uft8::wfdisp::VSCR_TFA, ferrite_core::uft8::wfdisp::VSCR_BFA);
+                lcd.0.scroll_to(ft8_wf.vsp());
+            }
             lcd.0.on(true);
             modes_at = now_ms();
             panel_at = modes_at; // a sleep in waits 120 ms after a sleep out, as after a wake
@@ -1241,6 +1262,10 @@ pub async fn task() {
         // Nov 4, 2026); keys and the knob raise the clock and draw at once
         let frame_min = if crate::hal::clock::is_low() { frame_min.max(IDLE_FRAME_MS) } else { frame_min };
         let asleep = panel_asleep;
+        let on_ft8_mon = !asleep && is_ft8_monitor(&app);
+        if !on_ft8_mon && ft8_wf.is_active() {
+            ft8_wf_off(&mut lcd, &mut ft8_wf);
+        }
         let draw = !asleep && (urgent && !keys_wait || since >= frame_min);
         let (c0, b0, i0) = (crate::hal::time::cycles(), crate::bus::LCD_BYTES.load(Relaxed), crate::IRQ_CYCLES.load(Relaxed));
         ferrite_ui::prof::take(); // bench builds: this draw's profile alone
@@ -1252,6 +1277,14 @@ pub async fn task() {
                 bringup::linef(|b| {
                     let _ = ufmt::uwrite!(b, "squelch to screen {} ms, at {} MHz", now_ms().wrapping_sub(at), crate::hal::clock::mhz());
                 });
+            }
+        }
+        if on_ft8_mon {
+            let (sec, ms) = ferrite_app::ft8::utc_clock(&app, store.data());
+            if !ft8_wf.is_active() {
+                ft8_wf_on(&mut lcd, &mut ft8_wf, sec, ms);
+            } else if let Some((write_y, vsp)) = ft8_wf.poll_row(sec, ms) {
+                ft8_wf_push(&mut lcd, write_y, vsp);
             }
         }
         sec!(5); // clock, draw
@@ -1328,6 +1361,9 @@ pub async fn task() {
         }
         if app.sat_busy() {
             period = period.min(1); // SAT-6: the next slice of the prediction at once
+        }
+        if ft8.busy() {
+            period = period.min(1); // FT8: next waterfall decode slice or queued candidate at once
         }
         #[cfg(feature = "bench")]
         if bt_q.is_some() {
@@ -1605,4 +1641,36 @@ fn linkz_bench() -> [u32; 11] {
         (v[5], v[6], v[7]) = (v[5] + n as u32, v[6] + c1.wrapping_sub(c0), v[7] + c2.wrapping_sub(c1));
     }
     v
+}
+
+fn is_ft8_monitor(app: &App) -> bool {
+    matches!(app.screen(), ferrite_app::Screen::Ft8(s) if s.opt == 0)
+}
+
+#[inline(never)]
+fn ft8_wf_on(lcd: &mut Screen, wf: &mut super::ft8wf::UiState, sec: u32, ms: u16) {
+    use ferrite_core::uft8::wfdisp::{VSCR_BFA, VSCR_TFA, WF_COLS, WF_ROWS, WF_TOP_Y};
+    lcd.0.fill(0, WF_TOP_Y, WF_COLS as u16, WF_ROWS as u16, 0x0000);
+    lcd.0.scroll_area(VSCR_TFA, VSCR_BFA);
+    lcd.0.scroll_to(VSCR_TFA);
+    wf.activate(sec, ms);
+}
+
+#[inline(never)]
+fn ft8_wf_off(lcd: &mut Screen, wf: &mut super::ft8wf::UiState) {
+    lcd.0.scroll_area(0, 0);
+    lcd.0.scroll_to(0);
+    lcd.0.partial(None);
+    wf.deactivate();
+}
+
+#[inline(never)]
+fn ft8_wf_push(lcd: &mut Screen, write_y: u16, vsp: u16) {
+    use ferrite_core::uft8::wfdisp::{self, WF_COLS};
+    let mut hold = [0u8; WF_COLS];
+    super::ft8wf::take_row(&mut hold);
+    let mut px = [0u16; WF_COLS];
+    wfdisp::colorize_row(&hold, &mut px);
+    lcd.0.blit(0, write_y, WF_COLS as u16, 1, &px);
+    lcd.0.scroll_to(vsp);
 }

@@ -10,23 +10,42 @@
 //!   event log, the inbox and, with popups on, a toast (DEC-4, DEC-7).
 
 use super::dsp::PAGES;
-use crate::chan::RADIO;
+use crate::chan::{DSP, RADIO};
 use crate::store::Store;
 use ferrite_app::data::{Event, Src};
 use ferrite_app::App;
-use ferrite_core::msg::{LiveAll, RadioCmd, SameDecoded};
+use ferrite_core::msg::{DspCmd, LiveAll, RadioCmd, SameDecoded};
 use ferrite_ui::text::Buf;
 
 pub struct Decode {
     /// What the Radio task and the DSP task were last told (None: not yet).
     same: Option<bool>,
     pager: Option<u16>,
+    rtty: Option<ferrite_core::rtty::Config>,
     dtmf: Option<bool>,
 }
 
 impl Decode {
     pub const fn new() -> Self {
-        Decode { same: None, pager: None, dtmf: None }
+        Decode { same: None, pager: None, rtty: None, dtmf: None }
+    }
+
+    pub fn rtty_poll(&mut self, app: &mut App, live: &LiveAll) {
+        let want = app.rtty_wanted(live);
+        if self.rtty != want && DSP.try_send(DspCmd::Rtty(want)).is_ok() {
+            self.rtty = want;
+        }
+        if let Some((source, hz)) = super::dsp::RTTY_GUIDE.try_take() {
+            if want.is_some_and(|cfg| (cfg.profile, cfg.session) == (source.profile, source.session)) {
+                app.rtty_guide(hz);
+            }
+        }
+        while let Ok((config, ch, gap)) = super::dsp::RTTY_RX.try_receive() {
+            if want.is_some_and(|current| current.same_stream(config)) {
+                if gap { app.rtty_char(b'*'); }
+                app.rtty_char(ch);
+            }
+        }
     }
 
     /// One turn of the UI task's loop.

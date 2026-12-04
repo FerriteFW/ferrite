@@ -498,6 +498,7 @@ pub struct App {
     /// The Local zone (CHAN-34): its channels, nearest first, found again only when the position moved about 1 km,
     /// the channels or the range changed. 112 bytes.
     pub(crate) local: local::Local,
+    pub(crate) rtty_text: screens::hf_rtty::Transcript,
     /// Radio activity: transmit, the exclusive modes, scan hits, region ([`screens::activity`]).
     pub(crate) radio: screens::activity::RadioUi,
     /// Radio-wide settings: not the App's, only borrowed ([`settings`]).
@@ -626,6 +627,7 @@ impl App {
             band_counts: (0, [0; 5]),
             local: local::Local::OFF,
             drawn: Drawn { screen: None, sbar: None, hash: [0; REGIONS], meter: [None; SLOTS], card: [0; SLOTS], cue: ferrite_ui::widgets::Cue { y: 0, h: 0, ty: 0, th: 0 }, popup_gone: false, qmenu_gone: false, table_end: 0, popup: 0 },
+            rtty_text: screens::hf_rtty::Transcript::new(),
             radio: screens::activity::RadioUi::new(),
             set,
             alert_info: alert,

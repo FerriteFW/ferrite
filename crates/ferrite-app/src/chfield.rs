@@ -86,7 +86,7 @@ impl Refusal {
 
     pub fn why(self) -> &'static str {
         match self {
-            Refusal::RxRange => "0.15-64 MHz (HF), 64-630 or 756-1300 MHz",
+            Refusal::RxRange => "0.149-64 MHz (HF), 64-630 or 756-1300 MHz",
             Refusal::HfMode => "an HF channel is AM, USB, LSB or CW (FM or NFM from 18 MHz)",
             Refusal::HfSimplex => "an HF channel is simplex",
             Refusal::NotHf => "USB, LSB and CW are for HF channels",

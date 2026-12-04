@@ -299,6 +299,7 @@ pub struct SameDecoded {
 pub enum DspCmd {
     /// What the APRS task wants in the decoder slot (AFSK or off).
     Decoder(DecoderKind),
+    Rtty(Option<crate::rtty::Config>),
     /// LINK-13.4: receive audio wanted for the PC (the cable's session listens): the capture runs for it too, and
     /// the DSP task sends its blocks. The `AUDIO` request's mode: 0 off, 1 the 12 kHz µ-law stream, 2 or 3 the bench's
     /// raw stream (LINK-13.9, [`crate::rawaudio`]).
@@ -330,7 +331,11 @@ pub enum DecoderKind {
     Off,
     Afsk,
     Dsc,
+    Rtty(crate::rtty::Config),
 }
+
+/// The HF receiver failed to load SSB or tune the requested sideband.
+pub const HF_SSB_FAILED: u8 = 253;
 
 /// The receiver's state now, published by the Radio task, drawn by the UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -864,8 +869,8 @@ pub enum ModeLive {
     /// amateur slot heard, BCR-24).
     Fm { freq: u16, ps: [u8; 8], rt: [u8; 64], rssi: u8, snr: u8, stereo: bool, pty: u8, heard: bool },
     /// HF mode: frequency, signal (dBm), SNR on the SI4732, which receiver, the SSB patch load (0-100, 255 =
-    /// loaded or none).
-    Hf { freq: Freq10, rssi: i16, snr: u8, si4732: bool, loading: u8 },
+    /// loaded or none, HF_SSB_FAILED = SSB tune failed).
+    Hf { freq: Freq10, mode: u8, rssi: i16, snr: u8, si4732: bool, loading: u8 },
     /// Crossband repeater.
     Xb(XbLive),
     /// Satellite mode: the downlink's level (dBm) and squelch.

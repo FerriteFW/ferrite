@@ -9,10 +9,10 @@ use ferrite_core::freq::{mhz, Freq10};
 
 /// Channels below this are HF channels (CHAN-26).
 pub const HF_TOP: Freq10 = mhz(64);
-/// The lowest channel frequency: HF mode's bottom, 150 kHz.
-pub const CH_LO: Freq10 = 15_000;
+/// The lowest channel frequency: HF mode's bottom, in 10 Hz units.
+pub const CH_LO: Freq10 = ferrite_core::freq::HF_MIN_KHZ as Freq10 * 100;
 
-/// A frequency a channel can hold (CHAN-22): an HF one (150 kHz - 64 MHz, CHAN-26), or one the chips receive.
+/// A frequency a channel can hold (CHAN-22): an HF one (149 kHz - 64 MHz, CHAN-26), or one the chips receive.
 pub fn rx_ok(f: Freq10) -> bool {
     (CH_LO..HF_TOP).contains(&f) || ferrite_core::freq::receivable(f)
 }

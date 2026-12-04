@@ -422,11 +422,11 @@ fn index(w: &[u8], max: u32, what: &str, t: &mut Toks) -> Result<u32, No> {
     }
 }
 
-/// "146.52", "146.520 00" (one word here): MHz from 0.15 MHz (HF channels, CHAN-26) up to 1300 MHz.
+/// "146.52", "146.520 00" (one word here): MHz from 0.149 MHz (HF channels, CHAN-26) up to 1300 MHz.
 fn freq(w: &[u8], what: &str, t: &mut Toks) -> Result<Freq10, No> {
     match parse_mhz(w) {
         Some(f) if w.iter().all(|c| c.is_ascii_digit() || *c == b'.') && (crate::chan::CH_LO..=mhz(1300)).contains(&f) => Ok(f),
-        _ => Err(no!(t, "{}: MHz from 0.15 to 1300, e.g. 146.52", what)),
+        _ => Err(no!(t, "{}: MHz from 0.149 to 1300, e.g. 146.52", what)),
     }
 }
 

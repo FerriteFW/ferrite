@@ -64,7 +64,7 @@ fn hf_mode_saves_a_channel() {
     t.open(crate::screens::nav::Dest::HfMode);
     t.app.set.hf.freq = 1_420_000;
     t.app.set.hf.mode = 3;
-    t.live.mode = ferrite_core::msg::ModeLive::Hf { freq: 1_420_000, rssi: -90, snr: 10, si4732: true, loading: 255 };
+    t.live.mode = ferrite_core::msg::ModeLive::Hf { mode: t.app.set.hf.mode, freq: 1_420_000, rssi: -90, snr: 10, si4732: true, loading: 255 };
     t.wait(200);
     t.hold(Key::VfoMem);
     assert!(matches!(t.app.screen(), Screen::Hf(_)), "hold V/M: no zones in HF mode");

@@ -71,6 +71,12 @@ pub enum Heard {
     Miss(uafsk::Miss, u16),
 }
 
+/// Latest tone-pair estimate; reports never compete with decoded text in the character queue.
+pub static RTTY_GUIDE: Signal<M, (ferrite_core::rtty::Config, Option<i16>)> = Signal::new();
+
+/// ITA2 characters for the foreground HF screen, tagged with the tuning that produced them.
+pub static RTTY_RX: Channel<M, (ferrite_core::rtty::Config, u8, bool), 16> = Channel::new();
+
 /// Frames heard, to the UI task's APRS task: two deep (a second waits while the first is read; 672 B).
 pub static APRS_RX: Channel<M, Heard, 2> = Channel::new();
 /// A frame to send on the transmission the UI task just keyed, and its "sent" (true) or "not sent" (false).
@@ -360,7 +366,7 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 /// demodulator's carrier detect counted (APRS-56.4). `level`: the miss log's peak; `since_cap`: decoder samples since
 /// the capture began, until data is first heard. Out of line: the live path, the backlog and the drain share it.
 #[inline(never)]
-fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
+fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>, rtty_gap: &mut Option<ferrite_core::rtty::Config>) {
     slot.push(x, |f| match f {
         Found::Frame(b) => frame_found(b),
         Found::Fx25(b) => fx25_found(b),
@@ -368,6 +374,13 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
+        Found::RttyGuide(config, hz) => RTTY_GUIDE.signal((config, hz)),
+        Found::Rtty(config, ch) => {
+            // Mark a missed run before the next character in that stream.
+            let gap = rtty_gap.is_some_and(|source| config.same_stream(source));
+            *rtty_gap = RTTY_RX.try_send((config, ch, gap)).err().map(|_| config);
+            crate::chan::TERM_WAKE.signal(());
+        }
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
@@ -460,6 +473,8 @@ pub async fn task() {
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
     // µ-law, 2 or 3 the bench's raw stream, LINK-13.9). LINK-13.8: the listening stream's gain is its own, ahead of its
     // coder only (the decoders take the samples as they are).
+    let mut rtty = None;
+    let mut rtty_gap = None;
     let mut listen = 0u8;
     let mut stream = Stream::Off;
     let mut peak = 0i32;
@@ -483,11 +498,12 @@ pub async fn task() {
         let test = core::future::pending::<Option<core::convert::Infallible>>();
         match select4(DSP.receive(), audio::ADC_HALF.wait(), select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Rtty(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
                     DspCmd::Decoder(k) => aprs = k,
+                    DspCmd::Rtty(config) => rtty = config,
                     DspCmd::Audio(mode) => {
                         if mode != listen {
                             stream.set(mode);
@@ -513,7 +529,11 @@ pub async fn task() {
                     }
                     _ => {}
                 }
-                let kind = aprs; // DEC-18: AFSK or nothing (DEC-23: the pager is the Radio task's, on the chip's modem)
+                // Exclusive HF reception borrows the decoder slot and restores the requested APRS mode on exit.
+                let kind = match rtty {
+                    Some(config) => DecoderKind::Rtty(config),
+                    None => aprs,
+                };
                 // SSTV-1: SSTV's decoder in the slot while its screen is open; the others back after
                 // (`running` says Off meanwhile, so the decoder wanted is made again when SSTV lets go)
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
@@ -638,7 +658,7 @@ pub async fn task() {
                     #[cfg(feature = "bench")]
                     Stream::Raw(r) => r.chunk(&out[..n]),
                 }
-                feed(&mut slot, &out[..n], lvl.0.max(lvl.1), &mut heard, &mut since_cap);
+                feed(&mut slot, &out[..n], lvl.0.max(lvl.1), &mut heard, &mut since_cap, &mut rtty_gap);
                 #[cfg(feature = "bench")]
                 WORK_MAX_US.fetch_max(crate::hal::time::cycles().wrapping_sub(t0) / mhz, Relaxed);
             }

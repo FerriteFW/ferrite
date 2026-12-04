@@ -83,8 +83,13 @@ pub const CW_PITCH_HZ: u32 = 700;
 /// sideband (true = USB; CW is USB), and the rest as the BFO offset in Hz, so a step under 1 kHz only moves the
 /// BFO. CW tunes [`CW_PITCH_HZ`] below. The BFO's sign (the chip hearing tune + BFO) is unverified on air.
 pub fn tune(freq: crate::freq::Freq10, mode_usb: bool, cw: bool) -> (u16, bool, i16) {
-    let f = if cw { freq.saturating_sub(CW_PITCH_HZ / 10) } else { freq };
-    ((f / 100) as u16, mode_usb || cw, (f % 100 * 10) as i16)
+    let floor = u32::from(crate::freq::HF_MIN_KHZ) * 100;
+    let dial = freq.max(floor);
+    let f = if cw { dial - CW_PITCH_HZ / 10 } else { dial };
+    // Near the lower edge, keep the chip at 149 kHz and apply the rest of the CW offset with the BFO.
+    let khz = f.max(floor) / 100;
+    let bfo = (i64::from(f) - i64::from(khz * 100)) * 10;
+    (khz as u16, mode_usb || cw, bfo as i16)
 }
 
 /// HF-19: SSB_MODE's audio bandwidth code for the HF screen's SSB filter (its order: 3, 2.2, 1.2, 0.5 kHz; the
@@ -103,7 +108,10 @@ mod tests {
         assert_eq!(tune(707_400, true, false), (7074, true, 0));
         assert_eq!(tune(707_453, false, false), (7074, false, 530));
         assert_eq!(tune(1_405_000, false, true), (14049, true, 300), "CW: 14.050 heard 700 Hz low, on USB");
-        assert_eq!(tune(14, true, true), (0, true, 0), "never below 0");
+        assert_eq!(tune(14_900, false, false), (149, false, 0), "149 kHz LSB");
+        assert_eq!(tune(14_900, false, true), (149, true, -700), "CW at the lower edge");
+        assert_eq!(tune(14_969, false, true), (149, true, -10));
+        assert_eq!(tune(14_970, false, true), (149, true, 0));
     }
 
     /// HF-19.1: the screen's SSB filters to the chip's codes.

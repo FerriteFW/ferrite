@@ -414,7 +414,7 @@ fn frames_suspend_the_radios_own_aprs() {
     assert!(!a.app.aprs_on() && !a.app.beacons_on(), "the app sends: the radio's engine waits");
     assert!(a.app.set.aprs_mode && a.app.aprs_cfg().beacons_on(), "the settings kept");
     assert_eq!(a.app.aprs_holder(), Some(Holder::Frames));
-    assert_eq!(a.app.aprs_held(), "slot C held by the app (LINK-76)", "and the reason names the app, not APRS mode");
+    assert_eq!(a.app.aprs_held(), "slot C held by Hybrid mode (LINK-76)", "and the reason names Hybrid mode, not APRS mode");
     assert_eq!(a.app.aprs_sending(), crate::aprs_live::Sending::Nothing);
     assert!(a.app.kiss_holds_aprs().is_some(), "the screens can say why");
     a.app.set.kiss_port = 1; // KISS is the engine then: one engine at a time

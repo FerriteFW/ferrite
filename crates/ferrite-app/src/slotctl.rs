@@ -213,7 +213,7 @@ impl App {
     pub(crate) fn aprs_held(&self) -> &'static str {
         match self.aprs_holder() {
             Some(crate::aprs::Holder::Kiss) => "slot C held by KISS (KISS-9)",
-            Some(crate::aprs::Holder::Frames) => "slot C held by the app (LINK-76)",
+            Some(crate::aprs::Holder::Frames) => "slot C held by Hybrid mode (LINK-76)",
             Some(crate::aprs::Holder::Beacon) => "slot C held by Tracker (APRS-29.2)",
             _ => "slot C held by APRS mode (APRS-19)",
         }

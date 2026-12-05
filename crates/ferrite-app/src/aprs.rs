@@ -513,7 +513,7 @@ impl Holder {
         match self {
             Holder::Mode => "APRS mode",
             Holder::Kiss => "KISS",
-            Holder::Frames => "the app",
+            Holder::Frames => "Hybrid mode",
             Holder::Beacon => "Tracker",
             Holder::Pager => "Pager",
         }
@@ -678,7 +678,7 @@ impl App {
     pub(crate) fn aprs_holds(&self) -> &'static str {
         match self.aprs_holder() {
             Some(Holder::Kiss) => "Slot C held by KISS",
-            Some(Holder::Frames) => "Slot C held by the app",
+            Some(Holder::Frames) => "Slot C held by Hybrid mode",
             Some(Holder::Beacon) => "Slot C held by Tracker",
             Some(Holder::Pager) => "Slot C held by Pager",
             _ => "Slot C held by APRS mode",

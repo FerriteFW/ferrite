@@ -217,7 +217,7 @@ impl App {
             }
             Holder::Frames => {
                 // LINK-76: the app sends its own frames over the link; the radio's engine is quiet (KISS-10).
-                right.set(b"Link");
+                right.set(b"Hybrid");
                 let _ = uwrite!(line, "{} heard", n);
             }
             Holder::Pager => {

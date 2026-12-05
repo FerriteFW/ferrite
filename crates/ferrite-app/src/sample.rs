@@ -859,20 +859,6 @@ impl Data for Sample {
                 self.acars_own.set(own);
                 true
             }
-            Op::ClearFt8Qsos => {
-                *self.ft8_qsos.borrow_mut() = ([ferrite_core::ft8qso::Ft8Qso::EMPTY; 32], 0);
-                true
-            }
-            Op::AppendFt8Qso(q) => {
-                let mut g = self.ft8_qsos.borrow_mut();
-                let (arr, n) = &mut *g;
-                if *n == arr.len() {
-                    return false;
-                }
-                arr[*n] = q;
-                *n += 1;
-                true
-            }
             Op::PutFt8Qso(q) => {
                 let mut g = self.ft8_qsos.borrow_mut();
                 let (arr, n) = &mut *g;
@@ -911,6 +897,21 @@ impl Data for Sample {
                     arr[*n] = q;
                     *n += 1;
                 }
+                true
+            }
+            Op::ClearFt8Qsos => {
+                self.ft8_qsos.borrow_mut().1 = 0;
+                true
+            }
+            Op::AppendFt8Qso(q) => {
+                let mut g = self.ft8_qsos.borrow_mut();
+                let (arr, n) = &mut *g;
+                if *n == arr.len() {
+                    arr.copy_within(1.., 0);
+                    *n -= 1;
+                }
+                arr[*n] = q;
+                *n += 1;
                 true
             }
             Op::NewPreset => match self.presets.iter().find(|p| p.get().is_none()) {

@@ -900,6 +900,7 @@ impl Session {
             what::APRS if idx == 0 => sub::aprs_apply(app, rec, o), // LINK-43
             what::RADIO if idx == 0 => radio_apply(app, rec), // LINK-66
             what::ACARS_OWN if idx == 0 => acars_own_apply(app, req, own, rec, o), // LINK-74
+            what::FT8_CFG if idx == 0 => ft8_cfg_apply(app, rec, o),
             _ => Status::Refused,
         };
         if s == Status::Ok && self.session {
@@ -1472,6 +1473,40 @@ fn radio_apply(app: &mut App, rec: &[u8]) -> Status {
     Status::Ok
 }
 
+/// FT8 internal settings record (`what::FT8_CFG`): Grid, TX offset, Hold offset, Power.
+fn ft8_cfg_record(app: &App, w: &mut Window) {
+    let c = ferrite_core::ft8qso::Ft8Cfg {
+        grid: ferrite_core::ft8qso::StrBuf::from_bytes(app.set.ft8_grid.as_bytes()),
+        tx_hz: app.set.ft8_tx_hz,
+        hold_tx: app.set.ft8_hold_tx,
+        power: app.set.ft8_power,
+    };
+    w.put(&ferrite_core::ft8qso::encode_cfg_link(&c));
+}
+
+/// FT8 internal settings written (`what::FT8_CFG`): checked as the radio's FT8 settings screen checks them.
+fn ft8_cfg_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
+    if rec.len() != ferrite_core::link::FT8_CFG_LEN {
+        return Status::BadArg;
+    }
+    let c = match ferrite_core::ft8qso::decode_cfg_link(rec) {
+        Ok(c) => c,
+        Err(why) => {
+            o.put(why.as_bytes());
+            return Status::Invalid;
+        }
+    };
+    let mut g = crate::settings::Text::EMPTY;
+    for &b in c.grid.as_bytes() {
+        g.push(b);
+    }
+    app.set.ft8_grid = g;
+    app.set.ft8_tx_hz = c.tx_hz;
+    app.set.ft8_hold_tx = c.hold_tx;
+    app.set.ft8_power = c.power;
+    Status::Ok
+}
+
 /// Settings the link never changes (LINK-5): the region, Extend TX, the PIN, setup, the cable port (the link
 /// would lose its own port), the KISS port and the spare bytes. Dry TX (TX-48) isn't in the record at all. A written
 /// record keeps the radio's. The callsign is written, in capitals as on the radio (LINK-26, decision 77: as nicFW's
@@ -1605,6 +1640,7 @@ fn read(app: &App, fix: Option<crate::data::Fix>, own: &dyn Fn() -> [u32; crate:
         what::RADIO if idx == 0 => radio_record(app, fix, &mut win), // LINK-66
         // LINK-74: your own ACARS frequencies, from flash
         what::ACARS_OWN if idx == 0 => own().iter().for_each(|f| win.put(&f.to_le_bytes())),
+        what::FT8_CFG if idx == 0 => ft8_cfg_record(app, &mut win),
         _ => return Status::BadArg,
     }
     let total = win.n;

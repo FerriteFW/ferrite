@@ -652,6 +652,9 @@ pub mod what {
     /// with an empty record clears the log; a full record ([`super::FT8_QSO_LEN`]) appends one, oldest first when
     /// the whole log is written back. A clear and the appends in one session replace the log.
     pub const FT8_QSO: u8 = 18;
+    /// FT8 internal settings (Grid, TX offset, Hold offset, Power), index 0, by `READ` and `WRITE`:
+    /// [`super::FT8_CFG_LEN`] bytes, field order [`crate::ft8qso::encode_cfg_link`].
+    pub const FT8_CFG: u8 = 19;
 }
 
 /// A satellite record's length (LINK-63).
@@ -666,6 +669,8 @@ pub const ACARS_OWN_LEN: usize = 32;
 pub const PAGER_NAME_LEN: usize = 16;
 /// [`what::FT8_QSO`]'s length. The field order is [`crate::ft8qso::encode_link`].
 pub const FT8_QSO_LEN: usize = crate::ft8qso::LINK_LEN;
+/// [`what::FT8_CFG`]'s length. The field order is [`crate::ft8qso::encode_cfg_link`].
+pub const FT8_CFG_LEN: usize = crate::ft8qso::CFG_LINK_LEN;
 /// The most satellites (SAT-2).
 pub const SATS_MAX: u16 = 32;
 

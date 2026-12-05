@@ -913,7 +913,7 @@ fn command_errors() {
         ("ch 12 power ultra", "power: low, mid, high"),
         ("ch 12 tone 300.0", "300.0 Hz is outside 60.0 to 260.0 Hz"),
         ("ch 12 tone D028N", "a DCS code (D023N, D023I)"),
-        ("ch 12 rx 700", "rx: 0.15-64 MHz (HF), 64-630 or 756-1300 MHz"),
+        ("ch 12 rx 700", "rx: 0.149-64 MHz (HF), 64-630 or 756-1300 MHz"),
         ("ch 12 rx 7", "an HF channel is AM, USB, LSB or CW"),
         ("ch 12 mode usb", "USB, LSB and CW are for HF channels"),
         ("ch 12 zone 9", "zone 9 doesn't exist"),

@@ -257,7 +257,7 @@
   = Channel 12 saved
 > ch 12 rx 700
   writes true
-  ! rx: 0.15-64 MHz (HF), 64-630 or 756-1300 MHz
+  ! rx: 0.149-64 MHz (HF), 64-630 or 756-1300 MHz
 > ch 12 rx 7
   writes true
   ! mode: an HF channel is AM, USB, LSB or CW (FM or NFM from 18 MHz)
@@ -520,7 +520,7 @@
   = A  vfo 146.52000 mode=NFM power=high tone=100.0 tx=446.00000
 > slot A 9999
   writes true
-  ! slot: the frequency in MHz, e.g. 146.52: MHz from 0.15 to 1300, e.g. 146.52
+  ! slot: the frequency in MHz, e.g. 146.52: MHz from 0.149 to 1300, e.g. 146.52
 > slot A frob
   writes true
   ! frob: not a slot word; slot A|B|C [vfo] [FREQ] [MODE] [POWER] [tone|rxtone|txtone T] [offset N] 

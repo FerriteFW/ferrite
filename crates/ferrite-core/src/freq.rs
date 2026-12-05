@@ -2,6 +2,9 @@
 
 pub type Freq10 = u32;
 
+/// Lowest whole-kHz tune accepted by the SI4732 AM/SSB driver.
+pub const HF_MIN_KHZ: u16 = 149;
+
 pub const fn mhz(x: u32) -> Freq10 {
     x * 100_000
 }

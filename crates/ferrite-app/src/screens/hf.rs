@@ -39,7 +39,7 @@ pub const FM: u8 = 0;
 const NFM: u8 = 1;
 pub(crate) const AM: u8 = 2;
 pub(crate) const USB: u8 = 3;
-const LSB: u8 = 4;
+pub(super) const LSB: u8 = 4;
 const CW: u8 = 5;
 const MODE_ORDER: [u8; 5] = [AM, USB, LSB, CW, FM];
 
@@ -60,12 +60,12 @@ pub(crate) const CHIP1_FROM: Freq10 = mhz(18);
 /// 18 MHz is untested.
 pub(crate) const SSB_TOP: Freq10 = mhz(30);
 const TOP: Freq10 = mhz(64);
-const BOTTOM: Freq10 = 15_000; // 150 kHz
+const BOTTOM: Freq10 = crate::chan::CH_LO;
 
 /// The HF bands, low to high: name, start, end, where it starts, its mode. ◀▶ walks one of two lists picked by
 /// the mode (HF-32): broadcast or amateur ([`HAM`]).
 const BANDS: [(&str, Freq10, Freq10, Freq10, u8); 19] = [
-    ("LW", 15_300, 27_900, 19_800, AM),
+    ("LW", BOTTOM, 27_900, 19_800, AM),
     ("MW", 53_000, 171_000, 90_900, AM),
     ("160 m", 180_000, 200_000, 184_000, LSB),
     ("80 m", 350_000, 400_000, 370_000, LSB),
@@ -546,7 +546,7 @@ fn ssb_defaults(mode: u8) -> (u8, u8, i16) {
 }
 
 /// [`tune_to`], with a band's remembered step, bandwidth and fine tune (HF-27).
-fn tune_vfo(app: &mut App, f: Freq10, mode: Option<u8>, rest: Option<(u8, u8, i16)>) {
+pub(super) fn tune_vfo(app: &mut App, f: Freq10, mode: Option<u8>, rest: Option<(u8, u8, i16)>) {
     let h = &mut app.set.hf;
     let was_high = h.ssb_high();
     h.keep_band(); // HF-27: the band being left keeps this VFO
@@ -588,14 +588,18 @@ pub fn tune_recent(app: &mut App, f: Freq10, mode: u8) {
 }
 
 /// The options (HF-14): name and help. LNA and fine tune (BFO) are left out until SSB is built (HF-35).
-const OPTIONS: [(&str, crate::text::Txt); 4] = [
+const OPTIONS: [(&str, crate::text::Txt); 6] = [
     ("Step", txt!("Knob step: AM 1-10 kHz.")),
     ("Bandwidth", txt!("The receiver's filter.")),
     ("AGC", txt!("Auto, or a fixed gain: 1 the most, 10 the least.")),
     ("Recent list", txt!("The last 10 frequencies. # clears.")),
+    ("DWD RTTY", txt!("Hold 6 for weather text. HF pauses APRS reception.")),
+    ("Ham RTTY", txt!("Hold 8 for 45.45 Bd here. HF pauses APRS reception.")),
 ];
 /// The recent list's row.
 const ROW_RECENT: u8 = 3;
+const ROW_DWD: u8 = 4;
+const ROW_HAM: u8 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hf {
@@ -611,14 +615,15 @@ pub struct Hf {
     /// seek: a seek lands when the report moves off it (HF-31), not when it differs from the screen's, which a
     /// stale report always did. Here, not in `RadioUi`, as the screen's state has room for it (App RAM).
     pub heard: u16,
+    pub rtty: Option<ferrite_core::rtty::Config>,
 }
 
 impl Hf {
     pub fn new() -> Self {
-        Hf { loaded: false, menu: false, row: 0, n: 0, point: 0, heard: 0 }
+        Hf { loaded: false, menu: false, row: 0, n: 0, point: 0, heard: 0, rtty: None }
     }
 
-    fn put(self, app: &mut App) {
+    pub(super) fn put(self, app: &mut App) {
         app.screen = Screen::Hf(self);
     }
 
@@ -651,13 +656,15 @@ impl Hf {
 }
 
 /// The options page's values (HF-14), as drawn and read back.
-fn option_values(h: &HfMem) -> [Buf<24>; 4] {
-    let mut vals = [Buf::<24>::new(); 4];
+fn option_values(h: &HfMem) -> [Buf<24>; OPTIONS.len()] {
+    let mut vals = [Buf::<24>::new(); OPTIONS.len()];
     vals[0].set(STEP_NAMES[h.rx()][h.step as usize % 4].as_bytes());
     vals[1].set(h.bw_text().as_bytes());
     agc_text(h.agc, &mut vals[2]);
     let n = h.recent.iter().filter(|&&r| r != 0).count();
     let _ = uwrite!(vals[3], "{} >", n);
+    vals[ROW_DWD as usize].set(b">");
+    vals[ROW_HAM as usize].set(b">");
     vals
 }
 
@@ -665,7 +672,7 @@ fn option_values(h: &HfMem) -> [Buf<24>; 4] {
 /// What HF mode shows (HF-15), for the UI readback (LINK-19): the same values its `render` draws.
 pub(crate) struct Shown {
     pub loading: Option<u8>,
-    pub menu: Option<(u8, [Buf<24>; 4])>,
+    pub menu: Option<(u8, [Buf<24>; OPTIONS.len()])>,
     pub band: &'static str,
     pub rx: &'static str,
     pub mode: &'static str,
@@ -772,7 +779,7 @@ impl View for Hf {
     }
 
     fn title(self, _: &App, b: &mut Buf<10>) {
-        b.set(b"HF"); // HF-5
+        b.set(if self.rtty.is_some() { b"RTTY" } else { b"HF" }); // HF-5
     }
 
     fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
@@ -783,13 +790,34 @@ impl View for Hf {
             }
             return;
         }
+        if let Some(mut cfg) = self.rtty.filter(|_| !self.menu) {
+            match (e.key, e.press) {
+                (Key::Exit, Short) => Hf { rtty: None, ..self }.put(app),
+                (Key::Menu, Short) => {
+                    cfg.reverse = !cfg.reverse;
+                    Hf { rtty: Some(cfg), ..self }.put(app);
+                }
+                (Key::Left | Key::Right, Short | Repeat) => self.rtty_step(app, cfg, e.key == Key::Right),
+                (Key::Up | Key::Down, Short | Repeat) => {
+                    let ferrite_core::rtty::Profile::Dwd(station) = cfg.profile else { return };
+                    let stations = ferrite_core::rtty::Station::ALL;
+                    let i = stations.iter().position(|s| *s == station).unwrap_or(0);
+                    let step = if e.key == Key::Down { 1 } else { stations.len() - 1 };
+                    self.rtty_station(app, stations[(i + step) % stations.len()]);
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.menu {
             match (e.key, e.press) {
-                (Key::Up, Short | Repeat) => Hf { row: (self.row + 3) % 4, ..self }.put(app),
-                (Key::Down, Short | Repeat) => Hf { row: (self.row + 1) % 4, ..self }.put(app),
+                (Key::Up, Short | Repeat) => Hf { row: (self.row + OPTIONS.len() as u8 - 1) % OPTIONS.len() as u8, ..self }.put(app),
+                (Key::Down, Short | Repeat) => Hf { row: (self.row + 1) % OPTIONS.len() as u8, ..self }.put(app),
                 (Key::Left | Key::Right, Short | Repeat) => self.option(app, if e.key == Key::Right { 1 } else { -1 }),
-                (Key::Digit(d @ 1..=4), Short) => Hf { row: d - 1, ..self }.put(app),
+                (Key::Digit(d), Short) if (1..=OPTIONS.len() as u8).contains(&d) => Hf { row: d - 1, ..self }.put(app),
                 (Key::Digit(0), Short) => app.open(Dest::Advanced),
+                (Key::Menu, Short) if self.row == ROW_DWD => self.open_rtty(app),
+                (Key::Menu, Short) if self.row == ROW_HAM => self.open_ham_rtty(app),
                 (Key::Menu, Short) if self.row == ROW_RECENT => app.open(Dest::HfRecent),
                 (Key::Menu, Short) => self.option(app, 1),
                 // HF-28.1: asked first, as the recent list's own page asks
@@ -814,7 +842,7 @@ impl View for Hf {
                 (Key::Menu, Short) | (Key::Star, Short) if e.key == Key::Menu || self.point > 1 => {
                     match self.typed(app.radio.hf_entry) {
                         Some(f) => tune_to(app, f, None),
-                        None => app.show_toast(b"HF mode", b"0.15 to 64 MHz", false),
+                        None => app.show_toast(b"HF mode", b"0.149 to 64 MHz", false),
                     }
                     Hf { n: 0, point: 0, ..self }.put(app);
                 }
@@ -870,6 +898,8 @@ impl View for Hf {
                 app.set.hf.agc = (app.set.hf.agc + 1) % (crate::settings::AGC_MAX + 1);
                 app.send_si_opts(); // HF-35
             }
+            (Key::Digit(6), Long) => self.open_rtty(app),
+            (Key::Digit(8), Long) => self.open_ham_rtty(app),
             (Key::Digit(7), Long) => app.open(Dest::HfRecent),
             // CHAN-26, KEY-23: hold 9 saves the HF frequency and mode as a channel, as on a home VFO
             (Key::Digit(9), Long) => {
@@ -887,6 +917,11 @@ impl View for Hf {
         if !self.loaded {
             return;
         }
+        if let Some(mut cfg) = self.rtty.filter(|_| !self.menu) {
+            cfg.trim = cfg.trim.saturating_add(d.clamp(-60, 60) as i8).clamp(-30, 30);
+            Hf { rtty: Some(cfg), ..self }.put(app);
+            return;
+        }
         if self.menu {
             return self.option(app, d);
         }
@@ -900,7 +935,7 @@ impl View for Hf {
     }
 
     fn ptt(self, app: &mut App, down: bool) {
-        if !down {
+        if !down || self.rtty.is_some() {
             return;
         }
         transmit(app); // HF-23, HF-24
@@ -940,6 +975,7 @@ impl View for Hf {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+        if let Some(cfg) = self.rtty.filter(|_| !self.menu) { return self.rtty_render(cfg, app, lcd, cx.live); }
         let pct = loading(cx.live);
         let loading = self.patch_loading(app, cx.live);
         app.new_page(lcd, Mix::new().h(&self.menu).get());
@@ -951,7 +987,7 @@ impl View for Hf {
                 app.menu_row(lcd, i, 23 + 25 * i as i32, 25, &r); // the menus' text (decision 372)
             }
             let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
-            app.menu_row(lcd, 6, 23 + 25 * 6, 25, &r);
+            app.menu_row(lcd, OPTIONS.len(), 23 + 25 * OPTIONS.len() as i32, 25, &r);
             app.help_txt(lcd, 204, 46, OPTIONS[self.row as usize % OPTIONS.len()].1, b"HF MENU");
             return;
         }
@@ -1078,7 +1114,11 @@ impl View for Hf {
     }
 
     fn hints(self, _: &App) -> Hints {
-        if !self.loaded {
+        if !self.menu && self.rtty.is_some_and(|cfg| !matches!(cfg.profile, ferrite_core::rtty::Profile::Dwd(_))) {
+            Hints::new(&[(ARROWS_LR, "100 Hz"), ("Knob", "AF"), ("OK", "Reverse")])
+        } else if !self.menu && self.rtty.is_some() {
+            Hints::new(&[(ARROWS_LR, "100 Hz"), (ARROWS_UD, "Station"), ("Knob", "AF")])
+        } else if !self.loaded {
             Hints::new(&[("BACK", "Cancel")])
         } else if self.menu {
             Hints::new(&[("Knob", "Change"), ("0", "Full menu"), ("BACK", "Back")])

@@ -19,6 +19,7 @@ pub enum Decoder {
     Afsk(Afsk),
     /// Marine DSC, channel 70.
     Dsc(Dsc),
+    Rtty(crate::rtty::Receiver),
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
     Sstv(usstv::Decoder),
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
@@ -42,6 +43,8 @@ pub enum Found<'a> {
     /// A frame heard but not decoded (APRS-56): its FCS failed on every slicer.
     Miss(&'a uafsk::Miss),
     Call(&'a udsc::Call<'a>),
+    Rtty(crate::rtty::Config, u8),
+    RttyGuide(crate::rtty::Config, Option<i16>),
     /// SSTV-2: a picture started (its VIS code), a line of it, or its end (whole or not).
     SstvStart(u8),
     SstvLine(u16, &'a [u16; usstv::mode::WIDTH]),
@@ -96,6 +99,11 @@ impl Decoder {
     #[inline(never)]
     pub fn set(&mut self, claim: Claim, kind: crate::msg::DecoderKind) {
         use crate::msg::DecoderKind;
+        // RTTY retuned (shift, baud, polarity): the running receiver reconfigured, its state kept
+        if let (Claim::None, DecoderKind::Rtty(config), Decoder::Rtty(rx)) = (claim, kind, &mut *self) {
+            reconfigure_rtty(rx, config);
+            return;
+        }
         *self = Decoder::Off; // the old one dropped first (nothing of it is kept)
         // ferrite#73: each kind built in a frame of its own, as large as that decoder: one frame for all held SSTV's
         // 11 KB for any change, APRS's on or off too, on top of whatever the DSP task's interrupt preempted.
@@ -105,6 +113,7 @@ impl Decoder {
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
+            (Claim::None, DecoderKind::Rtty(config)) => set_rtty(self, config),
         }
     }
 
@@ -131,6 +140,12 @@ impl Decoder {
     pub fn push(&mut self, block: &[i16], mut found: impl FnMut(Found)) {
         match self {
             Decoder::Off => {}
+            Decoder::Rtty(d) => {
+                for &x in block {
+                    if let Some(ch) = d.push(x) { found(Found::Rtty(d.config, ch)); }
+                }
+                if let Some(hz) = d.take_guide() { found(Found::RttyGuide(d.config, hz)); }
+            }
             Decoder::Afsk(d) => push_afsk(d, block, &mut found),
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
@@ -157,6 +172,18 @@ fn set_afsk(d: &mut Decoder) {
 #[inline(never)]
 fn set_dsc(d: &mut Decoder) {
     *d = Decoder::dsc();
+}
+
+/// RTTY receiver, in its own frame as the others (ferrite#73): built inline (and in `reconfigure_rtty`) it put ~530 B in `set`'s frame,
+/// on the DSP task's APRS path too (stackcheck).
+#[inline(never)]
+fn set_rtty(d: &mut Decoder, config: crate::rtty::Config) {
+    *d = Decoder::Rtty(crate::rtty::Receiver::new(config));
+}
+
+#[inline(never)]
+fn reconfigure_rtty(rx: &mut crate::rtty::Receiver, config: crate::rtty::Config) {
+    rx.reconfigure(config); // builds a whole receiver too: kept out of `set`'s frame
 }
 
 #[inline(never)]

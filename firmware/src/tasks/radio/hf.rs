@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// HF-31: the SI4732's AM seek band in HF mode (kHz): HF mode's bottom (150 kHz) to chip 1's start (18 MHz).
-const HF_SEEK_KHZ: (u16, u16) = (150, 18_000);
+/// HF-31: the SI4732's AM seek band in HF mode (kHz): HF mode's bottom to chip 1's start (18 MHz).
+const HF_SEEK_KHZ: (u16, u16) = (ferrite_core::freq::HF_MIN_KHZ, 18_000);
 /// HF-15.1: the board's front end (an LNA before the SI4732's AM input) gain, estimated at 20 dB: the chip reads
 /// 13-33 dBuV of indoor noise on the whip, which a receiver measured at the antenna shows as about S2-S5.
 const SI_FRONT_DB: i16 = 20;
@@ -71,6 +71,7 @@ impl Radio {
         if si && matches!(mode, MODE_USB | MODE_LSB | MODE_CW) {
             // HF-19: SSB and CW with the patch (the UI offers them only with one stored, HF-20)
             let ok = self.si_ssb(freq, mode).await;
+            if ok.is_err() { self.ssb_at = None; }
             log(if ok.is_ok() { b"hf si ssb ok, khz " } else { b"hf si ssb FAILED, khz " }, freq / 100);
             speaker(ok.is_ok() && !self.muted);
         } else if si {
@@ -118,7 +119,7 @@ impl Radio {
             // The patch as soon as the chip answers (AN332: right after POWER_UP), then whatever is left of the
             // crystal's 550 ms before the first tune (stock waits it out first)
             let up = now_ms();
-            self.ssb_patch(freq).await?;
+            self.ssb_patch(freq, mode).await?;
             let settled = up + 550;
             if now_ms() < settled {
                 Timer::after_millis(settled - now_ms()).await;
@@ -142,7 +143,7 @@ impl Radio {
 
     /// HF-3, HF-19: the stored patch (SPI, `layout::SSB_PATCH`, checked at boot) to the chip, 8 bytes a record,
     /// read in 64-byte pieces; the progress goes to the screen as it goes ([`ModeLive::Hf`]'s `loading`).
-    async fn ssb_patch(&mut self, freq: Freq10) -> Result<(), si4732::Error> {
+    async fn ssb_patch(&mut self, freq: Freq10, mode: u8) -> Result<(), si4732::Error> {
         use ferrite_core::{layout::SSB_PATCH, ssb};
         let mut h = [0u8; ssb::HEADER];
         part_read_wait(SSB_PATCH.start, &mut h).await?;
@@ -169,7 +170,7 @@ impl Radio {
                 if off % 256 == 0 {
                     if off % 1024 == 0 {
                         let loading = (off as u64 * 100 / p.len as u64) as u8;
-                        self.live.mode = ModeLive::Hf { freq, rssi: -127, snr: 0, si4732: true, loading };
+                        self.live.mode = ModeLive::Hf { freq, mode, rssi: -127, snr: 0, si4732: true, loading };
                         live.send(self.live);
                     }
                     Timer::after_millis(1).await;
@@ -194,7 +195,9 @@ impl Radio {
         } else {
             (self.chip(1).rssi_dbm(), 0)
         };
-        self.live.mode = ModeLive::Hf { freq: h.freq, rssi, snr, si4732: h.si, loading: 255 };
+        let failed = h.si && matches!(h.mode, MODE_USB | MODE_LSB | MODE_CW) && self.ssb_at.is_none();
+        let loading = if failed { ferrite_core::msg::HF_SSB_FAILED } else { 255 };
+        self.live.mode = ModeLive::Hf { freq: h.freq, mode: h.mode, rssi, snr, si4732: h.si, loading };
         // The cable log (TERM-28): the HF receiver's level once a second.
         static LOGGED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
         let now = now_ms() as u32;

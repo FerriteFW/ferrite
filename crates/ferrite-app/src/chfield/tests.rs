@@ -78,7 +78,7 @@ fn rx_typed() {
     assert_eq!(ChField::Rx.change(&mut c, &mut None, Op::Typed(b"7.1"), CX), Err(Refusal::HfMode));
     let mut b = Buf::<64>::new();
     Refusal::RxRange.line(&mut b);
-    assert_eq!(b.as_bytes(), b"RX: 0.15-64 MHz (HF), 64-630 or 756-1300 MHz");
+    assert_eq!(b.as_bytes(), b"RX: 0.149-64 MHz (HF), 64-630 or 756-1300 MHz");
 }
 
 /// CHAN-32, VFO-16, TX-37: Offset's 4th choice is Split on today's TX; typed TX turns split on; a split that needs the
@@ -198,6 +198,11 @@ fn name_typed() {
 /// CHAN-32, CHAN-26, CHAN-23: an HF channel is HF mode's mode and simplex; USB, LSB and CW only below 64 MHz.
 #[test]
 fn hf_rules() {
+    let mut lw = ch(14_900);
+    lw.cfg.mode = 4; // LSB
+    assert_eq!(check_edit(&lw), Ok(()));
+    lw.rx -= 1;
+    assert_eq!(check_edit(&lw), Err(Refusal::RxRange));
     let mut c = ch(mhz(7) + 10_000);
     assert_eq!(check_edit(&c), Err(Refusal::HfMode), "NFM isn't HF mode's");
     c.cfg.mode = 3;

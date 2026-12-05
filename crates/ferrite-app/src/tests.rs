@@ -179,7 +179,8 @@ fn ram_is_small() {
     // the newest page's capcode's name for C's card (DEC-24.1: 13 bytes; the names stay in flash), 24 with padding,
     // to 2440; the active channel's place on home, found once, not per frame (HOME-19: 12 bytes), 16 with padding,
     // to 2456
-    assert!(n <= 2456, "App is {n} bytes");
+    // The HF RTTY transcript and receiver UI state bring the host App to 2640 bytes.
+    assert!(n <= 2640, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");

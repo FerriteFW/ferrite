@@ -23,7 +23,7 @@ fn refusals_name_what_was_wrong() {
     let mut r = Rig::main();
     for (line, want) in [
         ("\"quoted\"", "a command first; help lists them"),
-        ("ch 1 rx 99999", "rx: MHz from 0.15 to 1300, e.g. 146.52"),
+        ("ch 1 rx 99999", "rx: MHz from 0.149 to 1300, e.g. 146.52"),
         ("ch 1 name \"caf\u{e9}\"", "name: letters, digits and punctuation only"),
         ("ch 1 name \"seventeen chars xx\"", "name: 16 characters at most"),
         ("ch 1 skip maybe", "skip: on or off"),

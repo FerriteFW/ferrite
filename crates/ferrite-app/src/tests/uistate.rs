@@ -343,7 +343,7 @@ fn fm_and_hf_menus() {
     assert!(v.iter().any(|l| l == r#"row 0 "Full menu" ">""#), "{v:#?}");
     t.app.screen = crate::Screen::Hf(crate::screens::hf::Hf { menu: false, loaded: false, ..h });
     t.app.radio.ssb_patch = true;
-    t.live.mode = ModeLive::Hf { freq: 958_000, rssi: -90, snr: 3, si4732: true, loading: 40 };
+    t.live.mode = ModeLive::Hf { mode: t.app.set.hf.mode, freq: 958_000, rssi: -90, snr: 3, si4732: true, loading: 40 };
     assert_eq!(find(&ui(&t), "hf"), "hf loading=40");
 }
 

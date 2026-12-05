@@ -65,6 +65,7 @@ pub mod gps;
 pub mod groups;
 pub mod help;
 pub mod hf;
+pub(crate) mod hf_rtty;
 pub mod home;
 pub mod info;
 pub mod keytest;

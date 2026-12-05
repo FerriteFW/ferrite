@@ -1022,6 +1022,7 @@ pub async fn task() {
             if house || aprs.due() {
                 aprs.poll(&mut app, store, &live, &dev, now_ms());
             }
+            decode.rtty_poll(&mut app, &live);
             if house || !super::dsp::PAGES.is_empty() {
                 decode.poll(&mut app, store, &live);
             }

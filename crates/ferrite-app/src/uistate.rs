@@ -1138,6 +1138,20 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
 }
 
 fn hf_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, h: screens::hf::Hf, d: &mut Desc) {
+    if let Some(cfg) = h.rtty.filter(|_| !h.menu) {
+        if let Some(l) = d.ln() {
+            l.push(b"rtty");
+            kq(l, "station", cfg.profile.label());
+            kn(l, "dial_hz", app.set.hf.freq * 10);
+            kn(l, "audio_hz", cfg.centre() as u32);
+            if let Some(hz) = app.rtty_target().filter(|_| app.rtty_wanted(cx.live).is_some()) { kn(l, "target_hz", hz as u32); }
+            kn(l, "reverse", cfg.reverse as u32);
+        }
+        for row in app.rtty_text.lines().filter(|row| !row.is_empty()) {
+            if let Some(l) = d.ln() { l.push(row); }
+        }
+        return;
+    }
     let v = h.shown(app, cx.live);
     if let Some(pct) = v.loading {
         if let Some(l) = d.ln() {

@@ -107,9 +107,9 @@ fn am_seek_and_band_checks() {
     si.power_up_start(Mode::Am).unwrap();
     assert_eq!(si.tune_start(100, Sideband::Usb, &mut d), Err(Error::OutOfBand));
     assert_eq!(si.tune_start(31000, Sideband::Usb, &mut d), Err(Error::OutOfBand));
-    assert_eq!(si.am_seek_band(100, 30000, &mut d), Err(Error::OutOfBand));
-    assert_eq!(si.am_seek_band(150, 30001, &mut d), Err(Error::OutOfBand));
-    si.am_seek_band(150, 30000, &mut d).unwrap();
+    assert_eq!(si.am_seek_band(148, 30000, &mut d), Err(Error::OutOfBand));
+    assert_eq!(si.am_seek_band(149, 30001, &mut d), Err(Error::OutOfBand));
+    si.am_seek_band(149, 30000, &mut d).unwrap();
     si.seek_start(true, true, &mut d).unwrap();
     si.seek_start(true, false, &mut d).unwrap();
     si.seek_start(false, false, &mut d).unwrap();
@@ -119,7 +119,7 @@ fn am_seek_and_band_checks() {
     si.set_property(prop::AM_SEEK_FREQ_SPACING, 9, &mut d).unwrap();
     let w = writes(&si.release().txns);
     assert_eq!(w[0], vec![0x01, 0x11, 0x05]);
-    assert_eq!(w[1], vec![0x12, 0, 0x34, 0x00, 0x00, 150], "AM_SEEK_BAND_BOTTOM 150 kHz");
+    assert_eq!(w[1], vec![0x12, 0, 0x34, 0x00, 0x00, 149], "AM_SEEK_BAND_BOTTOM 149 kHz");
     assert_eq!(w[2], vec![0x12, 0, 0x34, 0x01, 0x75, 0x30], "AM_SEEK_BAND_TOP 30000 kHz");
     assert_eq!(w[3], vec![0x41, 0x0C, 0, 0, 0, 0], "AM_SEEK_START up, wrap");
     assert_eq!(w[4], vec![0x41, 0x08, 0, 0, 0, 0], "HF-31: up, stopping at the band edge (no WRAP)");
@@ -226,7 +226,8 @@ fn am_and_lsb_tune_bytes() {
     si.tune_start(30000, Sideband::Usb, &mut d).unwrap();
     si.power_down(&mut d).unwrap();
     si.power_up_start(Mode::Ssb).unwrap();
-    si.tune_start(3700, Sideband::Lsb, &mut d).unwrap();
+    assert_eq!(si.tune_start(148, Sideband::Lsb, &mut d), Err(Error::OutOfBand));
+    si.tune_start(149, Sideband::Lsb, &mut d).unwrap();
     // FM band edges: 64.00 and 108.00 MHz in, just outside them out.
     si.power_down(&mut d).unwrap();
     si.power_up_start(Mode::Fm).unwrap();
@@ -238,7 +239,7 @@ fn am_and_lsb_tune_bytes() {
     assert_eq!(w[1], vec![0x40, 0, 0, 149, 0, 0], "AM_TUNE_FREQ 149 kHz (sideband ignored)");
     assert_eq!(w[2], vec![0x40, 0, 0x75, 0x30, 0, 0], "AM_TUNE_FREQ 30000 kHz");
     assert_eq!(w[4], vec![0x01, 0x31, 0x05]);
-    assert_eq!(w[5], vec![0x40, 0x40, 0x0E, 0x74, 0, 0], "SSB_TUNE_FREQ 3700 kHz LSB");
+    assert_eq!(w[5], vec![0x40, 0x40, 0, 149, 0, 0], "SSB_TUNE_FREQ 149 kHz LSB");
     assert_eq!(w[8], vec![0x20, 0, 0x19, 0x00, 0]);
     assert_eq!(w[9], vec![0x20, 0, 0x2A, 0x30, 0]);
     assert_eq!(w.len(), 10);

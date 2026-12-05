@@ -612,7 +612,7 @@ impl FakeRadio {
             Fake::Hf { t0, freq, mode } => {
                 let p = ((t - t0) / 2.0 * 100.0) as u32;
                 let si4732 = freq < mhz(18) || matches!(mode, 3..=5); // USB, LSB, CW as Param::Mode
-                ModeLive::Hf { freq, rssi: -95 + ((t * 1.3).sin() * 8.0) as i16, snr: 12, si4732, loading: if p > 100 { 255 } else { p as u8 } }
+                ModeLive::Hf { freq, mode, rssi: -95 + ((t * 1.3).sin() * 8.0) as i16, snr: 12, si4732, loading: if p > 100 { 255 } else { p as u8 } }
             }
             Fake::Xb { t0, mut rep } => {
                 // Side 1 heard 12 s of every 30, side 2 8 s of every 45 (from 20 s), as the mock-ups show; the

@@ -356,7 +356,7 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
         let lit = (rssi as u32 * w::METER_SEGS as u32 / 70).min(w::METER_SEGS as u32) as u8;
         let old = app.drawn.meter[p].filter(|&(_, o, k)| o == heard && k == 0).map(|(l, _, _)| l);
         if app.drawn.meter[p] != Some((lit, heard, 0)) {
-            w::meter(lcd, 14, y + 109, old, lit, if heard { GREEN } else { DIM }, SURFACE);
+            w::meter(lcd, 10, y + 109, old, lit, if heard { GREEN } else { DIM }, SURFACE);
             app.drawn.meter[p] = Some((lit, heard, 0));
         }
     } else {
@@ -1185,19 +1185,21 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             w::chip_slot(lcd, w::SLOT_SHIFT, cy, o.as_bytes(), TEXT, LINE, SURFACE);
             w::chip_slot(lcd, w::SLOT_POWER, cy, pw.as_bytes(), pc, LINE, SURFACE);
         }
+        // The bars at 10..208 and the S-unit label right-aligned in 208..229: 4 px inside the card on both sides, and
+        // "+60" whole beside the last segment (ferrite#430, from AxisRay's report and fix).
         // SQL-12.3: 0 7 3 1 dBm shows the level as a number where the bars are.
         let dbm = app.set.smeter_dbm;
         let st = if dbm { w::dbm_text(lv.rssi) } else { Buf::<12>::from(w::s_text(lv.rssi).as_bytes()) };
         if app.dirty(R_SUB + p, Mix::new().h(&st).h(&dbm).h(&(dbm && lv.squelch_open)).get()) {
             if dbm {
                 let c = if lv.squelch_open { GREEN } else { TEXT };
-                w::field(lcd, 14, 219, y + 103, y + 120, y + 117, st.as_bytes(), &w::st(&UI_12B, c, SURFACE, Align::Left));
+                w::field(lcd, 10, 219, y + 103, y + 120, y + 117, st.as_bytes(), &w::st(&UI_12B, c, SURFACE, Align::Left));
                 app.drawn.meter[p] = None; // the bars come back whole
             } else {
                 if app.drawn.meter[p].is_none() {
-                    w::field(lcd, 14, 219, y + 103, y + 120, y + 117, b"", const { &w::st(&UI_12B, TEXT, SURFACE, Align::Left) });
+                    w::field(lcd, 10, 219, y + 103, y + 120, y + 117, b"", const { &w::st(&UI_12B, TEXT, SURFACE, Align::Left) });
                 }
-                w::field(lcd, 212, 21, y + 103, y + 120, y + 117, st.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Right) });
+                w::field(lcd, 208, 21, y + 103, y + 120, y + 117, st.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Right) });
             }
         }
         // S-meter: only the segments that changed (HOME-6, HOME-7), with the held peak above the bar.
@@ -1207,7 +1209,7 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             let col = if lv.squelch_open { GREEN } else { DIM };
             let old = app.drawn.meter[p].filter(|&(_, o, _)| o == lv.squelch_open).map(|(l, _, k)| (l, k));
             if app.drawn.meter[p] != Some((lit, lv.squelch_open, peak)) {
-                w::meter_peak(lcd, 14, y + 109, old, (lit, peak), col, SURFACE);
+                w::meter_peak(lcd, 10, y + 109, old, (lit, peak), col, SURFACE);
                 app.drawn.meter[p] = Some((lit, lv.squelch_open, peak));
             }
         }
@@ -1355,7 +1357,14 @@ pub(crate) fn group(app: &mut App, d: i32, store: &impl ChannelStore) {
             }
         }
         let z = zone(r);
-        if let Some(p) = first_slot_channel(app, store, z).filter(|_| z != from) {
+        if z == from {
+            return;
+        }
+        // CHAN-11.1: the zone left keeps its channel; the zone reached comes back on its own, else its first
+        if let Some(c) = app.slots[a].ch {
+            app.remember_zone(from, app.slots[a].pos, c.num);
+        }
+        if let Some(p) = last_slot_channel(app, store, z).or_else(|| first_slot_channel(app, store, z)) {
             let ch = app.zat(store, z, p);
             let s = &mut app.slots[a];
             (s.zone, s.pos, s.ch) = (z, p, ch);
@@ -1425,6 +1434,30 @@ pub(crate) fn head_right_w(big: bool, state: &str, clr: &Buf<16>) -> i32 {
         "idle" => cw,
         _ => beside(text4_width(state.as_bytes(), &UI_12)),
     }
+}
+
+/// CHAN-11.1: how many zones remember the channel last used in them (RAM: 6 bytes each).
+pub(crate) const ZONE_LAST: usize = 8;
+
+impl App {
+    /// CHAN-11.1: a slot leaving `zone` from channel `num` at `pos`: the zone keeps it, newest first, the oldest of
+    /// [`ZONE_LAST`] dropped. Local isn't kept (its order follows where you are, CHAN-34).
+    pub(crate) fn remember_zone(&mut self, zone: ZoneId, pos: u16, num: u16) {
+        if zone == LOCAL {
+            return;
+        }
+        let l = &mut self.zone_last;
+        let i = l.iter().position(|e| e.0 == zone && e.2 != u16::MAX).unwrap_or(ZONE_LAST - 1);
+        l.copy_within(0..i, 1);
+        l[0] = (zone, pos, num);
+    }
+}
+
+/// CHAN-11.1: the place of the channel last used in zone `z`, when that channel is still there and a home slot can
+/// sit on it (not below 18 MHz, CHAN-26). None: not remembered, or the zone changed since.
+pub(crate) fn last_slot_channel(app: &App, store: &impl ChannelStore, z: ZoneId) -> Option<u16> {
+    let &(_, pos, num) = app.zone_last.iter().find(|e| e.0 == z && e.2 != u16::MAX)?;
+    app.zat(store, z, pos).filter(|c| c.num == num && !c.hf_mode_only()).map(|_| pos)
 }
 
 /// The first channel in a zone a home slot can sit on: not one below 18 MHz (CHAN-26); Local's nearest (CHAN-34).

@@ -1044,7 +1044,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         }
         // INBOX-3.1: the mail badge counts unread messages to us; the log keeps its own unread count.
         let mail = (0..self.messages()).filter(|&i| self.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread)).count();
-        app.set_inbox(mail as u16, (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread)).count() as u16);
+        app.set_inbox(mail as u16, (0..self.events.len()).filter(|&i| self.event_head(i).is_some_and(|h| h.unread)).count() as u16); // INBOX-6.2: heads only
         // DEC-22: unread pages count in the badge too
         let pages = (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread && e.src == ferrite_app::data::Src::Pocsag)).count();
         app.set_pages_unread(pages as u16);
@@ -2277,7 +2277,7 @@ fn key(b: &[u8; CH_LEN]) -> ZoneId {
 pub fn default_presets(r: Region) -> impl Iterator<Item = RangePreset> {
     use Region::*;
     let na = matches!(r, Us | Canada);
-    let wide2m = matches!(r, Us | Canada | Australia | NewZealand);
+    let wide2m = matches!(r, Us | Canada | Australia | NewZealand | China);
     let wide70 = matches!(r, Us | Canada | Australia);
     let eu = matches!(r, Uk | Europe);
     // name, start, end (10 Hz), step, mode, narrow
@@ -2507,6 +2507,11 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     }
     fn event_seq(&self, i: u16) -> Option<u32> {
         self.events.seq(i)
+    }
+    fn event_head(&self, i: u16) -> Option<ferrite_app::data::EventHead> {
+        let b = self.events.head(&self.f, i)?;
+        let src = ferrite_app::data::Src::ALL[(b[11] as usize).min(ferrite_app::data::Src::ALL.len() - 1)];
+        Some(ferrite_app::data::EventHead { src, part: logs::part(b[logs::EV_FLAGS]) & 3 != 0, unread: b[10] == 0xFF })
     }
     fn acars(&self) -> Option<&ferrite_app::acars::AcarsLive> {
         self.extra.acars()

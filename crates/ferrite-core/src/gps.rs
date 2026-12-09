@@ -94,13 +94,14 @@ fn fixed(s: &[u8], frac: u32) -> Option<i64> {
                     }
                     seen += 1;
                 }
-                v = v * 10 + (c - b'0') as i64;
+                v = v.checked_mul(10)?.checked_add((c - b'0') as i64)?;
             }
             _ => return None,
         }
     }
+    // 15 digits scaled by 10^frac overflow an i64: too big for any field, refused
     for _ in seen..frac {
-        v *= 10;
+        v = v.checked_mul(10)?;
     }
     Some(v)
 }
@@ -124,7 +125,9 @@ fn coord(s: &[u8], h: &[u8], out: &mut i32) {
     }
     let (deg, min_e5) = (v / 10_000_000, v % 10_000_000);
     let e7 = deg * 10_000_000 + (min_e5 * 10 + 3) / 6; // minutes / 60, rounded
-    *out = if h[0] == b'S' || h[0] == b'W' { -e7 } else { e7 } as i32;
+    // a number past i32 would wrap into some other position: refused
+    let Ok(e7) = i32::try_from(e7) else { return };
+    *out = if h[0] == b'S' || h[0] == b'W' { -e7 } else { e7 };
 }
 
 fn hexval(c: u8) -> Option<u8> {
@@ -450,6 +453,24 @@ mod tests {
             n.feed(b);
         }
         assert_eq!(n.overlong, 1);
+    }
+
+    /// A number too long for its field is refused and the last good position kept (as `drivers/nmea` does,
+    /// ferrite#163): fifteen digits of latitude scaled to 1e-7 degree overflowed an i64 (a panic with overflow
+    /// checks), and a coordinate past an i32 wrapped into some other position.
+    #[test]
+    fn overlong_numbers_are_refused() {
+        let mut n = Nmea::new();
+        feed(&mut n, &["GPRMC,183413.00,A,4900.60000,N,12305.40000,W,0.0,,290926,,,A"]);
+        assert_eq!((n.lat_e7, n.lon_e7), (490_100_000, -1_230_900_000));
+        feed(&mut n, &["GPRMC,183413.00,A,999999999999999,N,12305.40000,W,0.0,,290926,,,A"]);
+        assert_eq!(n.lat_e7, 490_100_000, "fifteen digits: refused, last latitude kept");
+        feed(&mut n, &["GNGGA,000000.00,99968438368563,S,17959.99999,E,2,12,99.9,-420.5,M,,M,,"]);
+        assert_eq!(n.lat_e7, 490_100_000, "past i32: kept, not wrapped into another position");
+        assert_eq!(n.lon_e7, 1_799_999_998, "the longitude beside it is still read");
+        // short enough to scale, but 5 000 000 degrees: refused, where the cast to i32 made it a position
+        feed(&mut n, &["GPRMC,183413.00,A,500000000.0000,N,12305.40000,W,0.0,,290926,,,A"]);
+        assert_eq!(n.lat_e7, 490_100_000, "a coordinate past i32 is not wrapped");
     }
 
     #[test]

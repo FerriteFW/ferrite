@@ -53,11 +53,12 @@ fn start_up_sends_every_slot_whole() {
     }
     assert!(v.contains(&RadioCmd::MicGain(8)), "VOX-15: the default mic gain");
     assert!(v.contains(&RadioCmd::TxTimeout(120)), "TX-30: the default timeout");
-    // Ten radio-wide (the SI4732's settings, BCR-32, twice: the region's start-up and the settings'; with the beep volume, the mic gain, the timeout and VOX: SND-3, VOX-15, TX-30.1, VOX-13), the
-    // tones' four (TxTones, the callsign's two chunks, DTMF timing); per slot: tune, ten parameters (split
+    // Eleven radio-wide (the SI4732's settings, BCR-32, twice: the region's start-up and the settings'; with the beep volume, the mic gain, the timeout, VOX and the audio filters: SND-3, VOX-15, TX-30.1, VOX-13, SND-15), the
+    // tones' four (TxTones, the callsign's two chunks, DTMF timing) and the talk permit's six steps (TONE-21); per slot: tune, ten parameters (split
     // included), end tone, tail and receive-only (CHAN-4, TX audit F11).
     assert!(v.iter().any(|c| matches!(c, RadioCmd::SiOpts(_))), "BCR-32: the SI4732's receive settings");
-    assert_eq!(v.len(), 15 + 3 * 14);
+    assert!(v.contains(&RadioCmd::AudioFilters(ferrite_core::msg::AudioFilters::STOCK)), "SND-15: every filter on");
+    assert_eq!(v.len(), 16 + ferrite_core::permit::SLOTS + 3 * 14);
     // Stepping through channels faster than the commands drain: the slot goes out once, as it is now.
     let mut t = T::new();
     t.tap(Key::VfoMem);
@@ -749,6 +750,10 @@ fn region_steps_on_2m() {
     assert_eq!(band_step(BAND_125M, Some(Region::Canada)), STEP_5K);
     assert_eq!(band_step(BAND_VHF, Some(Region::Uk)), STEP_12K5);
     assert_eq!(band_step(BAND_VHF, None), STEP_12K5);
+    // decision 557: Latin America and the Philippines keep the bands' own steps
+    for r in [Region::LatinAmerica, Region::Philippines] {
+        assert_eq!((band_step(BAND_VHF, Some(r)), band_step(BAND_125M, Some(r))), (STEP_12K5, STEP_12K5), "{r:?}");
+    }
     let mut t = T::new();
     t.app.settings_mut().set_region(Some(Region::Us));
     t.app.slots[0].vfo_mode = true;
@@ -942,6 +947,8 @@ fn region_start_off_us_frequencies() {
         (Region::Japan, 14_550_000, 43_350_000),
         (Region::NewZealand, 14_652_000, 43_350_000),
         (Region::Other, 14_550_000, 43_350_000),
+        (Region::LatinAmerica, 14_652_000, 43_350_000),
+        (Region::Philippines, 14_550_000, 43_350_000),
     ] {
         let mut t = T::new();
         t.app.settings_mut().set_region(Some(r));

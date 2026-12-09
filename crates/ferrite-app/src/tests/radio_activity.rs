@@ -1101,10 +1101,19 @@ fn hold_8_types_the_offset_amount() {
     assert!(matches!(t.app.screen(), Screen::Entry(_)), "200 MHz refused: {}", t.app.screen().name());
 }
 
-/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz.
+/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz. Latin America
+/// and the Philippines (decision 557) shift as the US: 600 kHz on 2 m (down below 147 MHz), 5 MHz up on 70 cm,
+/// 1 MHz down on 6 m (their 6 m is 50-54 MHz), 1.6 MHz on 1.25 m.
 #[test]
 fn region_offsets() {
-    use crate::slot::{band_shift, usual_shift, BAND_UHF, BAND_VHF};
+    use crate::slot::{band_shift, usual_shift, BAND_125M, BAND_UHF, BAND_VHF};
+    for r in [Some(Region::LatinAmerica), Some(Region::Philippines)] {
+        assert_eq!(usual_shift(14_570_000, r), -60_000, "{r:?}");
+        assert_eq!(usual_shift(14_700_000, r), 60_000, "{r:?}");
+        assert_eq!(usual_shift(43_900_000, r), 500_000, "{r:?}");
+        assert_eq!(usual_shift(5_250_000, r), -100_000, "{r:?}");
+        assert_eq!(band_shift(BAND_125M, r), 160_000, "{r:?}");
+    }
     assert_eq!(band_shift(BAND_UHF, Some(Region::Europe)), 760_000);
     assert_eq!(usual_shift(43_900_000, Some(Region::Europe)), -760_000);
     assert_eq!(band_shift(BAND_VHF, Some(Region::Europe)), 60_000);
@@ -1632,22 +1641,18 @@ fn popups_setting() {
 }
 
 /// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
-/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps. The
-/// scope screen's waterfall band (y 144..222, on by default) is left out: its older rows are history a fresh
-/// redraw can't have (SCOPE-6.2).
+/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps.
 #[test]
 fn scope_bars_redraw_in_place() {
     use ferrite_ui::fb::FrameBuffer;
     let same = |t: &mut T, fb: &mut FrameBuffer, what: &str| {
         t.render(fb);
         let mut fresh = FrameBuffer::new();
+        // The scope's waterfall (on by default, SCOPE-6) holds earlier sweeps: a fresh drawing can't have them.
+        let past = t.app.history_rows().map_or(0..0, |(a, b)| a as i32..b as i32);
         t.app.redraw_all();
         t.render(&mut fresh);
-        let wf = matches!(t.app.screen(), Screen::Scope(_)) && t.app.set.scope_wf;
-        for y in 0..320 {
-            if wf && (144..222).contains(&y) {
-                continue;
-            }
+        for y in (0..320).filter(|y| !past.contains(y)) {
             for x in 0..240 {
                 assert_eq!(fb.at(x, y), fresh.at(x, y), "{what}: stale pixel at {x},{y}");
             }
@@ -1905,10 +1910,11 @@ fn input_first_on_the_scope() {
     assert!(!t.cmds().contains(&RadioCmd::SweepHold), "no sweep: no hold");
     // The drawing: the scope screen, then home's strip, with bars from the Radio task.
     let dev = Device::default();
-    // The scope's graph stands on y 122 with the waterfall on (the default, SCOPE-6.1).
-    for (m, rows) in [(Mode::Scope, 50..122), (Mode::Strip, 200..234)] {
+    for m in [Mode::Scope, Mode::Strip] {
         let mut t = ready();
         start(&mut t, m);
+        // the bars' rows: the scope's graph stands on a base that depends on the waterfall (SCOPE-6.1)
+        let rows = if m == Mode::Scope { 50..crate::screens::scope::graph_base(t.app.set.scope_wf) } else { 200..234 };
         let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
         for (i, b) in bars.iter_mut().enumerate() {
             *b = 40 + (i * 7 % 60) as u8;
@@ -2846,4 +2852,16 @@ fn slot_change_turns_a_latched_monitor_off() {
     assert_eq!(t.app.monitor, 0, "off with the slot change");
     assert!(t.cmds().contains(&RadioCmd::Monitor { slot: a, on: false }));
     assert!(t.app.toast_up(), "says so");
+}
+
+/// VOX-15.3 (ferrite#506): Mic gain 10 to 12 reaches the Radio task as chosen when the radio-wide settings are sent
+/// again (power on, a restore, a reset); 9 was the old top.
+#[test]
+fn mic_gain_to_12_sent_with_the_radio_settings() {
+    let mut t = ready();
+    for g in 1..=ferrite_core::vox::MIC_MAX {
+        t.app.set.mic_gain = g;
+        t.app.send_radio_settings();
+        assert!(t.cmds().contains(&RadioCmd::MicGain(g)), "gain {g}");
+    }
 }

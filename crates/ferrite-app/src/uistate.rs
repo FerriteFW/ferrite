@@ -843,6 +843,23 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "hold", c.hold as u32);
             }
         }
+        Screen::Permit(p) => {
+            // TONE-21: each step's pitch and length, the one picked, and the length played
+            for i in 0..ferrite_core::permit::SLOTS {
+                let (hz, ms) = (app.set.permit_hz[i], app.set.permit_ms[i]);
+                let mut v = Buf::<28>::new();
+                v.push(super::screens::permit::hz_text(hz).as_bytes());
+                v.push(b" ");
+                v.push(super::screens::permit::ms_text(ms).as_bytes());
+                let mut name = Buf::<8>::new();
+                let _ = uwrite!(name, "Step {}", i + 1);
+                row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), p.row as usize == i, false, false);
+            }
+            if let Some(l) = d.ln() {
+                let _ = uwrite!(l, "permit on={} col={}", app.set.permit_on as u8, p.col);
+                kq(l, "total", super::screens::permit::total_text(app).as_bytes());
+            }
+        }
         Screen::Squelch(sq) => {
             // SQL-7, SQL-12: the level, open or closed, the live signal and the noise floor beside it
             if let Some(l) = d.ln() {
@@ -873,7 +890,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Crossband(c) => xb_lines(app, cx, c, d),
         Screen::Setup(s) => {
-            let mut rows = [(Buf::<20>::new(), Buf::<32>::new(), false); 10];
+            let mut rows = [(Buf::<20>::new(), Buf::<40>::new(), false); 10]; // 40: the owner card's e-mail (SETUP-11)
             let mut k = 0;
             let (page, of, head, note) = s.shown(app, cx.store.count(), &mut |name, v, sel| {
                 if k < rows.len() {
@@ -989,7 +1006,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
 /// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] [scan=131.725] strip=0 airlines=10 text=0 radio=1` (text:
 /// only messages with text listed, ACARS-4.2; slot: on the active slot's frequency, ACARS-3.1; scan: a scan on that frequency, ACARS-12; radio: the decoder listening on the frequency, ACARS-11); on a
 /// message's page also its fields: ` flight="AC0115" reg="C-FIUA" label="H1" up=0 crc=1 blocks=2 data=0 line=0`
-/// (data: a data report, ACARS-4.3).
+/// (data: a data report, ACARS-4.3), and on a ground station's squitter ` airport="YVR CYVR"` (ACARS-7.1: the
+/// IATA and ICAO codes; `-` when its text doesn't decode).
 fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars, d: &mut Desc) {
     let Some(l) = d.ln() else { return };
     let live = cx.store.data().acars();
@@ -1018,7 +1036,8 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     }
     kn(l, "text", app.set.acars_text as u32);
     kn(l, "radio", app.acars_decoding(cx.live) as u32);
-    if let Some((m, _)) = live.filter(|_| s.detail).and_then(|a| a.get(s.cur.sel, &mut [])) {
+    let mut t = [0u8; 32];
+    if let Some((m, n)) = live.filter(|_| s.detail).and_then(|a| a.get(s.cur.sel, &mut t)) {
         kq(l, "flight", m.flight());
         kq(l, "reg", m.reg());
         kq(l, "label", &ferrite_core::acars::label_text(m.label));
@@ -1027,13 +1046,25 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
         kn(l, "blocks", m.blocks as u32);
         kn(l, "data", m.is_data() as u32);
         kn(l, "line", s.line as u32);
+        if m.label == *b"SQ" {
+            let mut b = Buf::<8>::new();
+            match ferrite_core::acars::squitter(&t[..n.min(t.len())]) {
+                Some(q) => {
+                    b.push(&q.iata);
+                    b.push(b" ");
+                    b.push(&q.icao);
+                }
+                None => b.set(b"-"),
+            }
+            kq(l, "airport", b.as_bytes());
+        }
     }
 }
 
 /// SSTV (chapter 27a, SSTV-3): `sstv view=2 page=main slot="rx" mode="Robot 36" lines=240 complete=1`: the picture
 /// shown (a slot, or `card` for the test card: then no slot, mode or lines), what it is (`rx`, `send` or `empty`), its
 /// mode, lines and whether it came in whole, from its header; `page=send send="Martin M1"` on the Send page; then while
-/// one comes in ` rx="Robot 36" rx_slot=1 rx_lines=20` (lines so far), while one goes out ` tx="PD90" frame=12`, a mode
+/// one comes in ` rx="Robot 36" rx_slot=2 rx_lines=20` (lines so far), while one goes out ` tx="PD90" frame=12`, a mode
 /// started by hand ` forced="PD90"`, and ` held=1` while a picture holds the squelch open (SSTV-2.6).
 fn sstv_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sstv::Sstv, d: &mut Desc) {
     use crate::sstv::{headers, SEND_MODES, VIEW_CARD};
@@ -1559,6 +1590,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Counter(_) => "Counter",
         Screen::Crossband(_) => "Crossband",
         Screen::Squelch(_) => "Squelch",
+        Screen::Permit(_) => "Permit",
         Screen::Group(_) => "Group",
         Screen::Setup(_) => "Setup",
         Screen::ExtendTx(_) => "ExtendTx",
@@ -1586,6 +1618,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::PosEntry(_) => "PosEntry",
         Screen::SameCodes(_) => "SameCodes",
         Screen::AutoReply(_) => "AutoReply",
+        Screen::SmartBeacon(_) => "SmartBeacon",
         Screen::Dtmf(_) => "Dtmf",
         Screen::Sat(s) => screens::sat::page_id(&s),
     }

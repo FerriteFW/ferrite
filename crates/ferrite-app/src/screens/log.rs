@@ -127,7 +127,10 @@ impl View for Log {
                 return s.render(app, lcd, cx);
             }
         }
-        app.page(lcd, self.detail);
+        // DISP-31: an event's detail and "No such event" draw different regions, so each is its own page (ferrite#516:
+        // the log cleared from Console under an open event left its rows behind the empty note)
+        let gone = self.detail && data.event(self.cur.sel).is_none();
+        app.page(lcd, (self.detail, gone));
         if !app.gate((self, data.version(), cx.dev.clock_min)) {
             return;
         }
@@ -425,6 +428,10 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
         let c = if i == 0 && is_distress(e) { RED } else { TEXT };
         y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label.as_bytes(), v.as_bytes(), c, false);
     }
+    // DISP-31: the rows this event hasn't are gone under the note's band; forgotten, so an event with more rows draws
+    // them again (a POCSAG page's Heard row, the same as before an APRS message with one row fewer, stayed unsent
+    // and showed the message's text)
+    app.forget(R_ROW + n, rows.len() - n);
     // The message itself, wrapped, under the rows.
     let y = y + 6;
     if e.src == Src::Pocsag && e.part & crate::data::PART_LONG != 0 {

@@ -316,6 +316,30 @@ fn settings_round_trip_keeps_protected() {
     assert_eq!(pc.app.set.pin, 1234, "kept, not zeroed by the masked read");
 }
 
+/// SETUP-11, ferrite#378: a 40-character e-mail written over the link reaches the radio whole and reads back
+/// whole; the name and phone as written.
+#[test]
+fn setup_11_a_40_character_email_round_trips_the_link() {
+    let mut pc = Pc::new(true);
+    let rec = pc.read(what::SETTINGS, 0).unwrap();
+    let mut s = Settings::DEFAULT;
+    s.load(&mut Rd { b: &rec, n: 0 });
+    let long = b"firstname.lastname@mail.example-club.org";
+    s.set_owner_line(0, b"Sam Fernandez");
+    s.set_owner_line(2, long);
+    let mut out = std::vec![0u8; RECORD_MAX];
+    let mut w = Window { b: &mut out, from: 0, n: 0 };
+    s.save(&mut w);
+    let n = w.n;
+    assert_eq!(pc.write(what::SETTINGS, 0, &out[..n], 100).0, 0);
+    assert_eq!(pc.app.set.owner_line(2).as_bytes(), long, "on the radio");
+    assert_eq!(pc.app.set.owner_line(0).as_bytes(), b"Sam Fernandez");
+    let back = pc.read(what::SETTINGS, 0).unwrap();
+    let mut r = Settings::DEFAULT;
+    r.load(&mut Rd { b: &back, n: 0 });
+    assert_eq!(r.owner_line(2).as_bytes(), long, "read back");
+}
+
 /// PWR-24.1 (decision 328): a settings write sets Low Power Mode (0 7 7 2) and its Auto level (0 7 7 3) as the menu
 /// does: On goes in at once, Off comes out; the KISS port stays the radio's (LINK-5, KISS-7).
 #[test]
@@ -980,6 +1004,28 @@ fn state_record() {
     // the radio's part: the position the store has (the sample's fix)
     let f = crate::data::Data::fix(pc.st.data()).unwrap();
     assert_eq!((i32::from_le_bytes([a[8], a[9], a[10], a[11]]), i32::from_le_bytes([a[12], a[13], a[14], a[15]])), (f.pos.lat, f.pos.lon));
+}
+
+/// LINK-67.2: the radio's flags say what holds slot C when it isn't APRS mode or Tracker: Pager or KISS; slot C's
+/// APRS flag says it is held at all.
+#[test]
+fn state_says_what_holds_c() {
+    use ferrite_core::link::state as m;
+    let mut pc = Pc::new(true);
+    let look = |pc: &mut Pc| {
+        let a = pc.ask(msg::STATE, &[]).1;
+        (a[2] & (m::C_PAGER | m::C_KISS), a[m::RADIO_LEN + 2 * m::SLOT_LEN] & m::APRS != 0)
+    };
+    pc.app.set.kiss_port = 0;
+    pc.app.set.aprs_mode = false;
+    pc.app.set.pocsag_on = false;
+    assert_eq!(look(&mut pc), (0, false), "nothing holds C");
+    pc.app.set.pocsag_on = true;
+    assert_eq!(look(&mut pc), (m::C_PAGER, true), "Pager mode (DEC-20)");
+    pc.app.set.aprs_mode = true;
+    assert_eq!(look(&mut pc), (0, true), "APRS mode comes before Pager");
+    pc.app.set.kiss_port = 1; // 0 5 8 on the cable
+    assert_eq!(look(&mut pc), (m::C_KISS, true), "KISS first (KISS-10)");
 }
 
 /// LINK-68: `TUNE` moves a slot as home's keys do with it active (a channel by number, ▲▼, ◀▶, a zone, SIDE2's

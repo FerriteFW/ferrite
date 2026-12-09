@@ -27,7 +27,7 @@ use uaprs::parse::{self, MessageKind, Packet};
 pub const FRAME_MAX: usize = 328;
 
 /// The shortest frame that is one: a destination's address, a source's and the control as KISS-2 has it — the same
-/// floor `FRAME` puts on a frame the link carries (LINK-76).
+/// floor `FRAME` puts on a frame the link carries (LINK-77).
 pub const FRAME_MIN: usize = 15;
 
 /// KISS-11, KISS-12: what the KISS TNC does with a frame its decoder ends: the AX.25 frame to send (port 0,
@@ -1890,7 +1890,7 @@ mod tests {
     }
 
     fn fix() -> Fix {
-        Fix { pos: Pos { lat: 454_252_000, lon: -756_901_000 }, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 10, used: 8, age_s: 0, utc_s: 0, phone: false }
+        Fix { pos: Pos { lat: 454_252_000, lon: -756_901_000 }, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 10, used: 8, age_s: 0, utc_s: 0, phone: false, phone_send: false }
     }
 
     /// APRS-4.5: the details (path, course, altitude, comment, FX.25) stay in RAM for the stations heard most

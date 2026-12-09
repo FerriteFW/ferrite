@@ -216,7 +216,7 @@ impl App {
                 let _ = uwrite!(line, "Sent {} \u{b7} Heard {}", sent, heard);
             }
             Holder::Frames => {
-                // LINK-76: the app sends its own frames over the link; the radio's engine is quiet (KISS-10).
+                // LINK-77: the app sends its own frames over the link; the radio's engine is quiet (KISS-10).
                 right.set(b"Hybrid");
                 let _ = uwrite!(line, "{} heard", n);
             }
@@ -236,7 +236,8 @@ impl App {
                 self.beacon_mode_text(&mut m);
                 let pos: &str = match fix {
                     Some(f) if f.age_s == crate::gpsdata::FIXED_AGE => "fixed pos",
-                    Some(f) if f.phone => "phone pos (not sent)", // GPS-3.1: never beaconed
+                    Some(f) if f.phone && f.phone_send => "phone pos (sent)", // LINK-72.1: Follow the phone
+                    Some(f) if f.phone => "phone pos (not sent)", // GPS-3.1: not beaconed
                     Some(_) => "GPS fix",
                     None => "no fix",
                 };

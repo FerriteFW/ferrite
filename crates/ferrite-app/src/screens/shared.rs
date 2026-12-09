@@ -467,7 +467,7 @@ impl App {
             b.push(match h {
                 crate::aprs::Holder::Mode => b"APRS Mode".as_slice(),
                 crate::aprs::Holder::Kiss => b"APRS KISS",
-                crate::aprs::Holder::Frames => b"APRS Hybrid", // LINK-76: the app sends over the link
+                crate::aprs::Holder::Frames => b"APRS Hybrid", // LINK-77: the app sends over the link
                 crate::aprs::Holder::Beacon => b"APRS Tracker",
                 crate::aprs::Holder::Pager => b"Pager", // DEC-20.1
             });

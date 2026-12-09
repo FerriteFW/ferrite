@@ -1003,7 +1003,10 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
     }
     // HOME-15.3: muted while receiving is "Muted" with the RX tag beside it, and the border of any receive
     let rxm = state == "RX muted";
-    let border = if state == "TX" { RED } else if big { BLUE } else if state == "RX" || rxm { GREEN } else { LINE };
+    // DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard (DEC-6.1) or a tone hint (TSRCH-13) takes the state word
+    // while the slot still receives; the green border stays with the open squelch
+    let rx = state == "RX" || rxm || matches!(state, "DTMF" | "heard") && lv.squelch_open;
+    let border = if state == "TX" { RED } else if big { BLUE } else if rx { GREEN } else { LINE };
     let aprs = app.aprs_slot(s);
     let geom = Mix::new().h(&s).h(&y).h(&h).h(&kind).get() | 1;
     let drawn_before = app.drawn.hash[R_FRAME + p] != 0;
@@ -1380,7 +1383,7 @@ pub(crate) fn group(app: &mut App, d: i32, store: &impl ChannelStore) {
         s.cfg.narrow = crate::slot::mode_narrow(s.cfg.mode);
         s.cfg.step = crate::slot::band_step(nb, region);
         if s.cfg.offset != 0 && !s.cfg.split {
-            s.cfg.offset = s.cfg.offset.signum() * crate::slot::band_shift(nb, region); // a split's TX stays where it is
+            s.cfg.offset = s.cfg.offset.signum() * crate::slot::shift_at(s.vfo, region); // a split's TX stays where it is
         }
         app.hf_starts_low(a as u8, from); // TX-36
         app.send_slot(a as u8);

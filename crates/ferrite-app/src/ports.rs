@@ -239,7 +239,7 @@ impl Ports {
     #[allow(clippy::too_many_arguments)]
     pub fn poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, dev: &Device, live: &LiveAll, now: u32, cable: &mut impl Sink, bt: &mut impl Sink) {
         self.now = now;
-        // LINK-76: a session that subscribed to frames means the app is the APRS engine, so the radio's own engine
+        // LINK-77: a session that subscribed to frames means the app is the APRS engine, so the radio's own engine
         // is suspended while it holds (KISS-10's rule); the subscription ends with the session, as every one does.
         let frames = self.links.iter().any(|l| l.frames() && l.active(now));
         app.link_frames.set_on(frames);

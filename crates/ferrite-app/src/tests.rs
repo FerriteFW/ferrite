@@ -180,7 +180,7 @@ fn ram_is_small() {
     // to 2440; the active channel's place on home, found once, not per frame (HOME-19: 12 bytes), 16 with padding,
     // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504; the inbox's
     // pages counted once per data version (INBOX-6.2: 8 bytes), to 2512; the AX.25 frames a link session sends and
-    // hears (LINK-76: one frame each way, 328 bytes each, with its length and which frame it is), 680, to 3192
+    // hears (LINK-77: one frame each way, 328 bytes each, with its length and which frame it is), 680, to 3192
     assert!(n <= 3192, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

@@ -623,7 +623,7 @@ fn phone_position_message() {
     assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Invalid as u8);
 }
 
-/// LINK-76: a frame the radio hears reaches the session that subscribed to frames, in parts (total, offset,
+/// LINK-77: a frame the radio hears reaches the session that subscribed to frames, in parts (total, offset,
 /// bytes), and a session that did not subscribe hears none of it.
 #[test]
 fn frame_events() {
@@ -648,7 +648,7 @@ fn frame_events() {
     assert!(pc.events(1000).iter().all(|e| e[0] != ev::FRAME));
 }
 
-/// LINK-76: one frame is held, so one heard while the last is still going out cuts it short: the session is sent
+/// LINK-77: one frame is held, so one heard while the last is still going out cuts it short: the session is sent
 /// the part it got and then the next frame from offset 0, which is how the app knows to drop the half it joined.
 /// Subscribing again (a new mask, so not a renewal) does not send the frame it already had a second time.
 #[test]

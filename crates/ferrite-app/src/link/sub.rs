@@ -81,7 +81,7 @@ pub struct Sub {
     lists: [u32; 3],
     lists_seen: [u32; 3],
     lists_at: u32,
-    /// LINK-76: the frame to send next (its id) and how much of it has gone.
+    /// LINK-77: the frame to send next (its id) and how much of it has gone.
     fid: u32,
     foff: u16,
 }
@@ -91,7 +91,7 @@ impl Sub {
         Sub { mask: 0, gap_ms: 0, budget: 0, at: 0, seq: 0, ver: 0, dirty: false, heard: 0, msgs: [(0, 0); WATCHED], msgs_n: 0, log: 0, ui_at: 0, ui_frames: 0, ui_input: 0, ui_more: false, ui_start: false, texts: false, state: [0; 4], state_at: 0, state_all: false, lists: [0; 3], lists_seen: [0; 3], lists_at: 0, fid: 1, foff: 0 }
     }
 
-    /// LINK-76: this session subscribed to frames, so the app is the APRS engine.
+    /// LINK-77: this session subscribed to frames, so the app is the APRS engine.
     pub(super) fn frames(&self) -> bool {
         self.mask & ev::SUB_FRAMES != 0
     }
@@ -154,7 +154,7 @@ impl Session {
             o.put(b"KISS on: one engine at a time");
             return Status::Invalid;
         }
-        // LINK-76: and one app at a time, whichever port it is on (KISS-10's rule): the other session's
+        // LINK-77: and one app at a time, whichever port it is on (KISS-10's rule): the other session's
         // subscription has to end first.
         if mask & ev::SUB_FRAMES != 0 && !app.link_frames.claim(self.by) {
             o.put(b"another session has the frames: one engine at a time");
@@ -307,7 +307,7 @@ impl Session {
         }
     }
 
-    /// LINK-76: the next part of the next frame heard: `FRAME`, total (u16), offset (u16), then the bytes. One part
+    /// LINK-77: the next part of the next frame heard: `FRAME`, total (u16), offset (u16), then the bytes. One part
     /// a call, as a frame of 328 takes two; the part waits, in order, when `out` or the rate cap has no room. A frame
     /// heard while this one is going is the one held instead: this one stops short and the next starts at offset 0,
     /// which is how the app knows to drop the half it joined.

@@ -1,4 +1,4 @@
-//! The AX.25 frames a link session sends and hears (LINK-76).
+//! The AX.25 frames a link session sends and hears (LINK-77).
 //!
 //! KISS-8: packets go only through KISS, so an app that owns an APRS stack cannot see the radio. This is the
 //! link's own frame path instead: the app sends frames with `FRAME` and hears them as `FRAME` events, and while it
@@ -28,7 +28,7 @@ impl Slot {
     const EMPTY: Slot = Slot { id: 0, len: 0, b: [0; FRAME_MAX] };
 }
 
-/// The frames either way (LINK-76), and whether the app is doing APRS now.
+/// The frames either way (LINK-77), and whether the app is doing APRS now.
 pub struct Frames {
     /// The app subscribed: it sends, so the radio's own APRS engine is suspended (KISS-10).
     on: bool,
@@ -56,7 +56,7 @@ impl Frames {
         Frames { on: false, owner: None, tx: Slot::EMPTY, tx_full: false, rx: Slot::EMPTY, pushed: 0 }
     }
 
-    /// The app is the APRS engine (LINK-76): the radio sends nothing of its own while it is.
+    /// The app is the APRS engine (LINK-77): the radio sends nothing of its own while it is.
     pub fn on(&self) -> bool {
         self.on
     }

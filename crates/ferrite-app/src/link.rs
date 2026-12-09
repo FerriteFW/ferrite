@@ -57,7 +57,7 @@ pub struct Session {
     asm: [u8; RECORD_MAX],
     asm_key: (u8, u16, u16),
     asm_len: u16,
-    /// The frame a `FRAME` is assembling (LINK-76): its total length and bytes so far.
+    /// The frame a `FRAME` is assembling (LINK-77): its total length and bytes so far.
     fasm: [u8; FRAME_MAX],
     fasm_total: u16,
     fasm_len: u16,
@@ -198,7 +198,7 @@ impl Session {
         self.lz = false; // LINK-51: the shared block goes back
         self.audio = 0; // LINK-13.5: listening ends with the connection
         self.ssb = None; // LINK-73: a patch half sent is begun again
-        self.fasm_len = 0; // LINK-76: a frame half sent is begun again
+        self.fasm_len = 0; // LINK-77: a frame half sent is begun again
         self.unsubscribe(); // LINK-46: events end with the connection
     }
 
@@ -207,7 +207,7 @@ impl Session {
         self.session || self.asm_len > 0 || self.many.is_some()
     }
 
-    /// LINK-76: this session subscribed to frames, so the app is the APRS engine.
+    /// LINK-77: this session subscribed to frames, so the app is the APRS engine.
     pub fn frames(&self) -> bool {
         self.sub.frames()
     }
@@ -603,6 +603,7 @@ impl Session {
             // LINK-69: a beacon now, as the radio's own; transmits, so a PIN lock's Bluetooth needs AUTH first
             // (LINK-30, as every request)
             msg::PHONE_POS => phone_pos(st, p, &mut o), // LINK-72
+            msg::FIXED_POS => fixed_pos(app, p, &mut o), // LINK-76
             msg::BEACON if !p.is_empty() => Status::BadArg,
             msg::BEACON => match crate::screens::opts::send_beacon(app, st) {
                 Ok(()) => Status::Ok,
@@ -1138,7 +1139,7 @@ fn remote_ptt<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8]
     }
 }
 
-/// `FRAME` (LINK-76): one AX.25 frame for the radio to send, in parts as `WRITE` sends a record (total, offset,
+/// `FRAME` (LINK-77): one AX.25 frame for the radio to send, in parts as `WRITE` sends a record (total, offset,
 /// bytes), queued when the last arrives. It is refused until the session subscribed to frames (`SUBSCRIBE`): the
 /// radio's own engine is quiet only once the app says it is the one sending (KISS-10's reason: never two engines).
 fn frame(app: &mut App, s: &mut Session, p: &[u8], o: &mut Out) -> Status {
@@ -1297,8 +1298,14 @@ fn info<S: ChannelStore>(app: &App, st: &S, dev: &Device, o: &mut Out) -> Status
     Status::Ok
 }
 
-/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh, never beaconed).
+/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh); LINK-72.1 (decision
+/// 549): beaconed too when its flags byte says `SEND`.
 fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
+    let (p, flags) = match p.len() {
+        14 => (p, 0),
+        15 => (&p[..14], p[14]),
+        _ => return Status::BadArg,
+    };
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n] = *p else { return Status::BadArg };
     let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
     let alt = i16::from_le_bytes([i, j]);
@@ -1308,7 +1315,30 @@ fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
         return Status::Invalid;
     }
     let pos = crate::data::Pos { lat, lon };
-    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s });
+    let send = flags & ferrite_core::link::phone_pos::SEND != 0;
+    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s, send });
+    Status::Ok
+}
+
+/// LINK-76 (decision 549): the fixed position (0 6 9, GPS-3) set or cleared, as the menu's editor and `set 0 6 9`
+/// do: in the settings, saved with them; the altitude kept when 0x7FFF.
+fn fixed_pos(app: &mut App, p: &[u8], o: &mut Out) -> Status {
+    match *p {
+        [0] => app.set.fixed_on = false,
+        [1, a, b, c, d, e, f, g, h, i, j] => {
+            let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
+            if lat.unsigned_abs() > 900_000_000 || lon.unsigned_abs() > 1_800_000_000 {
+                o.put(b"position out of range");
+                return Status::Invalid;
+            }
+            let alt = i16::from_le_bytes([i, j]);
+            (app.set.fixed, app.set.fixed_on) = (crate::data::Pos { lat, lon }, true);
+            if alt != 0x7FFF {
+                app.set.fixed_alt = alt;
+            }
+        }
+        _ => return Status::BadArg,
+    }
     Status::Ok
 }
 

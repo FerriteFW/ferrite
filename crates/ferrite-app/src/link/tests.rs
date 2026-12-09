@@ -770,9 +770,9 @@ fn remote_ptt_needs_the_pin_on_bluetooth() {
     assert!(keyed(&bt.cmds()));
 }
 
-// ---- FRAME (LINK-76) ----
+// ---- FRAME (LINK-77) ----
 
-/// LINK-76: `FRAME` hands the radio one AX.25 frame to send, in parts as `WRITE` sends a record: a part out of
+/// LINK-77: `FRAME` hands the radio one AX.25 frame to send, in parts as `WRITE` sends a record: a part out of
 /// order, or a total that is no frame's length, is a bad argument; a frame queued before this one has gone is
 /// `busy`; and without the frames subscription the radio's own engine is still the one sending, so it is refused.
 #[test]
@@ -850,7 +850,7 @@ fn frame_sent_in_parts() {
     pc.app.set.kiss_port = 0;
 }
 
-/// LINK-76, PWR-24: a frame is refused in Low Power Mode rather than held until the mode ends and sent on waking
+/// LINK-77, PWR-24: a frame is refused in Low Power Mode rather than held until the mode ends and sent on waking
 /// (the APRS task drops one that was queued before it, as it drops KISS's).
 #[test]
 fn frame_refused_in_low_power() {
@@ -874,7 +874,7 @@ fn frame_refused_in_low_power() {
     assert!(pc.app.take_frame(&mut b).is_none(), "nothing queued");
 }
 
-/// LINK-76, KISS-10: the frames are one engine's. A second session asking for them is refused, and has them once
+/// LINK-77, KISS-10: the frames are one engine's. A second session asking for them is refused, and has them once
 /// the first lets go.
 #[test]
 fn frames_are_one_sessions() {
@@ -2493,4 +2493,49 @@ fn dec_4_5_long_page_flags_on_the_link() {
         assert!(super::log_record(&mut o, 7, &Event { part, unread, ..base }));
         assert_eq!(p[10], want, "part {part}");
     }
+}
+
+/// LINK-76 (decision 549): `FIXED_POS` sets the fixed position (0 6 9) as the menu's editor does, its altitude kept
+/// on 0x7FFF; 0 clears it; out of range `invalid` and any other length `bad argument`, nothing changed.
+#[test]
+fn fixed_position_by_command() {
+    let mut pc = Pc::new(true);
+    let set = |lat: i32, lon: i32, alt: i16| {
+        let mut p = std::vec![1u8];
+        p.extend_from_slice(&lat.to_le_bytes());
+        p.extend_from_slice(&lon.to_le_bytes());
+        p.extend_from_slice(&alt.to_le_bytes());
+        p
+    };
+    pc.app.set.fixed_alt = 123;
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(492_827_000, -1_231_207_000, 0x7FFF)).0, Status::Ok as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon, pc.app.set.fixed_alt), (492_827_000, -1_231_207_000, 123), "altitude kept");
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(1, 2, 40)).0, Status::Ok as u8);
+    assert_eq!(pc.app.set.fixed_alt, 40);
+    let (s, why) = pc.ask(msg::FIXED_POS, &set(900_000_001, 0, 0));
+    assert_eq!((s, &why[..]), (Status::Invalid as u8, &b"position out of range"[..]));
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(0, -1_800_000_001, 0)).0, Status::Invalid as u8);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon), (1, 2), "a refusal changes nothing");
+    assert_eq!(pc.ask(msg::FIXED_POS, &[1, 2, 3]).0, Status::BadArg as u8);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[]).0, Status::BadArg as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[0]).0, Status::Ok as u8);
+    assert!(!pc.app.set.fixed_on, "cleared");
+}
+
+/// LINK-72, LINK-72.1 (decision 549): `PHONE_POS` takes 14 bytes, or 15 with the flags byte; any other length is
+/// `bad argument`.
+#[test]
+fn phone_position_with_its_flags() {
+    let mut pc = Pc::new(true);
+    let mut p = std::vec::Vec::new();
+    p.extend_from_slice(&492_827_000i32.to_le_bytes());
+    p.extend_from_slice(&(-1_231_207_000i32).to_le_bytes());
+    p.extend_from_slice(&[0xFF, 0x7F, 8, 0, 0, 0]);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "14 bytes, as before");
+    p.push(ferrite_core::link::phone_pos::SEND);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "with SEND");
+    p.push(0);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::BadArg as u8);
 }

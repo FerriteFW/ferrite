@@ -513,6 +513,10 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         kn(l, "switches", m.switches);
         kn(l, "held_us", m.held_us);
         kn(l, "why", m.why as u32);
+        // SAFE-8.5: only when a switch was given up (the hang mark's step name)
+        if m.stuck != 0 {
+            let _ = uwrite!(l, " clock_stuck={}", ferrite_core::hangmark::ui_step(m.stuck));
+        }
         // SELF-9.1, SELF-9.3: the CPU over the last 10 s, awake at 24 MHz and at the build's speed, the time at 24
         for (k, v) in [("cpu", cx.dev.cpu_pct), ("cpu24", cx.dev.cpu_speeds[0]), ("cpu120", cx.dev.cpu_speeds[1]), ("at24", cx.dev.cpu_speeds[2])] {
             if let Some(v) = v {
@@ -1462,7 +1466,7 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
                     kn(l, "sent", sent as u32);
                     kn(l, "frames", heard as u32);
                 }
-                crate::aprs::Holder::Frames => {} // LINK-76: the app sends, and its counts are its own
+                crate::aprs::Holder::Frames => {} // LINK-77: the app sends, and its counts are its own
                 crate::aprs::Holder::Beacon => kq(l, "line", k.line.as_bytes()),
                 crate::aprs::Holder::Pager => kn(l, "pages", app.pages_boot as u32), // DEC-20.2
                 // LINK-19.4: which count the small card shows now (APRS-17.2: "14 heard", 1 "3 /hr")

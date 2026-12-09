@@ -305,10 +305,12 @@ pub async fn task() {
             }
         }
         let mut fresh = false;
+        let mut complete = false;
         while let Some(c) = uart::getc(UART_GPS) {
             if powered {
                 bytes += 1;
                 let done = nmea.feed(c);
+                complete |= done && nmea.fix_complete();
                 if done && nmea.last_is_gga() {
                     keep_gga(&nmea, now);
                 }
@@ -366,7 +368,7 @@ pub async fn task() {
             let f = nmea.fix(now);
             let ignored = if held {
                 false
-            } else if f.has_fix() {
+            } else if complete {
                 mgr.fix(now, ((f.speed_kn10 as u32 * 1852 + 5000) / 10_000) as u16)
             } else {
                 mgr.sentence(now)
@@ -376,7 +378,7 @@ pub async fn task() {
                 crate::bringup::line(b"gps: standby ignored: NMEA still coming");
             }
             let state = (f.has_fix(), f.fix);
-            if state != last_state || now.wrapping_sub(fix_at) >= PUBLISH_MS {
+            if state != last_state || complete || now.wrapping_sub(fix_at) >= PUBLISH_MS {
                 tx.send(f);
                 (fix_at, last_state) = (now, state);
             }

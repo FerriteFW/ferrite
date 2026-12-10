@@ -140,10 +140,9 @@ impl Aprs {
         let kiss_on = app.kiss_on(); // PWR-24: none in Low Power Mode. KISS-9: C is the APRS slot meanwhile (`App::aprs_c`)
         // LINK-77: an app subscribed to frames over the link sends through the same queue, with the same access.
         let app_q = app.frames_on();
-        let on = app.aprs_on();
         let send = app.aprs_sending();
         let paused = app.auto_tx_paused(); // TX-51: HF mode, the scope, the counter, tone search, the satellite screen
-        let decode = on || kiss_on || app_q || app.aprs_flag_decode(); // APRS-22
+        let decode = app.aprs_decoding(); // APRS-22; HF-6.1: off in HF mode (LINK-77: the app's frames decode too)
         // KISS-13, LINK-77: the queue belongs to one engine at a time (the app's `frames_on` is false while KISS is
         // on), and a frame doesn't outlive the engine that queued it. When the engine changes — KISS off while the
         // app is subscribed, the app gone, Low Power Mode (PWR-24) — what the last one left waiting is dropped.

@@ -608,7 +608,11 @@ impl SimCore {
                 }
             }
             // The APRS task, once a second (APRS-15 to APRS-20): arrivals notify, packets key C for a moment.
-            if now / 1000 != self.aprs_s {
+            // TX-51, HF-6.1: none of it while HF mode, the scope, the counter, tone search or the satellite screen
+            // runs (nothing heard, beacons and messages wait), as the firmware's APRS task skips its tick.
+            if now / 1000 != self.aprs_s && app.auto_tx_paused() {
+                self.aprs_s = now / 1000;
+            } else if now / 1000 != self.aprs_s {
                 self.aprs_s = now / 1000;
                 let relay_ok = ferrite_core::txplan::relay_ok(app.tuned_freq(app.active()), app.aprs_freq());
                 // APRS-29: beacons alone run the beacon's timer too (the card's countdown).
@@ -642,7 +646,7 @@ impl SimCore {
             let gps_on = ferrite_app::gpsdata::cfg(app.settings(), app.gps_auto().powered()).on;
             let set = app.settings();
             if !gps_on {
-                let fix = set.fixed_on.then_some(ferrite_app::data::Fix { pos: set.fixed, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: ferrite_app::gpsdata::FIXED_AGE, utc_s: 0, phone: false });
+                let fix = set.fixed_on.then_some(ferrite_app::data::Fix { pos: set.fixed, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: ferrite_app::gpsdata::FIXED_AGE, utc_s: 0, phone: false, phone_send: false });
                 if store.extra.fix.get() != fix {
                     store.extra.fix.set(fix);
                 }
@@ -687,7 +691,11 @@ impl SimCore {
                 app.redraw_all();
                 app.render(&mut self.lcd, &radio.live, dev, store);
                 let (mut n, mut b) = (0u32, (u16::MAX, u16::MAX, 0u16, 0u16));
+                let past = app.history_rows();
                 for y in 0..H {
+                    if past.is_some_and(|(y0, y1)| (y0 as u32..y1 as u32).contains(&(y as u32))) {
+                        continue; // rows holding the past (SCOPE-6's waterfall)
+                    }
                     for x in 0..W {
                         if before[(y * W + x) as usize] != self.lcd.fb.at(x, y) {
                             n += 1;
@@ -1352,7 +1360,7 @@ fn power_on(store: &Store, radio: &mut FakeRadio) -> App {
 /// An event for the log, heard now.
 fn log_event(src: Src, slot: u8, freq: freq::Freq10, name: &[u8], text: &[u8]) -> ferrite_app::data::Event {
     use ferrite_ui::text::Buf;
-    ferrite_app::data::Event { src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
+    ferrite_app::data::Event { part: 0, src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
 }
 
 /// The look review's sample written to a blank flash: its zones, channels (with positions) and range presets,

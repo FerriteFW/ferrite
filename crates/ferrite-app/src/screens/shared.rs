@@ -235,6 +235,12 @@ impl App {
             || super::qmenu::frozen(self)
     }
 
+    /// DISP-31: rows (first, end) a fresh repaint can't give back as they were, since they hold the past: the
+    /// band scope's waterfall (SCOPE-6, decision 533). The check leaves them out; None on other screens.
+    pub fn history_rows(&self) -> Option<(u16, u16)> {
+        super::scope::history_rows(self)
+    }
+
     pub(crate) fn knob_busy(&self) -> bool {
         self.knob_at.is_some_and(|t| (self.now.wrapping_sub(t) as i32) < KNOB_REST_MS as i32)
     }
@@ -305,6 +311,9 @@ impl App {
         }
         lcd.fill(0, w::SBAR_H, 240, w::HINT_Y - w::SBAR_H, BG);
         self.drawn.hash[R_HINT + 1..R_PAGE].fill(0);
+        // DISP-31: the scroll cue went with the fill; kept as drawn, the next page's rows drew their part of a cue
+        // that wasn't there (the Zones list's cue beside the Zone editor's rows)
+        self.drawn.hash[R_SCROLL] = 0;
         true
     }
 
@@ -538,7 +547,13 @@ impl App {
     /// f as slot s draws it: on the airband with the 8.33 kHz step, the channel name ("118.010" for 118.00833,
     /// VFO-18.2), tagged [`ferrite_core::freq::NAMED`] for the widgets; else f.
     pub(crate) fn label(&self, s: u8, f: u32) -> u32 {
-        if self.tuned_cfg(s).step == crate::slot::STEP_833 { ferrite_core::freq::shown_833(f) } else { f }
+        self.label_step(self.tuned_cfg(s).step, f)
+    }
+
+    /// f as drawn with the step index `step`: the 8.33 kHz step's channel name on the airband (VFO-18.2), unless
+    /// 0 7 3 4 shows the frequency (VFO-18.3); else f.
+    pub(crate) fn label_step(&self, step: u8, f: u32) -> u32 {
+        if step == crate::slot::STEP_833 && !self.set.air_freq { ferrite_core::freq::shown_833(f) } else { f }
     }
 
     /// The slot's frequency, or the scan's current step while it scans.

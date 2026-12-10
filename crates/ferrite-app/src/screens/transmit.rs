@@ -80,6 +80,11 @@ fn key_refusal(app: &App, slot: u8) -> Option<Refusal> {
     if app.radio.data_keyed {
         return Some(Refusal::InProgress);
     }
+    // TX-52: with Console connected over the cable, only a remote key-up (the link's own PTT) transmits, or any
+    // key-up with Dry TX on (the PA held at 0, the bench's setting).
+    if app.cable_link && app.remote.is_none() && !app.dry_tx() {
+        return Some(Refusal::Cable);
+    }
     ptt_refusal(app, slot)
 }
 
@@ -318,6 +323,7 @@ pub fn short(r: Refusal) -> &'static str {
         Refusal::PttAtBoot => "PTT held at power-on",
         Refusal::Hot => "transmitter cooling",
         Refusal::Broadcast => "broadcast playing",
+        Refusal::Cable => "cable connected",
     }
 }
 
@@ -341,7 +347,8 @@ pub(crate) fn fix(app: &App, r: Refusal) -> Option<(&'static str, &'static str, 
         | Refusal::ReleasePtt
         | Refusal::PttAtBoot
         | Refusal::Hot
-        | Refusal::Broadcast => None,
+        | Refusal::Broadcast
+        | Refusal::Cable => None,
     }
 }
 
@@ -593,9 +600,16 @@ impl View for Transmit {
         }
         // The other slots, one row each in their fixed places: watched ones pause while transmitting (TX-34).
         // Each row's text in the key too: a slot can retune while another transmits (broadcast FM's station).
+        // C held by APRS mode, KISS, Tracker or Pager shows what holds it, as home does (APRS-15.3, ferrite#431).
         fn row(app: &App, o: u8) -> Buf<40> {
-            let sl = app.slot(o);
             let mut t = Buf::<40>::new();
+            if let Some(h) = app.aprs_holder().filter(|_| o == crate::aprs::APRS_SLOT) {
+                t.push(w::freq3(app.c_freq()).as_bytes());
+                t.push(" \u{b7} ".as_bytes());
+                t.push(h.name().as_bytes());
+                return t;
+            }
+            let sl = app.slot(o);
             t.push(w::freq3(sl.freq()).as_bytes());
             t.push(" \u{b7} ".as_bytes());
             match sl.ch.filter(|_| sl.on_channel()) {
@@ -788,6 +802,7 @@ impl View for TxRefused {
             Refusal::Emergency => a.set(b"An emergency frequency: only a person pressing PTT twice transmits here."),
             Refusal::ReleasePtt => a.set(b"The timeout ended the last transmission. Release PTT, then press it again."),
             Refusal::Broadcast => a.set(b"The broadcast receiver was still playing at key-up. Release PTT, then press it again. (TX-24)"),
+            Refusal::Cable => a.set(b"Console is connected over the cable: PTT is off until it disconnects. (TX-52)"),
             Refusal::PttAtBoot => a.set(b"PTT was held at power-on. Release every PTT, then press it again. (SAFE-14)"),
             Refusal::Hot => {
                 a.set(b"The transmitter is cooling after a long time keyed.");

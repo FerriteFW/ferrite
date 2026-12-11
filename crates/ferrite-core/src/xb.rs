@@ -201,12 +201,21 @@ impl Repeater {
             return None;
         }
         let cmd = match self.st {
-            St::Ready => (0..2u8).find(|&i| !self.lock[i as usize] && self.open[i as usize].is_some_and(|t| now.wrapping_sub(t) >= DETECT_MS)).map(|from| {
-                (self.st, self.pass_t, self.rf_t, self.unided) = (St::Pass { from, last_open: now }, now, Some(now), true);
-                self.live.passes = self.live.passes.saturating_add(1);
-                self.live.last_dir = from + 1;
-                Cmd::Key { from }
-            }),
+            St::Ready => (0..2u8)
+                .find(|&side| {
+                    let i = side as usize;
+                    // One-way mode may stay on the downlink. Only key on a fresh input reading.
+                    self.cfg.allows_from(side)
+                        && (!self.cfg.one_way() || heard[i] == Some(true))
+                        && !self.lock[i]
+                        && self.open[i].is_some_and(|t| now.wrapping_sub(t) >= DETECT_MS)
+                })
+                .map(|from| {
+                    (self.st, self.pass_t, self.rf_t, self.unided) = (St::Pass { from, last_open: now }, now, Some(now), true);
+                    self.live.passes = self.live.passes.saturating_add(1);
+                    self.live.last_dir = from + 1;
+                    Cmd::Key { from }
+                }),
             St::Pass { from, last_open } | St::Hang { from, last_open } => {
                 let open = self.open[from as usize].is_some();
                 let last_open = if open { now } else { last_open };
@@ -528,5 +537,35 @@ mod tests {
         assert_eq!((x.strip[XB_COLS - 2], x.strip[XB_COLS - 3]), (20, -10));
         assert_eq!(x.duty, 5, "30 s busy in the last 10 minutes");
         assert_eq!(x.next_id_s as u32, (ID_MS - 6 * 60_000) / 1000);
+    }
+
+    #[test]
+    fn one_way_relays_only_source_side() {
+        let mut cfg = XbCfg::DEFAULT;
+        cfg.set_dir(1); // 1 -> 2
+        cfg.power = 2; // High allowed in one-way
+        assert!(cfg.one_way() && cfg.max_power() == 2 && cfg.rx_only_side() == Some(1));
+        let mut r = Repeater::new(cfg, 0);
+        // Side 2 opening does NOT key side 1.
+        assert_eq!(r.tick(0, [Some(false), Some(true)]), None);
+        assert_eq!(r.tick(DETECT_MS + 10, [Some(false), Some(true)]), None);
+        // Side 1 opening DOES key side 2.
+        assert_eq!(r.tick(100, [Some(true), Some(false)]), None);
+        assert_eq!(r.tick(100 + DETECT_MS, [Some(true), Some(false)]), Some(Cmd::Key { from: 0 }));
+
+        // Switching back to Both clamps High back to Mid.
+        cfg.set_dir(0);
+        assert_eq!((cfg.dir(), cfg.power, cfg.max_power(), cfg.rx_only_side()), (0, 1, 1, None));
+    }
+
+    #[test]
+    fn one_way_does_not_key_from_an_old_input_while_listening_to_downlink() {
+        let mut cfg = XbCfg::DEFAULT;
+        cfg.set_dir(1);
+        let mut r = Repeater::new(cfg, 0);
+        assert_eq!(r.tick(10, [Some(true), None]), None);
+        assert_eq!(r.tick(10 + DETECT_MS, [None, Some(true)]), None);
+        assert_eq!(r.tick(500, [None, Some(true)]), None);
+        assert_eq!(r.tick(510, [Some(true), None]), Some(Cmd::Key { from: 0 }));
     }
 }

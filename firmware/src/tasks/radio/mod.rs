@@ -410,7 +410,11 @@ struct Radio {
 struct XbRun {
     rep: Repeater,
     sides: [u8; 2],
+    /// Transmitting side's TX frequency in one-way mode (from the UI's TxPlan, honoring offset/split).
+    tx_freq: Freq10,
     hop: u8,
+    /// The last tick heard open squelch with the configured tone on the one-way downlink.
+    downlink_tone_open: bool,
     hop_t: u32,
 }
 

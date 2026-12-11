@@ -254,7 +254,7 @@ pub struct XbCfg {
     /// Hang time in 0.1 s (0 - 3 s).
     pub hang_ds: u8,
     /// Bit 0 tone gate, bit 1 CW ID (its own setting, off by default: stock's repeater sends none, and users
-    /// may ID themselves; decision 94), bit 2 speaker.
+    /// may ID themselves; decision 94), bit 2 speaker, bits 3..4 direction (0 both, 1 side1->side2, 2 side2->side1).
     pub flags: u8,
 }
 
@@ -262,7 +262,42 @@ impl XbCfg {
     pub const TONE_GATE: u8 = 1;
     pub const ID: u8 = 2;
     pub const SPEAKER: u8 = 4;
+    pub const DIR_SHIFT: u8 = 3;
+    pub const DIR_MASK: u8 = 3 << Self::DIR_SHIFT;
     pub const DEFAULT: XbCfg = XbCfg { side1: 0, side2: 1, power: 0, timeout_10s: 18, hang_ds: 10, flags: XbCfg::TONE_GATE };
+
+    /// Direction: 0 both, 1 side 1 -> side 2, 2 side 2 -> side 1.
+    pub const fn dir(self) -> u8 {
+        let d = (self.flags & Self::DIR_MASK) >> Self::DIR_SHIFT;
+        if d > 2 { 0 } else { d }
+    }
+
+    pub fn set_dir(&mut self, dir: u8) {
+        let d = if dir > 2 { 0 } else { dir };
+        self.flags = (self.flags & !Self::DIR_MASK) | (d << Self::DIR_SHIFT);
+    }
+
+    pub const fn one_way(self) -> bool {
+        self.dir() != 0
+    }
+
+    /// Whether side `from` (0 or 1) is allowed to trigger a relayed transmission.
+    pub const fn allows_from(self, from: u8) -> bool {
+        match self.dir() {
+            1 => from == 0,
+            2 => from == 1,
+            _ => true,
+        }
+    }
+
+    /// In one-way mode, the receive-only downlink side (0 or 1) that plays on the local speaker instead of relaying.
+    pub const fn rx_only_side(self) -> Option<u8> {
+        match self.dir() {
+            1 => Some(1),
+            2 => Some(0),
+            _ => None,
+        }
+    }
 }
 
 /// A slot setting carried by [`RadioCmd::SlotParam`]. Values are the UI's indexes, documented per variant.

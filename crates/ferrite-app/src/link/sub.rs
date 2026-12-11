@@ -86,11 +86,19 @@ pub struct Sub {
     lists: [u32; 3],
     lists_seen: [u32; 3],
     lists_at: u32,
+    /// LINK-77: the frame to send next (its id) and how much of it has gone.
+    fid: u32,
+    foff: u16,
 }
 
 impl Sub {
     pub const fn new() -> Self {
-        Sub { mask: 0, gap_ms: 0, budget: 0, at: 0, seq: 0, ver: 0, dirty: false, heard: 0, msgs: [(0, 0); WATCHED], msgs_n: 0, log: 0, ui_at: 0, ui_frames: 0, ui_input: 0, ui_more: false, ui_start: false, texts: false, state: [0; 4], state_at: 0, state_all: false, lists: [0; 3], lists_seen: [0; 3], lists_at: 0 }
+        Sub { mask: 0, gap_ms: 0, budget: 0, at: 0, seq: 0, ver: 0, dirty: false, heard: 0, msgs: [(0, 0); WATCHED], msgs_n: 0, log: 0, ui_at: 0, ui_frames: 0, ui_input: 0, ui_more: false, ui_start: false, texts: false, state: [0; 4], state_at: 0, state_all: false, lists: [0; 3], lists_seen: [0; 3], lists_at: 0, fid: 1, foff: 0 }
+    }
+
+    /// LINK-77: this session subscribed to frames, so the app is the APRS engine.
+    pub(super) fn frames(&self) -> bool {
+        self.mask & ev::SUB_FRAMES != 0
     }
 }
 
@@ -144,8 +152,22 @@ fn watched(d: &dyn crate::data::Data) -> ([(u16, u8); WATCHED], u16) {
 
 impl Session {
     /// `SUBSCRIBE` (LINK-46): the mask, then optionally the UI's least gap (100 ms units) and flags.
-    pub(super) fn subscribe<S: ChannelStore>(&mut self, st: &S, now: u32, p: &[u8], o: &mut Out) -> Status {
-        let Some(&mask) = p.first().filter(|&&m| m & !(ev::SUB_HEARD | ev::SUB_MSGS | ev::SUB_UI | ev::SUB_LOG | ev::SUB_STATE | ev::SUB_LISTS) == 0) else { return Status::BadArg };
+    pub(super) fn subscribe<S: ChannelStore>(&mut self, app: &mut App, st: &S, now: u32, p: &[u8], o: &mut Out) -> Status {
+        let Some(&mask) = p.first().filter(|&&m| m & !(ev::SUB_HEARD | ev::SUB_MSGS | ev::SUB_UI | ev::SUB_LOG | ev::SUB_STATE | ev::SUB_LISTS | ev::SUB_FRAMES) == 0) else { return Status::BadArg };
+        // KISS-10: one engine. KISS already carries the app's frames, so an app over the link waits for it to go off.
+        if mask & ev::SUB_FRAMES != 0 && app.set.kiss_on() {
+            o.put(b"KISS on: one engine at a time");
+            return Status::Invalid;
+        }
+        // LINK-77: and one app at a time, whichever port it is on (KISS-10's rule): the other session's
+        // subscription has to end first.
+        if mask & ev::SUB_FRAMES != 0 && !app.link_frames.claim(self.by) {
+            o.put(b"another session has the frames: one engine at a time");
+            return Status::Invalid;
+        }
+        if mask & ev::SUB_FRAMES == 0 {
+            app.link_frames.release(self.by); // it let them go: the other session may have them
+        }
         let texts = p.get(2).is_some_and(|f| f & ev::TEXTS != 0);
         let renew = p.get(2).is_some_and(|f| f & ev::RENEW != 0) && mask == self.sub.mask && texts == self.sub.texts;
         let gap = match p.get(1) {
@@ -157,7 +179,7 @@ impl Session {
             let d = st.data();
             let (msgs, msgs_n) = watched(d);
             let ui_start = mask & ev::SUB_UI != 0;
-            self.sub = Sub { mask, gap_ms: gap, at: now, seq: self.sub.seq, ver: d.version(), heard: heard_sig(d), msgs, msgs_n, log: log_top(d), ui_at: now, ui_start, texts, state_all: mask & ev::SUB_STATE != 0, lists: st.lists_versions(), lists_seen: st.lists_versions(), ..Sub::new() };
+            self.sub = Sub { mask, gap_ms: gap, at: now, seq: self.sub.seq, ver: d.version(), heard: heard_sig(d), msgs, msgs_n, log: log_top(d), ui_at: now, ui_start, texts, state_all: mask & ev::SUB_STATE != 0, lists: st.lists_versions(), lists_seen: st.lists_versions(), fid: self.sub.fid, foff: self.sub.foff, ..Sub::new() };
         }
         self.sub.gap_ms = gap;
         o.put(&[mask, DICT_VERSION]);
@@ -180,9 +202,10 @@ impl Session {
         self.sub.mask &= !ev::SUB_UI;
     }
 
-    /// Events wait to go (the rest of a cut UI update, a message event, the whole state): poll again soon.
+    /// Events wait to go (the rest of a cut UI update, a message event, the whole state, the rest of a frame): poll
+    /// again soon.
     pub fn events_waiting(&self) -> bool {
-        self.sub.mask != 0 && (self.sub.ui_more || self.sub.dirty || self.sub.ui_start || self.sub.state_all)
+        self.sub.mask != 0 && (self.sub.ui_more || self.sub.dirty || self.sub.ui_start || self.sub.state_all || self.sub.foff != 0)
     }
 
     /// The subscription ends (a new `HELLO`, a new connection).
@@ -209,6 +232,12 @@ impl Session {
         self.sub.at = now;
         if self.have || self.sub.budget < 0 {
             return;
+        }
+        if self.sub.frames() {
+            self.frame_event(app, out);
+            if self.sub.budget < 0 {
+                return; // LINK-36: the cap is spent on the app's own traffic
+            }
         }
         let d = st.data();
         let ver = d.version();
@@ -280,6 +309,46 @@ impl Session {
                 self.sub.ui_more = p[2] & MORE != 0;
                 self.emit(&p[..1 + n], out); // room was checked: it goes
             }
+        }
+    }
+
+    /// LINK-77: the next part of the next frame heard: `FRAME`, total (u16), offset (u16), then the bytes. One part
+    /// a call, as a frame of 328 takes two; the part waits, in order, when `out` or the rate cap has no room. A frame
+    /// heard while this one is going is the one held instead: this one stops short and the next starts at offset 0,
+    /// which is how the app knows to drop the half it joined.
+    fn frame_event(&mut self, app: &mut App, out: &mut dyn Sink) {
+        let Some(f) = app.link_frames.heard(self.sub.fid) else {
+            // Nothing at that id: frames were missed while this one was being sent, so pick up at the newest held
+            // (unless that is the one already gone).
+            let latest = app.link_frames.latest();
+            if latest != 0 && latest.wrapping_sub(self.sub.fid) < u32::MAX / 2 {
+                self.sub.fid = latest;
+                self.sub.foff = 0;
+            }
+            return;
+        };
+        let total = f.len() as u16;
+        let off = self.sub.foff.min(total);
+        let part = (total - off).min((MAX_PAYLOAD - 5) as u16);
+        if part == 0 {
+            self.sub.fid = self.sub.fid.wrapping_add(1);
+            self.sub.foff = 0;
+            return;
+        }
+        let mut p = [0u8; MAX_PAYLOAD];
+        let mut o = Out { a: &mut p, n: 0 };
+        o.put(&[ev::FRAME]);
+        o.put(&total.to_le_bytes());
+        o.put(&off.to_le_bytes());
+        o.put(&f[off as usize..(off + part) as usize]);
+        let len = o.n;
+        if !self.emit(&p[..len], out) {
+            return; // no room or no budget: the same part next call
+        }
+        self.sub.foff = off + part;
+        if self.sub.foff >= total {
+            self.sub.fid = self.sub.fid.wrapping_add(1);
+            self.sub.foff = 0;
         }
     }
 

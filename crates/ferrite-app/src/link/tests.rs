@@ -794,6 +794,141 @@ fn remote_ptt_needs_the_pin_on_bluetooth() {
     assert!(keyed(&bt.cmds()));
 }
 
+// ---- FRAME (LINK-77) ----
+
+/// LINK-77: `FRAME` hands the radio one AX.25 frame to send, in parts as `WRITE` sends a record: a part out of
+/// order, or a total that is no frame's length, is a bad argument; a frame queued before this one has gone is
+/// `busy`; and without the frames subscription the radio's own engine is still the one sending, so it is refused.
+#[test]
+fn frame_sent_in_parts() {
+    use ferrite_core::link::event as ev;
+    let mut pc = Pc::new(true);
+    let f: Vec<u8> = (0..crate::aprs_live::FRAME_MAX).map(|i| i as u8).collect();
+    let head = |off: u16, total: u16| {
+        let mut p = Vec::new();
+        p.extend_from_slice(&total.to_le_bytes());
+        p.extend_from_slice(&off.to_le_bytes());
+        p
+    };
+    let mut b = [0u8; crate::aprs_live::FRAME_MAX];
+    // not subscribed: refused, and nothing queued
+    let mut p = head(0, f.len() as u16);
+    p.extend_from_slice(&f[..100]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::Invalid as u8);
+    assert!(pc.app.take_frame(&mut b).is_none(), "nothing queued");
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[ev::SUB_FRAMES]).0, 0);
+    // no frame's length (too short for two addresses and a control), or a part past its total
+    let mut p = head(0, 10);
+    p.extend_from_slice(&[0; 5]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::BadArg as u8, "short");
+    let mut p = head(0, 20);
+    p.extend_from_slice(&[0; 21]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::BadArg as u8, "past the total");
+    // a part of one frame, then one that is not where the first left off
+    let mut p = head(0, f.len() as u16);
+    p.extend_from_slice(&f[..200]);
+    let (s, a) = pc.ask(msg::FRAME, &p);
+    assert_eq!((s, a), (0, 200u16.to_le_bytes().to_vec()), "the first part, 200 of 328");
+    let mut p = head(210, f.len() as u16);
+    p.extend_from_slice(&f[210..]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::BadArg as u8, "not where the first left off");
+    // the rest, which queues it whole
+    let mut p = head(200, f.len() as u16);
+    p.extend_from_slice(&f[200..]);
+    let (s, a) = pc.ask(msg::FRAME, &p);
+    assert_eq!((s, a), (0, (f.len() as u16).to_le_bytes().to_vec()));
+    assert_eq!(pc.app.take_frame(&mut b), Some(f.len()), "the radio has it");
+    assert_eq!(&b[..f.len()], &f[..]);
+    // a small one in a single part: queued; the same again while it waits: busy, and it is not lost
+    let g: Vec<u8> = (0..40).map(|i| i as u8).collect();
+    let mut q = head(0, g.len() as u16);
+    q.extend_from_slice(&g);
+    assert_eq!(pc.ask(msg::FRAME, &q).0, 0, "one part");
+    assert_eq!(pc.ask(msg::FRAME, &q).0, Status::Busy as u8);
+    assert_eq!(pc.app.take_frame(&mut b), Some(g.len()), "the one that was queued");
+    assert_eq!(&b[..g.len()], &g[..]);
+    assert!(pc.app.take_frame(&mut b).is_none(), "the busy one was not queued");
+    // a frame in parts whose last one is busy: the same last part again once the queue has gone, as `busy` says
+    assert_eq!(pc.ask(msg::FRAME, &q).0, 0, "a frame waits in the queue");
+    let mut p = head(0, f.len() as u16);
+    p.extend_from_slice(&f[..200]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, 0, "the first part");
+    let mut p = head(200, f.len() as u16);
+    p.extend_from_slice(&f[200..]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::Busy as u8, "the queue is full");
+    assert_eq!(pc.ask(msg::FRAME, &p).0, Status::Busy as u8, "the same part again: still busy, not a bad argument");
+    assert_eq!(pc.app.take_frame(&mut b), Some(g.len()), "the one that waited");
+    let (s, a) = pc.ask(msg::FRAME, &p);
+    assert_eq!((s, a), (0, (f.len() as u16).to_le_bytes().to_vec()), "queued once the queue has gone");
+    assert_eq!(pc.app.take_frame(&mut b), Some(f.len()));
+    assert_eq!(&b[..f.len()], &f[..], "the part before the busy answer was kept");
+    // KISS-10: one engine. With KISS on the frame is refused, not queued for a radio that is not the one sending
+    pc.app.set.kiss_port = 1;
+    let mut p = head(0, 40);
+    p.extend_from_slice(&[0; 40]);
+    let (s, why) = pc.ask(msg::FRAME, &p);
+    assert_eq!(s, Status::Invalid as u8);
+    assert_eq!(why, b"KISS on: one engine at a time".to_vec());
+    assert!(pc.app.take_frame(&mut b).is_none(), "nothing queued");
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[ev::SUB_FRAMES]).0, Status::Invalid as u8, "nor the subscription");
+    pc.app.set.kiss_port = 0;
+}
+
+/// LINK-77, PWR-24: a frame is refused in Low Power Mode rather than held until the mode ends and sent on waking
+/// (the APRS task drops one that was queued before it, as it drops KISS's).
+#[test]
+fn frame_refused_in_low_power() {
+    use ferrite_core::link::event as ev;
+    let mut pc = Pc::new(true);
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[ev::SUB_FRAMES]).0, 0);
+    let mut p = Vec::new();
+    p.extend_from_slice(&40u16.to_le_bytes());
+    p.extend_from_slice(&0u16.to_le_bytes());
+    p.extend_from_slice(&[0x11; 40]);
+    assert_eq!(pc.ask(msg::FRAME, &p).0, 0, "queued");
+    pc.app.drop_frame(); // what the APRS task does while it is not sending
+    let mut b = [0u8; crate::aprs_live::FRAME_MAX];
+    assert!(pc.app.take_frame(&mut b).is_none(), "dropped, not left to go out on waking");
+    pc.app.set.lpm = 1;
+    pc.app.lpm_tick();
+    assert!(pc.app.low_power());
+    let (s, why) = pc.ask(msg::FRAME, &p);
+    assert_eq!(s, Status::Invalid as u8);
+    assert_eq!(why, b"Low Power Mode: nothing is sent".to_vec());
+    assert!(pc.app.take_frame(&mut b).is_none(), "nothing queued");
+}
+
+/// LINK-77, KISS-10: the frames are one engine's. A second session asking for them is refused, and has them once
+/// the first lets go.
+#[test]
+fn frames_are_one_sessions() {
+    use ferrite_core::link::event as ev;
+    let mut pc = Pc::new(true);
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[ev::SUB_FRAMES]).0, Status::Ok as u8);
+    let mut bt = Session::new(false);
+    let (s, why) = ask_on(&mut bt, &mut pc, msg::SUBSCRIBE, &[ev::SUB_FRAMES]);
+    assert_eq!((s, why.as_slice()), (Status::Invalid as u8, &b"another session has the frames: one engine at a time"[..]));
+    // the cable lets the frames go: the Bluetooth session may have them now
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[0]).0, Status::Ok as u8);
+    assert_eq!(ask_on(&mut bt, &mut pc, msg::SUBSCRIBE, &[ev::SUB_FRAMES]).0, Status::Ok as u8);
+
+    // One request on the other session: (status, the rest of the payload).
+    fn ask_on(bt: &mut Session, pc: &mut Pc, ty: u8, p: &[u8]) -> (u8, Vec<u8>) {
+        let mut w = [0u8; MAX_WIRE];
+        let n = wire::build(ty, 1, p, &mut w).unwrap();
+        for &c in &w[..n] {
+            bt.feed(c, pc.now);
+        }
+        pc.now += 10;
+        let mut out = Wire(Vec::new());
+        bt.poll(&mut pc.app, &pc.st, &pc.dev, &LiveAll::default(), pc.now, &mut out);
+        assert_eq!(out.0.last(), Some(&0), "one delimited answer");
+        let k = out.0.len() - 1;
+        let f = wire::parse(&mut out.0[..k]).unwrap();
+        (f.payload[0], f.payload[1..].to_vec())
+    }
+}
+
 // ---- SLOT (LINK-33) ----
 
 /// LINK-33: `SLOT` reads a slot, changes it through the keypad's paths (as the terminal's `slot`, TERM-35) and

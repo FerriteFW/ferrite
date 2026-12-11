@@ -179,6 +179,17 @@ pub mod msg {
     /// 1e-7 degree), altitude (i16, metres; 0x7FFF keeps the radio's) sets it, as the menu's editor does: saved with
     /// the settings. Out of range `invalid`; any other length `bad argument`.
     pub const FIXED_POS: u8 = 0x38;
+    /// One AX.25 frame for the radio to send (LINK-77), as KISS data has it (no FCS): total length (u16), offset
+    /// (u16), then the bytes. A frame is complete when `offset + len == total`, and only then is it queued; parts
+    /// in order, of one frame. Up to `FRAME_MAX` (328), so a full one takes more than one request (`MAX_PAYLOAD`
+    /// is 240). The answer is how much of it the radio has. Subscribing to [`super::event::SUB_FRAMES`] means the
+    /// app is the APRS engine, so the radio's own engine goes quiet (KISS-10). A frame it took can still fail to
+    /// go out, with no event: the engine changed (the app unsubscribed, KISS took the queue, Low Power Mode), the
+    /// queue was full when it arrived, or a channel was busy for 5 s — as a KISS frame can fail: the app times out
+    /// and resends.
+    /// A frame sent whole in one request and then sent again goes out again — there is no transaction id to tell a
+    /// retry from a new frame.
+    pub const FRAME: u8 = 0x39;
     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
     /// version, the next UI sequence number.
@@ -355,6 +366,9 @@ pub mod event {
     pub const SUB_STATE: u8 = 16;
     /// The channels, zones or range presets changed (LINK-71): [`LISTS`] events.
     pub const SUB_LISTS: u8 = 32;
+    /// AX.25 frames, both ways (LINK-77): a [`FRAME`] event for each one the app is to send or the radio has
+    /// heard. Subscribing means the app is the APRS engine, so the radio's own engine goes quiet (KISS-10).
+    pub const SUB_FRAMES: u8 = 64;
     /// `SUBSCRIBE`'s flags bit: keep the Live View stream as it is (a keepalive); without it a UI subscription starts
     /// over with the whole state.
     pub const RENEW: u8 = 1;
@@ -378,6 +392,11 @@ pub mod event {
     /// generation (u32), as `HELLO` ends with it. Once writing has been quiet for [`LISTS_QUIET_MS`]: one for a
     /// `WRITE_MANY` of many records.
     pub const LISTS: u8 = 7;
+    /// An AX.25 frame (LINK-77): total length (u16), offset (u16), then the bytes, the same segmentation both
+    /// ways. A frame longer than `MAX_PAYLOAD` - 5 comes in parts, in order, and the app joins them by offset. An
+    /// offset of 0 starts a frame: one joined so far is dropped, because the radio holds one heard frame and a new
+    /// one can cut the last short.
+    pub const FRAME: u8 = 8;
     pub const LISTS_QUIET_MS: u32 = 500;
     /// The UI's least gap by default: Bluetooth 500 ms, the cable 200 ms; at least 100 ms.
     pub const UI_GAP_BT_MS: u32 = 500;

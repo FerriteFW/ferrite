@@ -1431,6 +1431,7 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
                     kq(l, "port", k.right.as_bytes());
                     kns(l, "sent frames", &[sent as u32, heard as u32]);
                 }
+                crate::aprs::Holder::Frames => {} // LINK-77: the app sends, and its counts are its own
                 crate::aprs::Holder::Beacon => kq(l, "line", k.line.as_bytes()),
                 crate::aprs::Holder::Pager => kn(l, "pages", app.pages_boot as u32), // DEC-20.2
                 // LINK-19.4: which count the small card shows now (APRS-17.2: "14 heard", 1 "3 /hr")

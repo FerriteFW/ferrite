@@ -217,6 +217,11 @@ impl App {
                 let (sent, heard) = data.kiss_counts();
                 let _ = uwrite!(line, "Sent {} \u{b7} Heard {}", sent, heard);
             }
+            Holder::Frames => {
+                // LINK-77: the app sends its own frames over the link; the radio's engine is quiet (KISS-10).
+                right.set(b"Hybrid");
+                let _ = uwrite!(line, "{} heard", n);
+            }
             Holder::Pager => {
                 // DEC-20.1: the pages since power-on; the newest one (its text only on the large card: the store)
                 if self.pages_boot == 0 {

@@ -399,6 +399,30 @@ fn kiss_suspends_the_radios_own_aprs() {
     assert_eq!(a.app.aprs_holder(), Some(Holder::Mode));
 }
 
+/// LINK-77: an app subscribed to frames over the link is the engine, as KISS is: the radio's APRS mode and
+/// automatic beacons wait (kept as set) and C is the app's slot. KISS is still the one engine while it is on.
+#[test]
+fn frames_suspend_the_radios_own_aprs() {
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.app.set_aprs(AprsCfg { beacon: 5, ..*a.app.aprs_cfg() });
+    a.tick();
+    assert!(a.app.aprs_on() && a.app.beacons_on());
+    a.app.link_frames.set_on(true); // a link session subscribed (LINK-77)
+    a.tick();
+    assert!(a.app.frames_on());
+    assert!(!a.app.aprs_on() && !a.app.beacons_on(), "the app sends: the radio's engine waits");
+    assert!(a.app.set.aprs_mode && a.app.aprs_cfg().beacons_on(), "the settings kept");
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Frames));
+    assert_eq!(a.app.aprs_held(), "slot C held by Hybrid mode (LINK-77)", "and the reason names Hybrid mode, not APRS mode");
+    assert_eq!(a.app.aprs_sending(), crate::aprs_live::Sending::Nothing);
+    assert!(a.app.kiss_holds_aprs().is_some(), "the screens can say why");
+    a.app.set.kiss_port = 1; // KISS is the engine then: one engine at a time
+    a.tick();
+    assert!(!a.app.frames_on());
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Kiss));
+}
+
 /// APRS-17.7, APRS-17.3, MENU-25 (decision 257): one APRS list in one order from the APRS slot and from the heard
 /// list (1 Messages, 2 Heard, 3 Sent (APRS-53), 4 Beacon now, 5 Event log, 6 Clear the heard list, 7 APRS settings,
 /// 8 Traffic (APRS-59, at the end so the others keep their numbers); decision 375 took out Beacon on/off);

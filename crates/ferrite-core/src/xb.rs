@@ -543,7 +543,8 @@ mod tests {
     fn one_way_relays_only_source_side() {
         let mut cfg = XbCfg::DEFAULT;
         cfg.set_dir(1); // 1 -> 2
-        assert_eq!(cfg.rx_only_side(), Some(1));
+        cfg.power = 2; // High allowed in one-way
+        assert!(cfg.one_way() && cfg.max_power() == 2 && cfg.rx_only_side() == Some(1));
         let mut r = Repeater::new(cfg, 0);
         // Side 2 opening does NOT key side 1.
         assert_eq!(r.tick(0, [Some(false), Some(true)]), None);
@@ -551,6 +552,10 @@ mod tests {
         // Side 1 opening DOES key side 2.
         assert_eq!(r.tick(100, [Some(true), Some(false)]), None);
         assert_eq!(r.tick(100 + DETECT_MS, [Some(true), Some(false)]), Some(Cmd::Key { from: 0 }));
+
+        // Switching back to Both clamps High back to Mid.
+        cfg.set_dir(0);
+        assert_eq!((cfg.dir(), cfg.power, cfg.max_power(), cfg.rx_only_side()), (0, 1, 1, None));
     }
 
     #[test]

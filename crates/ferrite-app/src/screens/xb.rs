@@ -48,7 +48,11 @@ const GRID: [&str; 6] = ["Power", "Timeout", "Hang", "Tone gate", "ID", "Speaker
 fn grid_value(c: &XbCfg, i: usize, b: &mut Buf<16>) {
     b.clear();
     match i {
-        0 => b.set(if c.power == 0 { b"Low" } else { b"Mid" }),
+        0 => b.set(match c.power {
+            0 => b"Low",
+            1 => b"Mid",
+            _ => b"High",
+        }),
         1 => {
             let s = c.timeout_10s as u32 * 10;
             if s < 60 {
@@ -96,7 +100,7 @@ fn change(app: &mut App, cell: u8, d: i32) {
             }
             *mine = s as u8;
         }
-        2 => c.power = (c.power as i32 + d).clamp(0, 1) as u8, // XB-3: never above mid
+        2 => c.power = (c.power as i32 + d).clamp(0, c.max_power() as i32) as u8, // XB-3: Mid in Both, High in one-way
         3 => c.timeout_10s = step_in(&TIMEOUTS, c.timeout_10s, d),
         4 => c.hang_ds = step_in(&HANGS, c.hang_ds, d),
         5 => c.flags ^= XbCfg::TONE_GATE,
@@ -193,8 +197,12 @@ fn checks(app: &App, batt: u8, out: &mut [(Check, Buf<40>); 4]) -> Option<usize>
     }
     // A rough figure: about 4 h on a full battery at low, 2.5 h at mid.
     b.clear();
-    let hours = batt as u32 * if c.power == 0 { 40 } else { 25 } / 1000;
-    let _ = uwrite!(b, "Battery {}%: about {} h at {}", batt, hours.max(1), if c.power == 0 { "Low" } else { "Mid" });
+    if c.power >= 2 {
+        let _ = uwrite!(b, "Battery {}%", batt);
+    } else {
+        let hours = batt as u32 * if c.power == 0 { 40 } else { 25 } / 1000;
+        let _ = uwrite!(b, "Battery {}%: about {} h at {}", batt, hours.max(1), if c.power == 0 { "Low" } else { "Mid" });
+    }
     // Always a warning: it runs unattended.
     put(3, Check::Warn, b.as_bytes(), &mut fail);
     fail
@@ -491,7 +499,7 @@ fn render_start(s: Crossband, app: &mut App, lcd: &mut impl Panel, batt: u8) {
         let x = 6 + col * 77;
         app.grid_cell(lcd, 4 + i, x, 116 + row * 28, 74, 26, label.as_bytes(), v.as_bytes(), s.cell as usize == 2 + i, false);
     }
-    // Direction row (cell 8): Both ways or one-way.
+    // Direction row (cell 8): Both ways or one-way (offset & High allowed).
     let dir_foc = s.cell == 8;
     let dv = dir_value(&c);
     if app.dirty(11, Mix::new().h(&dir_foc).b(dv).get()) {

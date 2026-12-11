@@ -205,7 +205,7 @@ impl Radio {
         let to = x.sides[1 - from as usize];
         let rx = self.slots[x.sides[from as usize] as usize].freq;
         let f = if x.rep.cfg.one_way() { x.tx_freq } else { self.slots[to as usize].freq };
-        let power = x.rep.cfg.power.min(1);
+        let power = x.rep.cfg.power.min(x.rep.cfg.max_power());
         let Some((region, extend)) = self.tx.region else {
             x.rep.refused(now);
             return log(b"xb refused: no region from the UI", 0);

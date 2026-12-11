@@ -155,7 +155,7 @@ fn radio_refusals_fit() {
 }
 
 #[test]
-fn one_way_uses_output_offset() {
+fn one_way_allows_high_power_and_offset() {
     let mut t = start_page();
     let s2 = t.app.set.xb.side2 as usize;
     t.app.slots[s2].cfg.offset = -500_000; // -5 MHz repeater shift on side 2
@@ -166,6 +166,12 @@ fn one_way_uses_output_offset() {
     t.draw();
     t.shows("1 -> 2");
     t.shows("One-way TX");
+
+    // Power can now reach High (2)
+    t.taps(&[Key::Up, Key::Up]); // cell 2 (Power)
+    t.knob(3);
+    assert_eq!(t.app.set.xb.power, 2);
+    t.shows("High");
 
     // Starting sends TxPlan with side 2's offset TX frequency
     let want_tx = crate::screens::transmit::tx_freq(&t.app, s2 as u8);
@@ -191,5 +197,5 @@ fn one_way_uses_output_offset() {
     t.wait(100);
     let tx_str = crate::screens::w::freq3(want_tx);
     t.shows(core::str::from_utf8(tx_str.as_bytes()).unwrap());
-    t.shows("TX Low");
+    t.shows("TX High");
 }

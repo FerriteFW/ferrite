@@ -247,7 +247,7 @@ pub struct XbCfg {
     /// The two slots, 0-2 each.
     pub side1: u8,
     pub side2: u8,
-    /// 0 low, 1 mid (XB-3: never above mid).
+    /// 0 low, 1 mid, or 2 high (XB-3: never above mid in bidirectional mode; high allowed in one-way).
     pub power: u8,
     /// Per-pass timeout in 10 s units (30 s - 10 min).
     pub timeout_10s: u8,
@@ -275,10 +275,18 @@ impl XbCfg {
     pub fn set_dir(&mut self, dir: u8) {
         let d = if dir > 2 { 0 } else { dir };
         self.flags = (self.flags & !Self::DIR_MASK) | (d << Self::DIR_SHIFT);
+        if d == 0 && self.power > 1 {
+            self.power = 1; // XB-3: bidirectional never above Mid
+        }
     }
 
     pub const fn one_way(self) -> bool {
         self.dir() != 0
+    }
+
+    /// Maximum allowed power index: 1 (Mid) in bidirectional mode (XB-3), 2 (High) in one-way mode.
+    pub const fn max_power(self) -> u8 {
+        if self.one_way() { 2 } else { 1 }
     }
 
     /// Whether side `from` (0 or 1) is allowed to trigger a relayed transmission.

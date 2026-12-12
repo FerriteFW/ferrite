@@ -396,6 +396,9 @@ pub struct App {
     pub(crate) cmd_by: u8,
     /// Redraws that changed something, and when the last was (the link's UI readback: LINK-19).
     pub(crate) frames: u32,
+    /// TX-12.6 (ferrite#549): a frame was drawn in this key-up on the speaker mic; the screen then stays still
+    /// until the unkey.
+    pub(crate) tx_still: bool,
     pub(crate) drawn_at: u32,
     pub(crate) local_ptt: u8,
     pub(crate) ptt_cut: u8,
@@ -584,6 +587,7 @@ impl App {
             cw_sent: 0,
             cmd_by: remote::BY_TERM,
             frames: 0,
+            tx_still: false,
             drawn_at: 0,
             local_ptt: 0,
             ptt_cut: 0,

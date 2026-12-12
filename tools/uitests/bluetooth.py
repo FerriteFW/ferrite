@@ -243,9 +243,11 @@ def bt_terminal_and_link(t):
         want = (f"Ferrite {VERSION} terminal: type a command",)
         head = bt_until(raw, b"\x03\r", want)  # the banner (TERM-20)
         t.check(all(w in head for w in want), "Enter on Bluetooth: the terminal's banner", head[-300:])
+        # Up to 16 s, done once it has moved: a hit holds the scan (the simulator's carriers are on up to 4 s, then
+        # a timed resume of up to 10 s, SCAN-5.1), and a 4 s window inside one hold saw a single frequency.
         steps = set()
-        end = time.time() + 4
-        while time.time() < end:
+        end = time.time() + 16
+        while time.time() < end and len(steps) < 2:
             bt_text(raw, b"get 0 7 1\r", wait=0.3)
             steps.add(t.ui(0.05).cards["A"]["freq"])
         t.check("scanning" in t.slot("A") and len(steps) >= 2, "the scan steps while the terminal runs commands",

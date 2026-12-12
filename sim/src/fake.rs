@@ -831,6 +831,7 @@ pub fn device_at(secs: u64) -> Device {
         // SBAR-23, SELF-9.1, SELF-9.2: sample numbers, as the radio's (the simulator has no stack to paint or idle to count)
         stack_free: 52_000,
         ram_statics: 30_272,
+        decoder_gap_ms: 0,
         cpu_pct: Some(6),
         cpu_speeds: [None; 3],
         audio: [0; 6],

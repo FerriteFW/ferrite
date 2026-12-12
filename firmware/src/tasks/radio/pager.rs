@@ -7,7 +7,7 @@ use ferrite_core::pagerrx::PagerRx;
 /// being read. Whether the modem is set up is the owner table's (TX-49.2).
 pub(super) struct PagerState {
     pub(super) baud: u16,
-    chip: Option<u8>,
+    pub(super) chip: Option<u8>,
     at: Option<(u8, Freq10)>,
     /// Words of this frame still to read, and when the last came (ms).
     left: u16,

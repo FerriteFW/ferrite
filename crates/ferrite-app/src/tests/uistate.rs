@@ -540,7 +540,7 @@ card B active=0 head="VFO · UHF" state="idle" freq=443.47500 name="" mode="FM" 
 card C active=0 head="VFO · Airband" state="off" freq=118.95000 name="" mode="AM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
 hints "Hold ABC" "Edit" "OK" "Quick" "<>" "Band"
 firmware version=VER build=BUILD official=0 tx=1 bench=0 dry=0 region=0
-mcu idcode=0x700 ok=0 uid="00000000000000000000" mhz=120 temp=-3 stack_free=1234 ram_statics=5678
+mcu idcode=0x700 ok=0 uid="00000000000000000000" mhz=120 temp=-3 stack_free=1234 ram_statics=5678 decoder_gap=0
 flash id=0x0 mb=0 store=unknown layout=3 found=3
 cal state=unknown fault=none at=1,2,3 battery_trim=-4
 chips bk4829=0x3 si4732=0 si_rev="A1.zz" ssb_patch=0

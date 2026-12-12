@@ -90,6 +90,7 @@ pub(crate) mod shadow;
 mod tick;
 mod same;
 mod pager;
+pub use beep::DECODER_GAP_MS;
 mod dtmf;
 mod bcast;
 mod hf;
@@ -380,6 +381,8 @@ struct Radio {
     same_on: bool,
     /// DEC-6: the DTMF detector wanted, and each slot's digits.
     dtmf_on: bool,
+    /// DEC-7.2: when the chip decoders last had their turn (ms), while SAME or the pager has a chip.
+    decoders_at: Option<u32>,
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
@@ -1008,6 +1011,7 @@ pub async fn task() {
         scope_cfg: (60, 100, false),
         same_on: false,
         dtmf_on: false,
+        decoders_at: None,
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
         same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),

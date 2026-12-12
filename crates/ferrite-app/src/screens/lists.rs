@@ -364,12 +364,17 @@ impl App {
     /// to come clear the rest again, and the note, gone with them, is drawn again when the list empties (Discord
     /// report, Dec 9, 2026: "No stations heard yet" stayed under the heard list's first stations).
     pub(crate) fn rows_end(&mut self, lcd: &mut impl Panel, from: usize, rows: u16, h: i32) {
+        self.rows_end_at(lcd, from, rows, LIST_Y, h);
+    }
+
+    /// [`App::rows_end`] for a list whose rows start at `y0` (ACARS's, under its strip: ferrite#574).
+    pub(crate) fn rows_end_at(&mut self, lcd: &mut impl Panel, from: usize, rows: u16, y0: i32, h: i32) {
         let blank = if from == 0 { 2 } else { 1 };
         let mut noted = false;
         for i in from..rows as usize {
             noted |= self.drawn.hash[R_ROW + i] == 2;
             if self.dirty(R_ROW + i, blank) {
-                lcd.fill(0, LIST_Y + i as i32 * h, 240, h, BG);
+                lcd.fill(0, y0 + i as i32 * h, 240, h, BG);
             }
         }
         if noted && from > 0 {

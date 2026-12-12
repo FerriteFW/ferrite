@@ -995,6 +995,12 @@ fn off_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, s
     }
 }
 
+/// The green receive border (HOME-15.3, DEC-6.1.1), for the cards of both watch layouts: receiving, muted while
+/// receiving, or DTMF heard (DEC-6.1) or a tone hint (TSRCH-13) holding the state word while the squelch is open.
+pub(crate) fn rx_border(state: &str, squelch_open: bool) -> bool {
+    matches!(state, "RX" | "RX muted") || matches!(state, "DTMF" | "heard") && squelch_open
+}
+
 /// Card `s` of the cards layout: its frame when it changed, and every part of it that changed.
 fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, s: u8) {
     let live = cx.live;
@@ -1013,7 +1019,7 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
     let rxm = state == "RX muted";
     // DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard (DEC-6.1) or a tone hint (TSRCH-13) takes the state word
     // while the slot still receives; the green border stays with the open squelch
-    let rx = state == "RX" || rxm || matches!(state, "DTMF" | "heard") && lv.squelch_open;
+    let rx = rx_border(state, lv.squelch_open);
     let border = if state == "TX" { RED } else if big { BLUE } else if rx { GREEN } else { LINE };
     let aprs = app.aprs_slot(s);
     let geom = Mix::new().h(&s).h(&y).h(&h).h(&kind).get() | 1;

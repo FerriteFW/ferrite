@@ -2814,6 +2814,37 @@ fn dtmf_heard_keeps_the_rx_border() {
     assert_ne!(border(&mut t), green, "the carrier gone: not green");
 }
 
+/// DEC-6.1.1 (ferrite#552): the watch + activity layout's three cards (MENU 0 7 2) the same: a card not active,
+/// receiving with DTMF digits shown, keeps the green border while the squelch is open.
+#[test]
+fn dtmf_heard_keeps_the_rx_border_in_the_activity_layout() {
+    use ferrite_ui::fb::FrameBuffer;
+    let mut t = T::new();
+    t.app.set.layout = 2;
+    t.app.set_watch(2);
+    t.app.active = 2; // A not active: its border shows the state
+    t.live.slots[0].squelch_open = true;
+    t.wait(100);
+    let border = |t: &mut T| {
+        let mut fb = FrameBuffer::new();
+        t.app.drawn.screen = None;
+        t.render(&mut fb);
+        let (y, h) = (25, 76); // card A of the three (layouts::activity)
+        fb.px[((y + h / 2) * 240 + 6) as usize]
+    };
+    let green = ferrite_ui::gfx::GREEN;
+    assert_eq!(border(&mut t), green, "receiving: green");
+    let mut d = ferrite_core::dtmfrx::Heard::NONE;
+    d.push(3);
+    t.live.slots[0].dtmf = d;
+    t.wait(100);
+    assert_eq!(t.app.state(0, &t.live).0, "DTMF");
+    assert_eq!(border(&mut t), green, "DTMF shown while receiving: still green");
+    t.live.slots[0].squelch_open = false;
+    t.wait(100);
+    assert_ne!(border(&mut t), green, "the carrier gone: not green");
+}
+
 /// WATCH-11.2, WATCH-11.3, SBAR-17: when the relay cancels watch (the Radio task marks the watched slots that need
 /// the other relay state), a toast says so once, and the Status page's Watch row says why until watch resumes.
 #[test]

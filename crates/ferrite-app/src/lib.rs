@@ -1405,6 +1405,11 @@ impl App {
             // ([`screens::hf::transmit`]), so the APRS slot's compose, the pager's Pages and a slot's scan
             // (paused, HF-6) are left alone. With C the active APRS slot, PTT A opened compose and left HF mode.
             let hf = screens::hf::in_hf(self);
+            // APRS-18.1 (Discord report, 0.9.12, ferrite#554): locked, a PTT on the APRS or pager slot opens nothing:
+            // compose or Pages couldn't be used or left until unlocked.
+            if !hf && self.locked() && self.aprs_slot(s) {
+                return self.locked_toast();
+            }
             if !hf && self.pager_on() && self.aprs_slot(s) {
                 return self.open(Dest::Pages); // DEC-21: PTT on the pager slot opens Pages, never transmits
             }

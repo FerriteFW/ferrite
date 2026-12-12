@@ -258,11 +258,9 @@ impl Acars {
                 row2(lcd, top + row as i32 * ROW2C_H, &r, app.cue());
             }
         });
-        for i in rows..vis as usize {
-            if app.dirty(R_ROW + i, 1) {
-                lcd.fill(0, top + i as i32 * ROW2C_H, 240, ROW2C_H, BG);
-            }
-        }
+        // APRS-3.2's fix for this list too (ferrite#574): the empty note's blank rows cleared again when the first
+        // messages come, and the note drawn again when the list empties
+        app.rows_end_at(lcd, rows, vis, top, ROW2C_H);
         let more = self.cur.more(n, vis, rows, &keep);
         app.scroll_cue(lcd, (0, vis as usize), top, vis as i32 * ROW2C_H, more, self.cur.top as u32, vis as u32, shown as u32);
         if n == 0 {

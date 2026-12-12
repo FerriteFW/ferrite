@@ -5,6 +5,24 @@ use super::*;
 impl Radio {
     /// DAC1 isn't free for a beep while keyed (an SSTV picture plays from it then: SSTV-5.6, a refusal beep during
     /// one stopped the playback's timer and DMA; the refused PTT no longer beeps at all).
+    /// A wait inside a sound (`us` µs) that keeps reading the pager's words: in slices of at most
+    /// `pagerrx::SOUND_READ_MS`, the pager read after each (DEC-7.2). Waiting through a whole sound overflowed the
+    /// BK4829's 8-word receive FIFO, and pages sent back to back after a page that chimed lost words.
+    pub(super) async fn sound_wait(&mut self, us: u64) {
+        let end = Instant::now() + embassy_time::Duration::from_micros(us);
+        let slice = embassy_time::Duration::from_millis(ferrite_core::pagerrx::SOUND_READ_MS as u64);
+        loop {
+            let now = Instant::now();
+            if now >= end {
+                break;
+            }
+            Timer::after((end - now).min(slice)).await;
+            if self.pager.chip.is_some() {
+                self.pager_tick(now_ms() as u32);
+            }
+        }
+    }
+
     pub(super) fn dac_taken(&self) -> bool {
         self.path.keyed().is_some()
     }
@@ -38,15 +56,15 @@ impl Radio {
             let _ = self.si.mute(true, &mut BusyDelay);
         }
         crate::hal::tone::start(hz as u32, self.beep_level);
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         if !playing {
             speaker(true);
         }
-        Timer::after_millis(ms.min(tonegen::BEEP_MAX_MS) as u64).await;
+        self.sound_wait(ms.min(tonegen::BEEP_MAX_MS) as u64 * 1000).await;
         if !playing {
             speaker(false);
         }
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         crate::hal::tone::stop();
         if si_playing {
             let _ = self.si.mute(false, &mut BusyDelay);
@@ -161,7 +179,7 @@ impl Radio {
             let _ = self.si.mute(true, &mut BusyDelay);
         }
         crate::hal::tone::start(if packet { 1200 } else { notes[0].0.max(1) as u32 }, level);
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         if !playing {
             speaker(true);
         }
@@ -170,7 +188,7 @@ impl Radio {
             for _ in 0..tonegen::PACKET_REPEAT {
                 for &(hz, bits) in tonegen::PACKET.iter() {
                     crate::hal::tone::start(hz as u32, level);
-                    Timer::after_micros(bits as u64 * 1000).await;
+                    self.sound_wait(bits as u64 * 1000).await;
                 }
             }
         }
@@ -180,12 +198,12 @@ impl Radio {
             } else {
                 crate::hal::tone::start(hz as u32, level);
             }
-            Timer::after_millis(ms as u64).await;
+            self.sound_wait(ms as u64 * 1000).await;
         }
         if !playing {
             speaker(false);
         }
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         crate::hal::tone::stop();
         if si_playing {
             let _ = self.si.mute(false, &mut BusyDelay);
@@ -221,7 +239,7 @@ impl Radio {
         let Some((mut i, _)) = tonegen::boot_sound_step(since().max(tonegen::BOOT_SOUND_AT)) else { return };
         let (hz, level, _) = tonegen::BOOT_SOUND[i];
         crate::hal::tone::start(hz as u32, level);
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         speaker(true);
         let mut on = (hz, level);
         while let Some((k, until)) = tonegen::boot_sound_step(since()) {
@@ -234,7 +252,7 @@ impl Radio {
             Timer::at(t0 + embassy_time::Duration::from_millis(until as u64)).await;
         }
         speaker(false);
-        Timer::after_millis(30).await;
+        self.sound_wait(30_000).await;
         crate::hal::tone::stop();
         log(b"boot sound to step ", i as u32);
     }

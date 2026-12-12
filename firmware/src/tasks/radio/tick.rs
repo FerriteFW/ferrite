@@ -179,9 +179,7 @@ impl Radio {
         let h = self.rx_heard(now);
         // SAME on a weather channel's chip (DEC-19), then DTMF on the others (DEC-6).
         crate::restart::mark_radio(ferrite_core::hangmark::radio::DECODERS);
-        self.same_tick(now);
-        self.pager_tick(now); // DEC-23
-        self.dtmf_tick(now, &h.sq);
+        self.decoders_turn(now, Some(h.sq)); // DEC-19, DEC-23, DEC-6 (DEC-7.2: the same turn as during a sound)
         let t = self.rx_turn(now, &h);
         // BCR-23.1: while the broadcast plays both band receive selects stay on (the path machine's hold, SAFE-24:
         // never the HF select or the relay; a key-up clears both first), so a hop between VHF and UHF moves no pin

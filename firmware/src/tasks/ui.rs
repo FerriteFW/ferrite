@@ -758,6 +758,8 @@ pub async fn task() {
                 bat_logged = now_ms();
                 // SBAR-23: the stack's high-water mark (a walk of up to its whole size, so only every 10 s).
                 dev.stack_free = crate::hal::sys::stack_free();
+                // DEC-7.2: the chip decoders' longest gap between turns in these 10 s
+                dev.decoder_gap_ms = crate::tasks::radio::DECODER_GAP_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
                 // SELF-9.1: CPU = the share of these 10 s the thread executor wasn't asleep (the interrupt executors
                 // and handlers run in its waking time, so they count as busy).
                 let idle = crate::IDLE_US.load(Relaxed);

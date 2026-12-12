@@ -1638,7 +1638,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             if let Some(c) = dev.mcu_temp {
                 let _ = uwrite!(l, " temp={}", c);
             }
-            kns(l, "stack_free ram_statics", &[dev.stack_free, dev.ram_statics]);
+            kns(l, "stack_free ram_statics decoder_gap", &[dev.stack_free, dev.ram_statics, dev.decoder_gap_ms]);
         }
         2 => {
             let _ = uwrite!(l, "flash id=0x{:x}", t.flash_id);

@@ -600,3 +600,8 @@ fn draw(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>, tx: Opt
         });
     }
 }
+
+#[cfg(test)]
+pub(crate) fn test_pointer_colour(style: u8) -> u16 {
+    FACES[style as usize % FACES.len()].pointer
+}

@@ -2074,7 +2074,12 @@ fn settings_golden() {
     let mut paths: Vec<Vec<u8>> = Vec::new();
     for g in 1..=9u8 {
         for i in 1..=groups::items(g, 0).len() as u8 {
-            paths.push(vec![g, i]);
+            // Le chemin historique 0 4 4 est un alias de 0 4 4 1.
+            // Il reste accepte par le terminal, mais n'est pas
+            // duplique dans la reference des chemins canoniques.
+            if (g, i) != (4, 4) {
+                paths.push(vec![g, i]);
+            }
             for j in 1..=groups::items(g, i).len() as u8 {
                 paths.push(vec![g, i, j]);
             }

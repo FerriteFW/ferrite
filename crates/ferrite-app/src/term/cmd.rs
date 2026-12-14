@@ -1178,6 +1178,11 @@ fn path(t: &mut Toks) -> Result<([u8; 3], usize), No> {
         if (p[0], p[1]) == (7, 1) && !third {
             return Ok(([7, 1, 1], 3));
         }
+        // Compatibilite VDP : l'ancien 0 4 4 reste Popups.
+        // Les nouveaux reglages sont 0 4 4 1 et 0 4 4 2.
+        if (p[0], p[1]) == (4, 4) && !third {
+            return Ok(([4, 4, 1], 3));
+        }
         p[2] = digit(t, groups::items(p[0], p[1]).len())?;
         return Ok((p, 3));
     }

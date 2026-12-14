@@ -278,6 +278,8 @@ impl View for Sstv {
             }
             return;
         }
+        // SAT-SSTV : une touche rend le controle a l'utilisateur.
+        app.sstv.auto = 0;
         match (e.key, e.press) {
             (Key::Left, Short | Repeat) => Self::step_view(app, st, -1),
             (Key::Right, Short | Repeat) => Self::step_view(app, st, 1),
@@ -312,6 +314,8 @@ impl View for Sstv {
     }
 
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
+        // SAT-SSTV : la molette rend le controle a l'utilisateur.
+        app.sstv.auto = 0;
         match self.send {
             Some(i) => app.screen = Screen::Sstv(Sstv { send: Some((i as i32 + d).rem_euclid(SEND_MODES.len() as i32) as u8) }),
             None if app.sstv.tx.is_none() => Self::step_view(app, st, d.signum()),

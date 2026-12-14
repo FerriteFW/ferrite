@@ -855,7 +855,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "step", scope::step_of(app) as u32 * 10);
                 let n = scope::bars_n(app);
                 kn(l, "bars", n as u32);
-                if let ferrite_core::msg::ModeLive::Scope { bars, n: swept, sweeps, .. } = cx.live.mode {
+                if let ferrite_core::msg::ModeLive::Scope { bars, packed, sweeps, .. } = cx.live.mode {
+                    let swept = ferrite_core::scopepack::bars(packed).unwrap_or(30);
                     let swept = (swept as usize).min(n);
                     kns(l, "swept blank sweeps", &[swept as u32, bars[..swept].iter().filter(|&&b| b == 0).count() as u32, sweeps as u32]);
                 }

@@ -66,12 +66,14 @@ pub struct SatUi {
     /// cleared when the satellite screen closes), so a pass that has left the list still holds it.
     ///
     /// [`AWAKE_S`]: crate::screens::sat::AWAKE_S
+    pub seek_at: u32,
+    pub auto_open: u32,
     pub awake_until: u32,
 }
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0 }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, seek_at: 0, auto_open: 0, awake_until: 0 }
     }
 }
 
@@ -197,6 +199,7 @@ impl App {
         }
         let Some(now) = now else { return };
         self.alarm_tick(now);
+        self.iss_tick(now);
         if open && self.radio.mode == crate::screens::activity::Mode::Sat {
             if self.sat_on_pass() {
                 self.sat_retune(now, false);
@@ -245,6 +248,88 @@ impl App {
     }
 
     /// OK while the alarm's toast is up: the pass page (SAT-12). True when it took the key.
+    pub(crate) const ISS_ID: u32 = 25544;
+
+    pub(crate) fn auto_index(&self) -> Option<u8> {
+        let d = self.sat_data();
+        let id = self.set.auto_sat;
+        (0..d.sats()).find(|&i| d.sat(i).is_some_and(|s| s.id == id)).or_else(|| if id == Self::ISS_ID { self.iss_index() } else { None })
+    }
+
+    pub(crate) fn auto_cycle(&mut self, sat: u8) {
+        let Some(st) = self.sat_data().sat(sat) else { return };
+        let before = self.auto_index();
+        let same = self.set.iss_auto && before == Some(sat);
+        let (on, sstv) = match (same, self.set.auto_sstv) {
+            (false, _) => (true, false),
+            (true, false) => (true, true),
+            (true, true) => (false, false),
+        };
+        (self.set.iss_auto, self.set.auto_sstv) = (on, sstv);
+        if on {
+            self.set.auto_sat = st.id;
+        }
+        // the pass auto follow put on the alarm for the satellite it followed before goes (one set by hand on
+        // another satellite stays)
+        let stale = self.sat_data().alarm().is_some_and(|p| Some(p.sat) == before && (!on || p.sat != sat));
+        if stale && self.sat.auto_open == 0 {
+            if let Some(d) = self.sat_data_mut() {
+                d.set_alarm(None);
+            }
+        }
+        let name = st.name();
+        let mut body = ferrite_ui::text::Buf::<28>::new();
+        body.set(name);
+        if !on {
+            body.push(b": off");
+        } else if sstv {
+            body.push(b" + SSTV");
+        }
+        self.sat.seek_at = 0; // look for its pass now, not in a minute
+        self.show_popup(b"Auto follow", body.as_bytes());
+    }
+
+    fn iss_tick(&mut self, now: u32) {
+        let auto_open = self.sat.auto_open;
+        let alarm = self.sat_data().alarm();
+        if auto_open != 0 && alarm.is_none_or(|p| p.aos != auto_open || !p.up(now)) {
+            self.sat.auto_open = 0;
+            // the pass is over: home, from its page or the SSTV screen over it (SAT-AUTO; a picture coming in ends
+            // there, kept as far as it came)
+            let over = matches!(self.screen, crate::Screen::Sat(_)) || matches!(self.screen, crate::Screen::Sstv(_)) && self.sat_open();
+            if over && self.radio.keyed.is_none() {
+                self.go_home();
+            }
+        }
+        if !self.set.iss_auto {
+            return;
+        }
+        let Some(iss) = self.auto_index() else { return };
+        if alarm.is_none() && !self.sat_open() && !self.sat_data().seeking() && (self.sat.seek_at == 0 || self.now.wrapping_sub(self.sat.seek_at) >= 60_000) {
+            self.sat.seek_at = self.now.max(1);
+            if let Some(d) = self.sat_data_mut() {
+                d.seek(iss, now);
+            }
+        }
+        let held = (0..2).any(|p| self.keys.is_held(crate::Key::Ptt(p)));
+        if let Some(p) = alarm.filter(|p| p.sat == iss && p.up(now)) {
+            if self.sat.auto_open != p.aos && matches!(self.screen, crate::Screen::Home) && self.radio.keyed.is_none() && !held {
+                self.sat.auto_open = p.aos;
+                self.sat.cur = Some(p);
+                self.open(crate::screens::nav::Dest::Satellites);
+                if let crate::Screen::Sat(s) = &mut self.screen {
+                    *s = crate::screens::sat::SatScr::pass_of(&p);
+                }
+                // SAT-AUTO: SSTV over the pass page, which stays under it (its Doppler kept, SAT mode running)
+                // (its transponder an SSTV downlink: SSTV whatever the choice, SAT-SSTV)
+                let sstv_tp = self.sat_cur().is_some_and(|(_, _, t, _)| t.kind == ferrite_core::sat::Kind::Sstv);
+                if self.set.auto_sstv || sstv_tp {
+                    self.open(crate::screens::nav::Dest::Sstv);
+                }
+            }
+        }
+    }
+
     pub(crate) fn sat_toast_ok(&mut self) -> bool {
         if self.sat.toast_at == 0 || self.toast.is_none() {
             return false;

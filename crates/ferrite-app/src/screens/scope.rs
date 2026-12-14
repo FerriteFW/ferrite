@@ -301,8 +301,9 @@ impl View for Scope {
     /// The trigger (SCOPE-10): after 3 sweeps in a row with the strongest bar over the line, listen to it (until
     /// its squelch closes) or log it.
     fn tick(self, app: &mut App, live: &LiveAll) {
-        let ModeLive::Scope { centre, bars, n, sweeps, open, .. } = live.mode else { return };
-        let n = (n as usize).clamp(1, SCOPE_BARS);
+        let ModeLive::Scope { centre, bars, packed, sweeps, .. } = live.mode else { return };
+        let n = ferrite_core::scopepack::bars(packed).unwrap_or(30) as usize;
+        let open = ferrite_core::scopepack::open(packed);
         let (floor, pk) = floor_peak(&bars[..n]);
         let mut s = Scope { peak: pk.unwrap_or(255), ..self };
         if s.listen == 3 {
@@ -336,7 +337,13 @@ impl View for Scope {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let step = step_of(app);
         let (centre, bars, n, sweeps, open) = match cx.live.mode {
-            ModeLive::Scope { centre, bars, n, sweeps, open, .. } => (centre, bars, (n as usize).clamp(1, SCOPE_BARS), sweeps, open),
+            ModeLive::Scope { centre, bars, packed, sweeps, .. } => (
+                centre,
+                bars,
+                ferrite_core::scopepack::bars(packed).unwrap_or(30) as usize,
+                sweeps,
+                ferrite_core::scopepack::open(packed),
+            ),
             _ => (app.radio.centre, [0; SCOPE_BARS], bars_n(app), 0, false),
         };
         let bw = (240 / n as i32).max(1);

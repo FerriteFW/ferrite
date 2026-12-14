@@ -174,6 +174,8 @@ pub enum RadioCmd {
     Same(bool),
     /// POCSAG on slot C through its chip's own FSK modem at this speed, 1200 or 2400 (0: off; DEC-20, DEC-23).
     Pager(u16),
+    /// Modem RS41 : 0 off, sinon variante + 1.
+    Sonde(u8),
     /// DEC-6: the BK4829's DTMF detector on (0 4 3).
     DtmfRx(bool),
     /// HF mode: enter on a frequency and mode (as [`Param::Mode`]), retune, or leave (HF-3, HF-4). Entering
@@ -341,6 +343,8 @@ pub enum DspCmd {
     /// ACARS-11: the ACARS screen is open and the Radio task tuned for it: the decoder slot is the ACARS
     /// receiver's, the capture runs (the other decoders wait).
     Acars(bool),
+    /// VDP SAT-SSTV : surveiller les signaux SSTV satellites.
+    SstvWatch(bool),
 }
 
 /// PWR-26.9: how long the AFSK capture runs on after the APRS slot's squelch closes (the frame's last flags).
@@ -880,7 +884,7 @@ pub enum ModeLive {
     /// Band scope: one level per step for the first `n` bars (0 = blank: not swept, or it needs the other chip
     /// or relay state, SCOPE-5), else dBm + 160, averaged with the last sweep (SCOPE-4). While listening,
     /// `listen` is the frequency and `open` its squelch; the bars hold still.
-    Scope { centre: Freq10, bars: [u8; SCOPE_BARS], n: u8, sweeps: u8, listen: Freq10, open: bool },
+    Scope { centre: Freq10, bars: [u8; SCOPE_BARS], packed: u16, sweeps: u8, listen: Freq10 },
     /// Tone search: the tone word found (0 = searching); counter: the strongest frequency (0 = none) and level.
     Probe { freq: Freq10, rssi: i16, tone: u16 },
     /// FM broadcast: frequency (10 kHz), RDS station name and the last complete radio text (all 64 characters,
@@ -1274,6 +1278,9 @@ mod tests {
 
     #[test]
     fn small() {
+        std::println!("RadioCmd: {}", core::mem::size_of::<RadioCmd>());
+        std::println!("ModeLive: {}", core::mem::size_of::<ModeLive>());
+        std::println!("LiveAll: {}", core::mem::size_of::<LiveAll>());
         assert!(core::mem::size_of::<RadioCmd>() <= 8);
         // The snapshot isn't queued (one copy in the watch, the Radio task's and the UI's); the exclusive
         // modes share one slot in it, the largest being the band scope's 240 bars (SCOPE-9: 308 bytes, about

@@ -186,6 +186,15 @@ impl Radio {
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
             RadioCmd::KeepFirst(on) => self.keep_first = on,
+            RadioCmd::Sonde(v) => {
+                let was = self.sonde_on;
+                self.sonde_on = v != 0;
+                self.sonde_variant = v.saturating_sub(1);
+                if was != self.sonde_on && self.path.keyed().is_none() {
+                    self.retune(self.active);
+                }
+            },
+
             RadioCmd::Awake(m) => self.keep = m,
             RadioCmd::AprsSlot(m) => {
                 // APRS-55: a slot that gains or loses APRS retunes, for the receive set-up (the unkey retunes anyway).

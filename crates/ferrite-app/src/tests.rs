@@ -181,7 +181,9 @@ fn ram_is_small() {
     // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504; the inbox's
     // pages counted once per data version (INBOX-6.2: 8 bytes), to 2512; the APRS settings' 70 cm frequency
     // (APRS-15.4: 2 bytes) and smart beaconing's preset and values (APRS-24.2: 8 bytes), 16 with padding, to 2528
-    assert!(n <= 2528, "App is {n} bytes");
+    // VDP 0.9.14: RS41, calibration compacte et GroupWatch.
+// Budget App actualise apres compilation du firmware.
+assert!(n <= 2680, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");
@@ -1440,21 +1442,173 @@ fn vdp_ram_diagnostic() {
     std::println!("Sonde Calib: {}", size_of::<ferrite_core::sonde::Calib>());
     std::println!("Option Fix: {}", size_of::<Option<ferrite_core::sonde::Fix>>());
 
-    #[derive(Clone, Copy)]
-    struct CompactFix {
-        serial: [u8; 8],
-        frame: u16,
-        pos: bool,
+    std::println!("CompactFix: {}", size_of::<crate::screens::decode::CompactFix>());
+    std::println!("Option CompactFix: {}", size_of::<Option<crate::screens::decode::CompactFix>>());
+
+    std::println!("Offset Sonde: {}",
+        core::mem::offset_of!(crate::App, sonde));
+
+    std::println!("Offset GroupWatch: {}",
+        core::mem::offset_of!(crate::App, group_watch));
+
+    std::println!("Offset Local: {}",
+        core::mem::offset_of!(crate::App, local));
+
+    std::println!("Offset RadioUi: {}",
+        core::mem::offset_of!(crate::App, radio));
+
+    std::println!("Offset Drawn: {}",
+        core::mem::offset_of!(crate::App, drawn));
+
+    std::println!("===== AUTRES STRUCTURES =====");
+    std::println!("Back stack: {}",
+        core::mem::size_of::<[Option<crate::Screen>; crate::BACK_DEPTH]>());
+    std::println!("Outbox: {}",
+        core::mem::size_of::<crate::Outbox>());
+    std::println!("Slot: {}",
+        core::mem::size_of::<crate::Slot>());
+    std::println!("Settings: {}",
+        core::mem::size_of::<crate::settings::Settings>());
+    std::println!("Calib: {}",
+        core::mem::size_of::<ferrite_core::sonde::Calib>());
+    std::println!("RadioCmd: {}",
+        core::mem::size_of::<ferrite_core::msg::RadioCmd>());
+    std::println!("Option RadioCmd: {}",
+        core::mem::size_of::<Option<ferrite_core::msg::RadioCmd>>());
+    std::println!("CmdRing 32: {}",
+        core::mem::size_of::<ferrite_core::cmdq::CmdRing<32>>());
+    std::println!("CmdRing 24: {}",
+        core::mem::size_of::<ferrite_core::cmdq::CmdRing<24>>());
+    std::println!("===== OPTIMISATION RAM =====");
+
+    std::println!("Hit: {}",
+        core::mem::size_of::<crate::screens::activity::Hit>());
+
+    std::println!("Hit list 16: {}",
+        core::mem::size_of::<[crate::screens::activity::Hit; 16]>());
+
+    std::println!("Hit list 12: {}",
+        core::mem::size_of::<[crate::screens::activity::Hit; 12]>());
+
+    std::println!("Feed: {}",
+        core::mem::size_of::<crate::chanscan::Feed>());
+
+    std::println!("ACARS Scan: {}",
+        core::mem::size_of::<crate::acars::Scan>());
+
+    std::println!("RadioCmd: {}",
+        core::mem::size_of::<ferrite_core::msg::RadioCmd>());
+
+    std::println!("CmdRing 32: {}",
+        core::mem::size_of::<ferrite_core::cmdq::CmdRing<32>>());
+
+    std::println!("CmdRing 24: {}",
+        core::mem::size_of::<ferrite_core::cmdq::CmdRing<24>>());
+    std::println!("===== HIT OFFSETS =====");
+    std::println!("what: {}", core::mem::offset_of!(crate::screens::activity::Hit, what));
+    std::println!("at_s: {}", core::mem::offset_of!(crate::screens::activity::Hit, at_s));
+    std::println!("from_s: {}", core::mem::offset_of!(crate::screens::activity::Hit, from_s));
+    std::println!("dbm: {}", core::mem::offset_of!(crate::screens::activity::Hit, dbm));
+    std::println!("n: {}", core::mem::offset_of!(crate::screens::activity::Hit, n));
+    std::println!("===== ALIGNEMENTS VDP =====");
+    std::println!("App align: {}", core::mem::align_of::<crate::App>());
+    std::println!("SondeView align: {}", core::mem::align_of::<crate::screens::decode::SondeView>());
+    std::println!("Calib align: {}", core::mem::align_of::<ferrite_core::sonde::Calib>());
+    std::println!("SstvState align: {}", core::mem::align_of::<crate::sstv::SstvState>());
+    std::println!("RadioUi align: {}", core::mem::align_of::<crate::screens::activity::RadioUi>());
+    std::println!("===== OFFSETS APP =====");
+    std::println!("sonde: {}", core::mem::offset_of!(crate::App, sonde));
+    std::println!("group_watch: {}", core::mem::offset_of!(crate::App, group_watch));
+    std::println!("radio: {}", core::mem::offset_of!(crate::App, radio));
+    std::println!("sat: {}", core::mem::offset_of!(crate::App, sat));
+    std::println!("sstv: {}", core::mem::offset_of!(crate::App, sstv));
+
+    std::println!("Option GroupWatch: {}",
+        core::mem::size_of::<Option<crate::groupwatch::GroupWatch>>());
+
+    std::println!("Option SondeView: {}",
+        core::mem::size_of::<Option<crate::screens::decode::SondeView>>());
+
+    std::println!("Option CompactFix: {}",
+        core::mem::size_of::<Option<crate::screens::decode::CompactFix>>());
+
+    std::println!("===== OFFSETS SONDEVIEW =====");
+    std::println!("fix: {}", core::mem::offset_of!(crate::screens::decode::SondeView, fix));
+    std::println!("cal: {}", core::mem::offset_of!(crate::screens::decode::SondeView, cal));
+    std::println!("at: {}", core::mem::offset_of!(crate::screens::decode::SondeView, at));
+    std::println!("freq: {}", core::mem::offset_of!(crate::screens::decode::SondeView, freq));
+    std::println!("temp: {}", core::mem::offset_of!(crate::screens::decode::SondeView, temp));
+    std::println!("top: {}", core::mem::offset_of!(crate::screens::decode::SondeView, top));
+    std::println!("logged: {}", core::mem::offset_of!(crate::screens::decode::SondeView, logged));
+    std::println!("count: {}", core::mem::offset_of!(crate::screens::decode::SondeView, count));
+    std::println!("bad: {}", core::mem::offset_of!(crate::screens::decode::SondeView, bad));
+    std::println!("syncs: {}", core::mem::offset_of!(crate::screens::decode::SondeView, syncs));
+    std::println!("dones: {}", core::mem::offset_of!(crate::screens::decode::SondeView, dones));
+    std::println!("audio: {}", core::mem::offset_of!(crate::screens::decode::SondeView, audio));
+    std::println!("burst: {}", core::mem::offset_of!(crate::screens::decode::SondeView, burst));
+    std::println!("variant: {}", core::mem::offset_of!(crate::screens::decode::SondeView, variant));
+    std::println!("kind: {}", core::mem::offset_of!(crate::screens::decode::SondeView, kind));
+
+    #[repr(C)]
+    struct CompactFixTest {
         lat_e7: i32,
         lon_e7: i32,
         alt_m: i32,
+        serial: [u8; 8],
+        frame: u16,
         climb_cms: i16,
         speed_cms: u16,
         course: u16,
         sats: u8,
+        pos: bool,
     }
 
-    std::println!("CompactFix: {}", size_of::<CompactFix>());
-    std::println!("Option CompactFix: {}", size_of::<Option<CompactFix>>());
+    std::println!("CompactFix actuel: {}",
+        core::mem::size_of::<crate::screens::decode::CompactFix>());
+
+    std::println!("CompactFix experimental: {}",
+        core::mem::size_of::<CompactFixTest>());
+
+    #[repr(C)]
+    struct SondeCompactTest {
+        fix: Option<crate::screens::decode::CompactFix>,
+        cal: ferrite_core::sonde::Calib,
+        at: u32,
+        freq: u32,
+        top: i32,
+        logged: u32,
+        count: u16,
+        bad: u16,
+        syncs: u16,
+        dones: u16,
+        audio: u16,
+        temp: Option<i16>,
+        burst: bool,
+        variant: u8,
+        kind: u8,
+    }
+
+    std::println!("SondeView actuel: {}",
+        core::mem::size_of::<crate::screens::decode::SondeView>());
+
+    std::println!("SondeView experimental: {}",
+        core::mem::size_of::<SondeCompactTest>());
+
+    std::println!("===== ALIGNEMENT CHAMPS VDP =====");
+
+    std::println!("SondeView taille={} align={}",
+        core::mem::size_of::<crate::screens::decode::SondeView>(),
+        core::mem::align_of::<crate::screens::decode::SondeView>());
+
+    std::println!("GroupWatch taille={} align={}",
+        core::mem::size_of::<Option<crate::groupwatch::GroupWatch>>(),
+        core::mem::align_of::<Option<crate::groupwatch::GroupWatch>>());
+
+    std::println!("App taille={} align={}",
+        core::mem::size_of::<crate::App>(),
+        core::mem::align_of::<crate::App>());
     std::println!("===== FIN DIAGNOSTIC =====");
 }
+
+#[path = "tests/meterhome.rs"]
+mod meterhome;

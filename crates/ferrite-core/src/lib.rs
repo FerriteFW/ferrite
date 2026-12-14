@@ -82,6 +82,7 @@ pub mod sweephold;
 pub mod tonegen;
 pub mod tonehint;
 pub mod tonesearch;
+pub mod scopepack;
 pub mod txcal;
 pub mod txeq;
 pub mod txfilters;

@@ -53,18 +53,36 @@ impl Radio {
         let at = chip.and_then(|n| self.tuned[n as usize]);
         if chip != self.sonde.chip || at != self.sonde.at || self.sonde.variant != self.sonde_variant {
             self.sonde.variant = self.sonde_variant;
-            if let Some(old) = self.sonde.chip.filter(|&o| self.tuned[o as usize].is_some()) {
-                self.chip(old).fsk_off();
+            if let Some(old) = self.sonde.chip {
+                self.own.again(old, Use::Sonde);
             }
             (self.sonde.chip, self.sonde.at) = (chip, at);
             (self.sonde.armed, self.sonde.taking) = (false, false);
         }
-        let (Some(n), Some((_, freq))) = (chip, at) else { return };
-        let variant = self.sonde.variant;
-        if !self.sonde.armed {
-            radio_chip::sonde_arm(&mut self.chip(n), variant);
-            (self.sonde.armed, self.sonde.taking, self.sonde.n) = (true, false, 0);
+        let acts = self.own_step(
+            Use::Sonde,
+            [chip == Some(0), chip == Some(1)],
+        );
+
+        let (Some(n), Some((_, freq))) = (chip, at) else {
+            self.sonde.armed = false;
             return;
+        };
+
+        let variant = self.sonde.variant;
+
+        match acts[n as usize] {
+            Act::SetUp(_) => {
+                radio_chip::sonde_arm(&mut self.chip(n), variant);
+                (self.sonde.armed, self.sonde.taking, self.sonde.n) =
+                    (true, false, 0);
+                return;
+            }
+            Act::Keep => {}
+            _ => {
+                self.sonde.armed = false;
+                return;
+            }
         }
         for _ in 0..4 {
             // the chip's reads first (it borrows the Radio), then the state

@@ -585,7 +585,7 @@ impl FakeRadio {
                 // Sweeps a second: n points at the dwell plus about 0.3 ms each to retune.
                 let rate = 1000.0 / (n as f32 * (dwell.max(1) as f32 / 10.0 + 0.3)).max(50.0);
                 let open = listen != 0 && CARRIERS.iter().any(|&(cf, _)| (cf as i64 - listen as i64).abs() < 1_250);
-                ModeLive::Scope { centre, bars, n: n as u8, sweeps: ((tt - t0) * rate) as u8, listen, open }
+                ModeLive::Scope { centre, bars, packed: ferrite_core::scopepack::pack(0, open, n as u8).unwrap(), sweeps: ((tt - t0) * rate) as u8, listen }
             }
             Fake::Tone { t0 } => ModeLive::Probe { freq: 0, rssi: -84, tone: if t - t0 > 2.5 { 1000 } else { 0 } },
             Fake::Counter { t0 } => {

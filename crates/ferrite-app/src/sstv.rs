@@ -68,7 +68,7 @@ pub struct SstvState {
     /// Ouverture automatique depuis un satellite.
     pub auto: u32,
     /// Fin de la derniere image automatique.
-    pub auto_end: u32,
+    pub auto_ended: bool,
 }
 
 impl SstvState {
@@ -300,6 +300,10 @@ impl App {
     /// A picture's end: the whole of it, or cut short (the screen closed).
     fn sstv_end(&mut self, whole: bool, st: &impl ChannelStore) {
         self.sstv_release();
+        if self.sstv.auto != 0 {
+            self.sstv.auto = self.now.max(1);
+            self.sstv.auto_ended = true;
+        }
         let Some(rx) = self.sstv.rx.take() else { return };
         // SSTV-2.5: the decoder is back on Auto (the VIS) once the mode # picked ends; a picture # itself
         // ended (the next mode picked) leaves the new pick
@@ -386,7 +390,7 @@ impl App {
 
         self.open(crate::screens::nav::Dest::Sstv);
         self.sstv.auto = self.now.max(1);
-        self.sstv.auto_end = 0;
+        self.sstv.auto_ended = false;
         self.show_toast(b"SSTV", b"a picture is coming", false);
     }
 
@@ -408,8 +412,8 @@ impl App {
             return;
         }
 
-        let (since, wait) = if self.sstv.auto_end != 0 {
-            (self.sstv.auto_end, AUTO_SHOW_MS)
+        let (since, wait) = if self.sstv.auto_ended {
+            (self.sstv.auto, AUTO_SHOW_MS)
         } else {
             (self.sstv.auto, AUTO_NONE_MS)
         };

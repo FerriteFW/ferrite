@@ -92,64 +92,80 @@ pub struct Fix {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Calib {
     pub serial: [u8; 8],
-    pub bytes: [u8; 64],
+    pub bytes: [u8; 32],
     pub have: u8,
 }
 
 impl Default for Calib {
     fn default() -> Self {
-        Calib { serial: [0; 8], bytes: [0; 64], have: 0 }
+        Calib { serial: [0; 8], bytes: [0; 32], have: 0 }
     }
 }
 
 impl Calib {
-    /// The calibration's first piece kept, and how many.
     const FIRST: u8 = 3;
     const PIECES: u8 = 4;
+    const OFFSETS: [usize; 8] = [61, 65, 77, 81, 85, 89, 93, 97];
 
-    /// A frame's piece kept (a new sonde starts again).
     pub fn take(&mut self, f: &Fix) {
         if f.serial != self.serial {
             *self = Calib { serial: f.serial, ..Default::default() };
         }
+
         if let Some((k, b)) = f.cal {
             if (Self::FIRST..Self::FIRST + Self::PIECES).contains(&k) {
-                let i = (k - Self::FIRST) as usize;
-                self.bytes[i * 16..i * 16 + 16].copy_from_slice(&b);
-                self.have |= 1 << i;
+                let base = k as usize * 16;
+
+                for (i, &offset) in Self::OFFSETS.iter().enumerate() {
+                    for j in 0..4 {
+                        let absolute = offset + j;
+                        if absolute >= base && absolute < base + 16 {
+                            self.bytes[i * 4 + j] = b[absolute - base];
+                        }
+                    }
+                }
+
+                self.have |= 1 << (k - Self::FIRST);
             }
         }
     }
 
-    /// Whether the temperature can be worked out yet.
     pub fn ready(&self) -> bool {
         self.have == (1 << Self::PIECES) - 1
     }
 
-    /// The calibration's float at byte `at` (counted over all 51 pieces), little-endian.
     fn float(&self, at: usize) -> f32 {
-        let i = at - Self::FIRST as usize * 16;
-        f32::from_le_bytes([self.bytes[i], self.bytes[i + 1], self.bytes[i + 2], self.bytes[i + 3]])
+        let i = Self::OFFSETS.iter()
+            .position(|&offset| offset == at)
+            .expect("unknown calibration offset") * 4;
+
+        f32::from_le_bytes([
+            self.bytes[i],
+            self.bytes[i + 1],
+            self.bytes[i + 2],
+            self.bytes[i + 3],
+        ])
     }
 
-    /// The air temperature, degrees C, from the sensor's counts: the reference resistors (750 and 1100 ohm, their
-    /// exact values in the calibration) give the counts' gain and offset, the sensor's resistance goes through its
-    /// polynomial and correction. None until the pieces are in, or for counts that make no sense.
     pub fn temperature(&self, m: [u32; 3]) -> Option<f32> {
         if !self.ready() {
             return None;
         }
+
         let (rf1, rf2) = (self.float(61), self.float(65));
         let p = [self.float(77), self.float(81), self.float(85)];
         let c = [self.float(89), self.float(93), self.float(97)];
         let (f, f1, f2) = (m[0] as f32, m[1] as f32, m[2] as f32);
+
         if f2 == f1 || rf2 == rf1 {
             return None;
         }
+
         let g = (f2 - f1) / (rf2 - rf1);
         let rb = (f1 * rf2 - f2 * rf1) / (f2 - f1);
         let r = (f / g - rb) * c[0];
         let t = (p[0] + p[1] * r + p[2] * r * r + c[1]) * (1.0 + c[2]);
+
         (-120.0..60.0).contains(&t).then_some(t)
     }
 }
@@ -659,4 +675,56 @@ mod tests {
         }
     }
 
+}
+
+#[cfg(test)]
+mod vdp_calib_regression_tests {
+    use super::*;
+
+    #[test]
+    fn compact_calibration_preserves_coefficients_out_of_order() {
+        const OFFSETS: [usize; 8] =
+            [61, 65, 77, 81, 85, 89, 93, 97];
+
+        let serial = *b"RS410001";
+        let mut original = [0u8; 64];
+
+        for (i, byte) in original.iter_mut().enumerate() {
+            *byte = (i as u8).wrapping_mul(17).wrapping_add(3);
+        }
+
+        let mut cal = Calib::default();
+
+        for k in [6u8, 4, 3, 5] {
+            let mut fix = Fix::default();
+            fix.serial = serial;
+
+            let mut block = [0u8; 16];
+            let start = (k as usize - 3) * 16;
+            block.copy_from_slice(&original[start..start + 16]);
+
+            fix.cal = Some((k, block));
+            cal.take(&fix);
+        }
+
+        assert!(cal.ready());
+
+        for (i, offset) in OFFSETS.iter().enumerate() {
+            let start = offset - 48;
+
+            assert_eq!(
+                &cal.bytes[i * 4..i * 4 + 4],
+                &original[start..start + 4],
+                "coefficient {i} incorrect"
+            );
+        }
+
+        let mut other = Fix::default();
+        other.serial = *b"RS410002";
+        cal.take(&other);
+
+        assert!(!cal.ready());
+        assert_eq!(cal.have, 0);
+        assert_eq!(cal.serial, other.serial);
+    }
 }

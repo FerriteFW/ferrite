@@ -1059,6 +1059,11 @@ impl App {
     pub fn notify_decode(&mut self, head: &[u8], body: &[u8]) {
         if self.set.popups {
             self.notify(head, body, false);
+            if let Some(toast) = self.toast.as_mut() {
+                toast.until = self.now.wrapping_add(
+                    self.set.popup_s.clamp(3, 8) as u32 * 1000
+                );
+            }
         } else {
             self.log_unread = self.log_unread.saturating_add(1);
         }

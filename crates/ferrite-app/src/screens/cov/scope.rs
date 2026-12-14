@@ -27,7 +27,7 @@ fn sweep(t: &mut T, at: usize, peak: u8, sweeps: u8, open: bool) {
     bars[..n].fill(40);
     bars[at] = peak;
     let c = t.app.radio.centre;
-    t.live.mode = ModeLive::Scope { centre: c, bars, n: n as u8, sweeps, listen: 0, open };
+    t.live.mode = ModeLive::Scope { centre: c, bars, packed: ferrite_core::scopepack::pack(0, open, n as u8).unwrap(), sweeps, listen: 0 };
     t.wait(100);
 }
 

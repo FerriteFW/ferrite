@@ -37,12 +37,13 @@ impl Radio {
             started: now_ms() as u32,
             listen: 0,
             mode: 0,
+            search: ferrite_core::tonesearch::Search::new(),
             home,
             look: 0,
             since: 0,
             closed: 0,
         });
-        self.live.mode = ModeLive::Scope { centre, bars: last, n, sweeps: 0, listen: 0, open: false };
+        self.live.mode = ModeLive::Scope { centre, bars: last, packed: ferrite_core::scopepack::pack(0, false, n).expect("valid scope bars"), sweeps: 0, listen: 0 };
         if self.has(1 - chip) {
             self.tune_chip(1 - chip, None).await;
         }
@@ -132,8 +133,9 @@ impl Radio {
             }
             self.chip(chip).af_out(if heard { AfOut::Normal } else { AfOut::Mute });
             self.bcast_audio(now, heard); // BCR-24: a call heard mutes the broadcast, which returns 2 s after
-            if let ModeLive::Scope { listen, open: o, .. } = &mut self.live.mode {
-                (*listen, *o) = (sc.listen, open);
+            if let ModeLive::Scope { listen, packed, .. } = &mut self.live.mode {
+                *listen = sc.listen;
+                *packed = ferrite_core::scopepack::pack(0, open, sc.n).expect("valid scope bars");
             }
             let back = sc.listen == 0;
             self.scope = Some(sc);
@@ -172,9 +174,10 @@ impl Radio {
         };
         let bar = if level != 0 && sc.last[i] != 0 { ((level as u16 + sc.last[i] as u16) / 2) as u8 } else { level };
         sc.last[i] = level;
-        if let ModeLive::Scope { bars, listen, open, .. } = &mut self.live.mode {
+        if let ModeLive::Scope { bars, listen, packed, .. } = &mut self.live.mode {
             bars[i] = bar;
-            (*listen, *open) = (0, false);
+            *listen = 0;
+            *packed = ferrite_core::scopepack::pack(0, false, sc.n).expect("valid scope bars");
         }
         sc.i += 1;
         if sc.i >= sc.n {

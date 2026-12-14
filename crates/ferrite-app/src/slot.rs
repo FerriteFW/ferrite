@@ -212,6 +212,47 @@ pub fn tone_custom(t: u16) -> bool {
     t != 0 && tone_at(tone_index(t)) != t
 }
 
+/// Encodage compact pour le Scope.
+pub fn scope_pack(tone: u16, open: bool, bars: u8) -> Option<u16> {
+    let index = tone_index(tone);
+    if !(0..=258).contains(&index) || tone_at(index) != tone {
+        return None;
+    }
+
+    let b: u16 = match bars {
+        4 => 0,
+        30 => 1,
+        56 => 2,
+        60 => 3,
+        120 => 4,
+        240 => 5,
+        _ => return None,
+    };
+
+    Some(index as u16 | ((open as u16) << 9) | (b << 10))
+}
+
+/// Decode la tonalite du Scope.
+pub fn scope_tone(packed: u16) -> u16 {
+    let index = packed & 0x1FF;
+    if index <= 258 {
+        tone_at(index as i32)
+    } else {
+        0
+    }
+}
+
+/// Etat du squelch.
+pub fn scope_open(packed: u16) -> bool {
+    packed & (1 << 9) != 0
+}
+
+/// Nombre de barres.
+pub fn scope_bars(packed: u16) -> u8 {
+    const COUNTS: [u8; 6] = [4, 30, 56, 60, 120, 240];
+    COUNTS.get(((packed >> 10) & 7) as usize).copied().unwrap_or(30)
+}
+
 pub fn tone_at(i: i32) -> u16 {
     let i = i.rem_euclid(TONES);
     match i {
@@ -756,6 +797,27 @@ mod tests {
         assert_eq!(c.squelch, 0);
         for it in GRID {
             assert_eq!(it.get(&DEFAULT_CFG).0, it.default_of());
+        }
+    }
+}
+
+#[cfg(test)]
+mod scope_pack_tests {
+    use super::*;
+
+    #[test]
+    fn scope_tones_roundtrip() {
+        for i in 0..259 {
+            let tone = tone_at(i);
+            for bars in [4, 30, 56, 60, 120, 240] {
+                for open in [false, true] {
+                    let packed = scope_pack(tone, open, bars).expect("valid Scope configuration");
+
+                    assert_eq!(scope_tone(packed), tone);
+                    assert_eq!(scope_open(packed), open);
+                    assert_eq!(scope_bars(packed), bars);
+                }
+            }
         }
     }
 }

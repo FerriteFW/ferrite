@@ -272,6 +272,36 @@ impl View for SatScr {
     }
 
     fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
+        // SAT-AUTO : appui long sur * pour suivre le satellite.
+        if e.press == Press::Long
+            && e.key == Key::Star
+            && self.opt == 0
+            && self.picker == 0
+        {
+            let sat = if self.page() == LIST {
+                nth(app, self, sel_row(app, self)).map(|p| p.sat)
+            } else {
+                Some(self.sat)
+            };
+
+            if let Some(i) = sat {
+                app.auto_cycle(i);
+            } else {
+                app.show_toast(b"No satellite here", b"", false);
+            }
+            return;
+        }
+
+        // SAT-AUTO : ouvrir SSTV au-dessus du passage satellite.
+        if e.press == Press::Long
+            && e.key == Key::Digit(0)
+            && self.opt == 0
+            && self.picker == 0
+            && self.page() != LIST
+        {
+            return app.open(super::nav::Dest::Sstv);
+        }
+
         // SAT-22.1: hold 2 on the pass or pointing page cycles the satellite's uplink power, as hold 2 cycles TX
         // power on home (KEY-11); the same value as the options page's, used from the next key-up.
         if e.press == Press::Long && e.key == Key::Digit(2) && self.opt == 0 && self.picker == 0 && self.page() != LIST {
@@ -516,13 +546,14 @@ impl View for SatScr {
 // ---- the satellite's options (SAT-22) ----
 
 /// The rows: Doppler, the uplink's power, duplex, the transponder, the trim; 1 + the row in `SatScr::opt`.
-pub(crate) const OPT_ROWS: [(&str, crate::text::Txt); 6] = [
+pub(crate) const OPT_ROWS: [(&str, crate::text::Txt); 7] = [
     ("Doppler", txt!("Both sides, or the 70 cm side only")),
     ("Uplink power", txt!("Low to start: a Yagi needs little")),
     ("Duplex", txt!("Half mutes the downlink while you talk")),
     ("Transponder", txt!("Which mode PTT and the page use")),
     ("Trim", txt!("Downlink fine tune; OK sets it to 0")),
     ("Lowest pass", txt!("Every satellite: passes peaking lower aren't listed")),
+    ("Auto follow", txt!("Hold * on a satellite: follow it")),
 ];
 const OPT_TRIM: u8 = 5;
 
@@ -556,6 +587,23 @@ pub(crate) fn opt_value(app: &App, sat: u8, i: u8, b: &mut Buf<16>) {
             b.set(k.as_bytes());
             b.push(b"Hz");
         }
+        7 => {
+            // SAT-AUTO: the followed satellite's name (ISS by default), "+S" with SSTV
+            if !app.set.iss_auto {
+                b.set(b"Off");
+            } else {
+                let name = app.auto_index().and_then(|i| app.sat_data().sat(i));
+                match name {
+                    Some(x) => b.set(&x.name()[..x.name().len().min(11)]),
+                    None => {
+                        let _ = uwrite!(b, "#{}", app.set.auto_sat);
+                    }
+                }
+                if app.set.auto_sstv {
+                    b.push(b" +S");
+                }
+            }
+        }
         _ => {
             let _ = uwrite!(b, "{}\u{b0}", app.min_el());
         }
@@ -572,6 +620,14 @@ fn opts_key(app: &mut App, mut s: SatScr, key: Key) {
         3 => pr.hd = !pr.hd,
         4 => pr.tp = if pr.tp + 1 < ntp { pr.tp + 1 } else { 0 },
         5 => pr.trim = 0,
+        7 => {
+            (app.set.iss_auto, app.set.auto_sstv) = match (app.set.iss_auto, app.set.auto_sstv) {
+                (false, _) => (true, false),
+                (true, false) => (true, true),
+                (true, true) => (false, false),
+            };
+            app.sat.seek_at = 0;
+        }
         // SAT-22 (decision 341): the minimum elevation, round 0, 5, 10, 15, 20 degrees; the list predicts again
         _ => app.set.sat_min_el = (app.set.sat_min_el + 1) % crate::settings::SAT_MIN_EL.len() as u8,
     };

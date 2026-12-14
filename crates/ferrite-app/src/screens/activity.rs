@@ -431,6 +431,7 @@ impl App {
 
     /// A mode's start, from what it keeps (MODE-2).
     fn start_cmds(&mut self, m: Mode) {
+        self.out.push(RadioCmd::Sonde(self.sonde_cmd()));
         match m {
             Mode::Off => {}
             Mode::Scope => {

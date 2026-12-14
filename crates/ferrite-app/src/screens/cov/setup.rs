@@ -314,7 +314,7 @@ fn time_page_turns_each_row() {
 #[test]
 fn look_page_layout_and_theme() {
     let mut t = at(5);
-    for name in ["Single + scope", "Watch + activity", "Watch"] {
+    for name in ["Single + scope", "Watch + activity", "Single + meter", "Watch"] {
         t.knob(1);
         t.reads(&std::format!("\"Home\" \"{name}\" sel"));
         t.shows(name);

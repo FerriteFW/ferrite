@@ -800,6 +800,7 @@ fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
         crate::lpm::HOME_LOW_POWER => return super::lowpower::render(app, lcd, cx), // PWR-24.7
         1 => return super::layouts::single(app, lcd, cx),
         2 => return super::layouts::activity(app, lcd, cx),
+        3 => return super::meterhome::render(app, lcd, cx),
         _ => {}
     }
     // The large card moved (SLOT): the gaps between cards moved too, so clear them and draw every card again;
@@ -1195,10 +1196,14 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
         shift_chip(&cfg, &mut o);
         pw.set(super::transmit::power_name(app, s).as_bytes()); // HOME-4.2: "No TX" where PTT can't transmit
         let pc = if super::transmit::tx_block(app, s).is_some() { AMBER } else { TEXT };
-        if app.dirty(R_INFO + p, Mix::new().h(&m).h(&t).h(&o).h(&pw).h(&pc).get()) {
+        let heard = heard_chip(&lv);
+        if app.dirty(R_INFO + p, Mix::new().h(&m).h(&t).h(&o).h(&pw).h(&pc).h(&lv.heard_tone).h(&lv.squelch_open).get()) {
             let cy = y + CHIP_Y;
             w::chip_slot(lcd, w::SLOT_MODE, cy, m.as_bytes(), TEXT, LINE, SURFACE);
             w::chip_slot(lcd, w::SLOT_TONE, cy, t.as_bytes(), TEXT, LINE, SURFACE);
+            if let Some((ref tone, colour)) = heard {
+                heard_box(lcd, 111, cy, tone.as_bytes(), colour, SURFACE);
+            }
             w::chip_slot(lcd, w::SLOT_SHIFT, cy, o.as_bytes(), TEXT, LINE, SURFACE);
             w::chip_slot(lcd, w::SLOT_POWER, cy, pw.as_bytes(), pc, LINE, SURFACE);
         }
@@ -1282,13 +1287,19 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             card_tone(&cfg, &mut cols[1]);
             shift_text(&cfg, false, &mut cols[2]); // "TX 146.520" for a split
         }
-        if app.dirty(R_SUB + p, Mix::new().h(&lv.scanning).h(&cols).get()) {
+        let heard = heard_chip(&lv);
+        if app.dirty(R_SUB + p, Mix::new().h(&lv.scanning).h(&cols).h(&lv.heard_tone).h(&lv.squelch_open).get()) {
             // Off-screen, sent once (DISP-25).
             canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, |b| {
                 let xs: [(i32, i32); 3] = if lv.scanning { [(15, 36), (51, 175), (226, 0)] } else { [(15, 36), (51, 56), (107, 119)] };
                 for (c, (x, wd)) in cols.iter().zip(xs) {
                     if wd > 0 && !c.is_empty() {
                         w::field(b, x, wd, y + 51, y + 65, y + 61, c.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+                    }
+                }
+                if !lv.scanning {
+                    if let Some((ref tone, colour)) = heard {
+                        heard_box(b, 107, y + 51, tone.as_bytes(), colour, SURFACE);
                     }
                 }
             });

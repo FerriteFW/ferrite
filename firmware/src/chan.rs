@@ -41,8 +41,6 @@ pub static SONDES: Channel<M, ferrite_core::sonde::Raw, 1> = Channel::new();
 /// SONDE-5: what the modem did since the page opened (the Sondes page shows them): syncs found, frames done.
 pub static SONDE_SYNCS: AtomicU16 = AtomicU16::new(0);
 pub static SONDE_DONES: AtomicU16 = AtomicU16::new(0);
-/// SONDE-7: frames the audio decoder found (the DSP task's).
-pub static SONDE_AUDIO: AtomicU16 = AtomicU16::new(0);
 /// SAT-SSTV (local build): the DSP task heard a picture's leader on a satellite's downlink (the UI opens SSTV).
 pub static SSTV_LEADER: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 

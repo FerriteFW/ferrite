@@ -85,7 +85,7 @@ impl Ring {
         self.sectors * PER
     }
 
-    fn addr(&self, seq: u32) -> u32 {
+    pub(crate) fn addr(&self, seq: u32) -> u32 {
         let s = seq % self.cap();
         self.start + s / PER * SECTOR + s % PER * REC
     }

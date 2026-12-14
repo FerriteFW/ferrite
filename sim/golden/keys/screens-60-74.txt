@@ -310,7 +310,7 @@ HASH       -> =
 4          -> Text entry
 5          -> =
 6          -> =
-7          -> = | toast "No item" "with that number"
+7          -> =
 8          -> = | toast "No item" "with that number"
 9          -> = | toast "No item" "with that number"
 SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"

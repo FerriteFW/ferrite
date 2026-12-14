@@ -27,13 +27,14 @@ pub struct Log {
     pub filter: u8,
     /// The detail of the selected event (C2).
     pub detail: bool,
+    pub armed: bool,
 }
 
-crate::screens::shared::mix_fields!(Log { cur, filter, detail });
+crate::screens::shared::mix_fields!(Log { cur, filter, detail, armed });
 
 impl Log {
     pub fn new() -> Self {
-        Log { cur: Cursor::default(), filter: 0, detail: false }
+        Log { cur: Cursor::default(), filter: 0, detail: false, armed: false }
     }
 
     /// DEC-22: Pages, the log on its POCSAG filter.
@@ -79,6 +80,34 @@ impl View for Log {
         let n = d.events();
         let k = keep(store, self.src());
         let sel = d.event(self.cur.sel).filter(|_| k(self.cur.sel));
+        if e.key == Key::Star && e.press == Short && self.src() == Some(Src::Pocsag) {
+            let seq = d.event_seq(self.cur.sel);
+            if let (Some(ev), Some(seq)) = (sel, seq) {
+                if self.armed && app.pager_delete_seq == Some(seq) {
+                    if d.request(Op::DeleteEvent(seq)) {
+                        app.log_unread = app.log_unread.saturating_sub(ev.unread as u8);
+                        app.pages_unread = app.pages_unread.saturating_sub(ev.unread as u8);
+                        app.pages_gone(1);
+                        app.show_toast(b"Pager", b"Delete requested", false);
+                        app.pager_delete_seq = None;
+                        app.screen = Screen::Log(Log { armed: false, ..self });
+                    } else {
+                        app.show_toast(b"Pager", b"Delete refused", false);
+                    }
+                } else {
+                    app.show_toast(b"Delete page?", b"* again", false);
+                    app.pager_delete_seq = Some(seq);
+                    app.screen = Screen::Log(Log { armed: true, ..self });
+                }
+            }
+            return;
+        }
+
+        if self.armed && e.press != LongUp {
+            app.pager_delete_seq = None;
+                        app.screen = Screen::Log(Log { armed: false, ..self });
+        }
+
         match (e.key, e.press) {
             (Key::Up | Key::Down, Short | Repeat) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, store),
             (Key::Left | Key::Right, Short | Repeat) if !self.detail => {

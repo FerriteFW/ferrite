@@ -1842,7 +1842,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
             Op::AcarsOwn(_) => true,
             Op::PagerName(i, _) => i < ferrite_app::pager::NAMES,
-            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
+            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::DeleteEvent(_) | Op::ClearSrcOlder(..) | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
             _ => return self.sat_accepts(op),
         })
@@ -1929,6 +1929,25 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 Ok(())
             }
             Op::ClearLog => self.events.clear(&self.f),
+            Op::DeleteEvent(seq) => {
+                self.events.mark(&self.f, seq, logs::EVENT_GONE, 0)
+            },
+            Op::ClearSrcOlder(src, secs) => {
+                for i in 0..self.events.len() {
+                    if let (Some(seq), Some(b)) =
+                        (self.events.seq(i), self.events.read(&self.f, i))
+                    {
+                        if b[logs::EVENT_GONE] != 0
+                            && logs::event_decode(&b, 0).src == src
+                            && self.events.ago(&b, self.clock()) != ferrite_app::data::AGO_UNKNOWN
+                            && self.events.ago(&b, self.clock()) >= secs
+                        {
+                            self.events.mark(&self.f, seq, logs::EVENT_GONE, 0)?;
+                        }
+                    }
+                }
+                Ok(())
+            },
             Op::ClearHeard => self.heard.clear(&self.f), // APRS-4: the stored rows too
             // APRS-46, INBOX-7.1: each unread message to us read, and its log entry (among the last 64) with it.
             Op::MessagesReadAll => {
@@ -2587,13 +2606,25 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.events.len()
     }
     fn event(&self, i: u16) -> Option<Event> {
-        self.events.read(&self.f, i).map(|b| logs::event_decode(&b, self.events.ago(&b, self.clock())))
+        self.events.read(&self.f, i)
+            .filter(|b| b[logs::EVENT_GONE] != 0)
+            .map(|b| logs::event_decode(&b, self.events.ago(&b, self.clock())))
     }
     fn event_seq(&self, i: u16) -> Option<u32> {
         self.events.seq(i)
     }
     fn event_head(&self, i: u16) -> Option<ferrite_app::data::EventHead> {
         let b = self.events.head(&self.f, i)?;
+        // A deleted event must not appear in Pager or the event log.
+        let seq = self.events.seq(i)?;
+        let mut gone = [0u8; 1];
+        self.f.read(
+            self.events.addr(seq) + logs::EVENT_GONE as u32,
+            &mut gone,
+        ).ok()?;
+        if gone[0] == 0 {
+            return None;
+        }
         let src = ferrite_app::data::Src::ALL[(b[11] as usize).min(ferrite_app::data::Src::ALL.len() - 1)];
         Some(ferrite_app::data::EventHead { src, part: logs::part(b[logs::EV_FLAGS]) & 3 != 0, unread: b[10] == 0xFF })
     }

@@ -1375,6 +1375,8 @@ fn save_buffer_fits_the_payload() {
         c.0
     };
     let mut a = app();
+    println!("VDP_PAYLOAD_EXACT={}", len(&a));
+    println!("VDP_SAVE_LEN={}", SAVE_LEN);
     assert_eq!(len(&a), SAVE_LEN, "settings::SAVE_LEN is the payload's length");
     // other values, the same length
     a.settings_mut().callsign = ferrite_app::settings::Text(*b"VA7TST\0\0\0\0");

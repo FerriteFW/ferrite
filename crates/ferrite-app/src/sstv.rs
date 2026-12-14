@@ -65,6 +65,10 @@ pub struct SstvState {
     /// header's lines are written through the store's queue after its last rows. Slot 0 when none (slot 0 is a
     /// picture to send, never received into).
     pub ended: (u8, u16),
+    /// Ouverture automatique depuis un satellite.
+    pub auto: u32,
+    /// Fin de la derniere image automatique.
+    pub auto_end: u32,
 }
 
 impl SstvState {
@@ -356,5 +360,64 @@ impl App {
         let Some(t) = self.sstv.tx.take() else { return };
         let (head, body) = sent_toast(t.vis, whole);
         self.show_toast(head, body, false);
+    }
+}
+
+/// Delai sans image apres detection du signal.
+pub const AUTO_NONE_MS: u32 = 5_000;
+
+/// Delai d'affichage apres reception.
+pub const AUTO_SHOW_MS: u32 = 10_000;
+
+impl App {
+    pub fn sat_sstv_watch(&self) -> bool {
+        !self.sstv.open
+            && !self.low_power()
+            && self.sat_listening().is_some()
+    }
+
+    pub fn sat_sstv_leader(&mut self, _st: &impl ChannelStore) {
+        if !self.sat_sstv_watch()
+            || !matches!(self.screen, crate::Screen::Sat(_))
+            || self.radio.keyed.is_some()
+        {
+            return;
+        }
+
+        self.open(crate::screens::nav::Dest::Sstv);
+        self.sstv.auto = self.now.max(1);
+        self.sstv.auto_end = 0;
+        self.show_toast(b"SSTV", b"a picture is coming", false);
+    }
+
+    pub(crate) fn sat_sstv_tick(&mut self, st: &impl ChannelStore) {
+        if self.sstv.auto == 0 {
+            return;
+        }
+
+        if !self.sstv.open
+            || !matches!(self.screen, crate::Screen::Sstv(_))
+            || self.sstv.send.is_some()
+            || self.sstv.tx.is_some()
+        {
+            self.sstv.auto = 0;
+            return;
+        }
+
+        if self.sstv.rx.is_some() {
+            return;
+        }
+
+        let (since, wait) = if self.sstv.auto_end != 0 {
+            (self.sstv.auto_end, AUTO_SHOW_MS)
+        } else {
+            (self.sstv.auto, AUTO_NONE_MS)
+        };
+
+        if self.now.wrapping_sub(since) >= wait {
+            self.sstv.auto = 0;
+            self.sstv_close(st);
+            self.back();
+        }
     }
 }

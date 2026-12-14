@@ -95,7 +95,7 @@ pub fn follow(app: &mut App, rx: u8) {
     g.owner = g.owner.filter(|&s| open(s)).or(first);
     app.group_watch = Some(g);
     let Some(s) = g.owner else { return };
-    if s != app.active && app.screen == crate::screens::Screen::Home && app.radio.keyed.is_none() && !(0..2).any(|p| app.keys.is_held(crate::Key::Ptt(p))) {
+    if s != app.active && matches!(app.screen, crate::screens::Screen::Home) && app.radio.keyed.is_none() && !(0..2).any(|p| app.keys.is_held(crate::Key::Ptt(p))) {
         app.active = s;
         app.out.push(RadioCmd::Active(s));
     }

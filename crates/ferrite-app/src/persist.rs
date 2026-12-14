@@ -192,7 +192,7 @@ macro_rules! settings_fields {
             msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el,
             decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
-            tx_hpf, preemph, rx_hpf, deemph,
+            tx_hpf, preemph, rx_hpf, deemph, meter_style, tx_view, iss_auto, popup_s, auto_sat, auto_sstv,
         } }
     };
 }
@@ -696,7 +696,10 @@ mod tests {
     /// (DEC-23), the ACARS frequency (ACARS-3) and the tool to reopen (BOOT-19); then 0 7 1 2's colour (DISP-18.2); then 0 7 3 4's airband
     /// display (VFO-18.3); then the e-mail's characters 21 to 40 (SETUP-11, ferrite#378); then 0 7 5 7's talk
     /// permit (TONE-21); then PTT B, Dim and the audio filters (KEY-7.7, DISP-15.8, SND-15), last.
-    const AFTER_SPARE: usize = 28 + EMAIL_MORE + PERMIT_BYTES + KEYS_DIM_AF_BYTES;
+    const VDP_SETTINGS_BYTES: usize = 9;
+    const AFTER_SPARE: usize =
+        28 + EMAIL_MORE + PERMIT_BYTES
+        + KEYS_DIM_AF_BYTES + VDP_SETTINGS_BYTES;
 
     /// The bytes of the e-mail's rest at the record's end (SETUP-11, ferrite#378).
     const EMAIL_MORE: usize = 20;
@@ -712,7 +715,7 @@ mod tests {
         a.set_owner_line(2, b"va7fer@example.org12"); // 20: the most a 0.9.9 radio held
         let mut v = Vec2(std::vec::Vec::new());
         a.save(&mut v);
-        let old = &v.0[..v.0.len() - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES]; // as the firmware before this saved it
+        let old = &v.0[..v.0.len() - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES]; // as the firmware before this saved it
         let mut b = Settings::DEFAULT;
         b.load(&mut SliceSource(old));
         assert_eq!(b, a, "the old record's card loads unchanged");
@@ -756,7 +759,7 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (true, 1, 1));
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 8 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour, airband display, e-mail's rest or talk permit
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 8 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour, airband display, e-mail's rest or talk permit
         assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (false, 2, 0));
     }
 
@@ -824,7 +827,7 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert!(b.air_freq, "saved and loaded");
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 1 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // before 0 7 3 4's byte
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 1 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES])); // before 0 7 3 4's byte
         assert!(!old.air_freq, "an older record shows the channel names");
         assert_eq!(old.theme_color, 2, "the settings before it load as saved");
     }
@@ -839,11 +842,11 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert_eq!((b.theme, b.theme_color), (ferrite_ui::theme::COLOR, 5), "saved and loaded");
         let mut old = Settings { theme_color: 3, ..Settings::DEFAULT };
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // before 0 7 1 2's byte
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES])); // before 0 7 1 2's byte
         assert_eq!(old.theme_color, 3, "an older record leaves the colour as it was (Phosphor, the default, at power-on)");
         assert_eq!(old.theme, ferrite_ui::theme::COLOR, "the settings before it load as saved");
         let mut fresh = Settings::DEFAULT;
-        fresh.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES]));
+        fresh.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES]));
         assert_eq!(fresh.theme_color, 0, "from the defaults: Phosphor");
         let mut b = Settings { theme_color: crate::settings::COLORS.len() as u8, ..Settings::DEFAULT };
         b.sanitize();
@@ -861,7 +864,7 @@ mod tests {
             a.save(&mut v);
             let mut b = Settings::DEFAULT;
             b.mic_v2 = false; // as the store's loader sets it
-            b.load(&mut SliceSource(&v.0[..v.0.len() - 6 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // before `mic_v2`, 0 4 2 5's speed, the ACARS frequency, the resumed tool, the colour, the airband display, the e-mail's rest and the talk permit or talk permit
+            b.load(&mut SliceSource(&v.0[..v.0.len() - 6 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES - VDP_SETTINGS_BYTES])); // before `mic_v2`, 0 4 2 5's speed, the ACARS frequency, the resumed tool, the colour, the airband display, the e-mail's rest and the talk permit or talk permit
             b.mic_upgrade();
             assert_eq!((b.mic_gain, b.mic_v2), (want, true), "old record at {stored}");
         }

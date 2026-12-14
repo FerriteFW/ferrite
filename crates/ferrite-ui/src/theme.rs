@@ -462,3 +462,73 @@ mod tests {
         assert_eq!(cyber(other), other);
     }
 }
+
+/// VDP: couleurs progressives du S-metre.
+/// Actif uniquement avec le theme sombre.
+pub fn tricolour(i: u8) -> Option<u16> {
+    if get() != DARK {
+        return None;
+    }
+
+    let (r, g, b) = match i {
+        0..=10 => (0x2E, 0xD0, 0x5A),
+        11..=16 => (0xE8, 0xE0, 0x30),
+        17..=18 => (0xFF, 0x9A, 0x2E),
+        _ => (0xFF, 0x4A, 0x3C),
+    };
+
+    Some(
+        (((r as u16) >> 3) << 11)
+        | (((g as u16) >> 2) << 5)
+        | ((b as u16) >> 3)
+    )
+}
+
+
+/// VDP : reconnaitre les couleurs reservees aux themes.
+pub fn is_token(c: u16) -> bool {
+    base(c) != c || day(c) != c || cyber(c) != c
+}
+
+
+/// VDP : conserver les couleurs propres aux cadrans.
+pub fn raw(c: u16) -> u16 {
+    if is_token(c) {
+        let d = c ^ 0x0020;
+        if is_token(d) {
+            c ^ 0x0040
+        } else {
+            d
+        }
+    } else {
+        c
+    }
+}
+
+
+// VDP THM-3 : etat du S-metre multicolore.
+#[cfg(not(any(test, feature = "std")))]
+static MIX: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(any(test, feature = "std"))]
+std::thread_local! {
+    static MIX: core::cell::Cell<bool> =
+        const { core::cell::Cell::new(false) };
+}
+
+pub fn set_mix(on: bool) {
+    #[cfg(not(any(test, feature = "std")))]
+    MIX.store(on, core::sync::atomic::Ordering::Relaxed);
+
+    #[cfg(any(test, feature = "std"))]
+    MIX.with(|c| c.set(on));
+}
+
+pub fn mix() -> bool {
+    #[cfg(not(any(test, feature = "std")))]
+    return MIX.load(core::sync::atomic::Ordering::Relaxed);
+
+    #[cfg(any(test, feature = "std"))]
+    MIX.with(|c| c.get())
+}

@@ -222,7 +222,7 @@ fn is_distress(e: &Event) -> bool {
 fn title(e: &Event, b: &mut Buf<24>, row: bool) {
     b.clear();
     match e.src {
-        Src::Aprs | Src::Ais | Src::Gps => b.push(e.name.as_bytes()),
+        Src::Aprs | Src::Ais | Src::Gps | Src::Sonde => b.push(e.name.as_bytes()),
         Src::Pocsag if !e.name.is_empty() => b.push(e.name.as_bytes()),
         Src::Pocsag => {
             let _ = if row { uwrite!(b, "{}", e.id) } else { uwrite!(b, "Capcode {}", e.id) };
@@ -404,6 +404,11 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
             add("Waypoint", e.name.as_bytes());
             add("Arrival", e.text.as_bytes());
         }
+        Src::Sonde => {
+            add("Serial", e.name.as_bytes());
+            add("Height", ferrite_ui::v!(b, "{} m", e.x));
+            add("Climb", e.text.as_bytes());
+        }
     }
     if let Some(p) = e.pos {
         let mut pb = Buf::<32>::new();
@@ -470,6 +475,7 @@ impl Event {
             Src::Dtmf => b"DTMF sequence",
             Src::Selcall => b"Selcall",
             Src::Gps => b"Waypoint arrival",
+            Src::Sonde => b"Radiosonde (RS41)",
         }
     }
 }

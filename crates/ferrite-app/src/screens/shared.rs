@@ -933,3 +933,27 @@ mod mix_tests {
         distinct(&[Mix::new().all(&hints[..1]).get(), Mix::new().all(&hints).get(), Mix::new().all(&hints[..0]).get()]);
     }
 }
+
+
+/// VDP TONE-ID : tonalite CTCSS/DCS entendue sur un slot.
+pub(crate) fn heard_chip(
+    lv: &ferrite_core::msg::SlotLive
+) -> Option<(ferrite_ui::text::Buf<16>, u16)> {
+    use ferrite_ui::gfx::{GREEN, SUB};
+    use ferrite_ui::text::Buf;
+
+    if lv.heard_tone == 0 {
+        return None;
+    }
+
+    let mut t = Buf::<16>::new();
+    crate::slot::tone_text(lv.heard_tone, &mut t);
+
+    let b = Buf::<16>::from(
+        t.as_bytes()
+            .strip_prefix(b"T ")
+            .unwrap_or(t.as_bytes())
+    );
+
+    Some((b, if lv.squelch_open { GREEN } else { SUB }))
+}

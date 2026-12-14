@@ -7,13 +7,14 @@
 //! the pictures; this page opens it, and hold OK tunes the active slot to the ISS's SSTV downlink first.
 
 use super::lists::*;
-use super::shared::{Mix, ARROWS_LR, R_ROW};
+use super::shared::{Mix, R_ROW};
 use ferrite_ui::gfx::Gfx;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::Src;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
+use crate::hints;
 use ferrite_core::freq::Freq10;
 use ferrite_core::keys::Key;
 use ferrite_ui::panel::Panel;
@@ -161,6 +162,7 @@ impl App {
                     x: f.alt_m.clamp(0, 65_535) as u16,
                     y: f.climb_cms as u16,
                     pos: Some(crate::data::Pos { lat: f.lat_e7, lon: f.lon_e7 }),
+                    part: 0,
                     name: Buf::from(&f.serial[..]),
                     text: Buf::from(text.as_bytes()),
                 });
@@ -184,6 +186,8 @@ const METER_ROW: usize = ROWS2 as usize;
 pub struct Decode {
     pub mode: u8,
 }
+
+super::shared::mix_fields!(Decode { mode });
 
 impl View for Decode {
     fn name(self) -> &'static str {
@@ -318,9 +322,9 @@ impl View for Decode {
 
     fn hints(self, _app: &App) -> Hints {
         if self.mode == SONDE {
-            Hints::new(&[(super::shared::ARROWS_UD, "Type"), ("*", "Modem"), ("Hold OK", "Next")])
+            hints!("UP/DOWN" "Type", "*" "Modem", "Hold OK" "Next")
         } else {
-            Hints::new(&[(ARROWS_LR, "Mode"), ("Hold OK", "ISS"), ("BACK", "Back")])
+            hints!("LEFT/RIGHT" "Mode", "Hold OK" "ISS", "BACK" "Back")
         }
     }
 }
@@ -375,7 +379,7 @@ fn sonde_page(app: &mut App, lcd: &mut impl Panel, data: &dyn crate::data::Data,
                 Some(h) => {
                     let (m, deg) = dist_bearing(h, crate::data::Pos { lat, lon });
                     let mut d = Buf::<12>::new();
-                    dist_text(m, &mut d);
+                    dist_text(m, app.set.units, &mut d);
                     t.set(d.as_bytes());
                     let _ = uwrite!(r, "{}\u{b0} {}", deg, compass_name(deg));
                 }
@@ -402,5 +406,23 @@ fn sonde_page(app: &mut App, lcd: &mut impl Panel, data: &dyn crate::data::Data,
         } else {
             app.empty(lcd, b"Not in 400-406 MHz", b"Hold OK: 402.700, then the next");
         }
+    }
+}
+
+
+impl super::shared::MixIn for SondeView {
+    fn mix(&self, m: super::shared::Mix) -> super::shared::Mix {
+        m.h(&self.at)
+            .h(&self.freq)
+            .h(&self.count)
+            .h(&self.bad)
+            .h(&self.temp)
+            .h(&self.top)
+            .h(&self.burst)
+            .h(&self.variant)
+            .h(&self.syncs)
+            .h(&self.dones)
+            .h(&self.audio)
+            .h(&self.kind)
     }
 }

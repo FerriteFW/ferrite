@@ -293,6 +293,7 @@ struct Radio {
     active: u8,
     /// The watch set from the UI, a bit per slot.
     watch_set: u8,
+    keep_first: bool,
     watcher: Watch,
     hop: Hop,
     scans: [Scan; SLOTS],
@@ -970,6 +971,7 @@ pub async fn task() {
         slots: [SlotRx::DEFAULT; SLOTS],
         active: 0,
         watch_set: 0,
+        keep_first: false,
         watcher: Watch::new(),
         hop: Hop::new(),
         scans: [Scan::new(); SLOTS],

@@ -1375,3 +1375,26 @@ mod tests {
         assert_eq!(m(14_500_049, false), "145.000");
     }
 }
+
+
+/// VDP SAT-ALT : altitude en km et vitesse orbitale en km/h.
+/// Approximation pour une orbite circulaire.
+pub fn height_speed(l: &ferrite_core::sat::look::Look) -> (u32, u32) {
+    use ferrite_core::sat::fmath::{rad, sin, sqrt};
+
+    const RE: f32 = 6371.0;
+    const MU: f32 = 398_600.44;
+
+    let r = sqrt(
+        RE * RE
+        + l.range * l.range
+        + 2.0 * RE * l.range * sin(rad(l.el))
+    );
+
+    let alt = (r - RE).max(0.0);
+
+    (
+        alt as u32,
+        (sqrt(MU / r) * 3600.0) as u32
+    )
+}

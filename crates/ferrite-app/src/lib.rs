@@ -32,6 +32,7 @@ pub mod chanscan;
 pub mod chfield;
 pub mod data;
 pub mod gpsdata;
+pub mod groupwatch;
 pub mod keys;
 pub mod lights;
 pub mod local;
@@ -474,6 +475,8 @@ pub struct App {
     scan_hit: [Freq10; SLOTS],
     /// Slots with monitor latched (SIDE1 tap): MON on the card.
     pub(crate) monitor: u8,
+    pub(crate) group_watch: Option<groupwatch::GroupWatch>,
+    pub(crate) sonde: screens::decode::SondeView,
     /// SQL-9.1: the slot (plus 1; 0 none) whose squelch SIDE1 held alone opened, closed when SIDE1 is let go.
     pub(crate) mon_held: u8,
     /// Quick mute (\* on home, HOME-15): slots received but never heard, a bit per slot. RAM only.
@@ -628,6 +631,8 @@ impl App {
             heard: [0; SLOTS],
             last_rx: (0xFF, 0, 0, i16::MIN),
             monitor: 0,
+            group_watch: None,
+            sonde: screens::decode::SondeView::default(),
             mon_held: 0,
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
@@ -1505,6 +1510,7 @@ impl App {
         local::tick(self, store); // CHAN-34: before anything steps through a slot's zone
         // Channel scans in the Radio task: their set going out, and the frequencies it asks for.
         chanscan::feed(self, store);
+        groupwatch::tick(self);
         chanscan::answer(self, live, store);
         self.lights_tick(now, live);
         self.lpm_tick(); // PWR-24
@@ -1609,6 +1615,7 @@ impl App {
         self.aprs_tick(store.data());
         self.radio_tick(live);
         self.sat_tick(); // SAT-6, SAT-8, SAT-12
+        self.sat_sstv_tick(store);
         self.screen.tick(self, live);
         self.remote_tick(now, store); // LINK-20: after the screen's own unkeys (TX-30, the Radio task's stops)
         self.remote_keys_tick(now, store); // LINK-19: a remote long press let go on time

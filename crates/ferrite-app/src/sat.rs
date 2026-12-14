@@ -123,6 +123,42 @@ impl App {
     }
 
     /// SAT-22: the pass list's minimum elevation, whole degrees.
+
+    /// VDP: APRS sur le downlink satellite.
+    pub fn sat_aprs_wanted(&self) -> bool {
+        !self.low_power()
+            && self.sat_open()
+            && self.radio.mode == crate::screens::activity::Mode::Sat
+            && self.sat.sent.0 != ferrite_core::msg::SAT_IDLE
+            && self.sat_cur().is_some()
+    }
+
+    /// VDP: frequence du downlink avec correction Doppler.
+    pub fn sat_down(&self) -> Freq10 {
+        self.sat.sent.0
+    }
+
+    /// VDP: frequence satellite actuellement ecoutee.
+    pub(crate) fn sat_listening(&self) -> Option<Freq10> {
+        (
+            self.sat_open()
+                && self.radio.mode == crate::screens::activity::Mode::Sat
+                && self.sat.sent.0 != ferrite_core::msg::SAT_IDLE
+                && self.sat.sent.0 != 0
+                && self.sat_cur().is_some()
+        )
+            .then_some(self.sat.sent.0)
+    }
+
+    /// VDP: retrouver ISS dans la liste satellite.
+    pub(crate) fn iss_index(&self) -> Option<u8> {
+        let d = self.sat_data();
+        (0..d.sats()).find(|&i| {
+            d.sat(i)
+                .is_some_and(|sat| sat.name.starts_with(b"ISS"))
+        })
+    }
+
     pub(crate) fn min_el(&self) -> u8 {
         crate::settings::SAT_MIN_EL[self.set.sat_min_el as usize % crate::settings::SAT_MIN_EL.len()]
     }

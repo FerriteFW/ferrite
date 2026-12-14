@@ -185,6 +185,7 @@ impl Radio {
             | RadioCmd::ScanEntryTx { .. } => {}
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
+            RadioCmd::KeepFirst(on) => self.keep_first = on,
             RadioCmd::Awake(m) => self.keep = m,
             RadioCmd::AprsSlot(m) => {
                 // APRS-55: a slot that gains or loses APRS retunes, for the receive set-up (the unkey retunes anyway).

@@ -1698,7 +1698,7 @@ fn night_red_quick_list_shows_the_selection() {
     compose_to(&mut t);
     t.draw();
     let (sel, other) = (ground(&t, 0), ground(&t, 1));
-    assert_eq!(ferrite_ui::theme::get(), ferrite_ui::theme::MARINE);
+    assert_eq!(ferrite_ui::theme::get(), ferrite_ui::theme::NIGHT_RED);
     assert_ne!(sel, other, "the selected row stands out");
 }
 

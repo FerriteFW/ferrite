@@ -290,7 +290,7 @@ impl Scan {
         self.st = match self.st {
             St::Step(_) => St::Step(now),
             St::Confirm(_) => St::Confirm(now),
-            St::Hit(t0, dropped) => St::Hit(t0, dropped.map(|_| now)),
+            St::Hit(dropped) => St::Hit(dropped.map(|_| now)),
             St::Off => St::Off,
         };
     }

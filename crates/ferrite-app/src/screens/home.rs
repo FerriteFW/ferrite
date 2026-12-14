@@ -498,9 +498,14 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         let pw = pwb.as_bytes();
         let pw_w = text4_width(pw, &UI_12);
         let pc = if next_here { if k.next_warn { AMBER } else { VIOLET } } else { SUB };
-        if let Some(clear) = app.dirty_shape(R_FREQ + p, Mix::new().h(&f).h(&k.right).h(&k.countdown).h(&rc).h(&1u8).get(), true) {
+        let named = k.holder == Holder::Pager && app.set.pager_name;
+        if let Some(clear) = app.dirty_shape(R_FREQ + p, Mix::new().h(&f).h(&k.right).h(&k.countdown).h(&rc).h(&1u8).h(&named).get(), true) {
             redraw_box!(clear, lcd, (15, y + 24, 211, 26, SURFACE), {
-                w::freq(lcd, 15, 130, y + 45, f, &DIG_26, &DIG_17, TEXT, SUB, SURFACE);
+                if named {
+                    w::field(lcd, 15, 115, y + 24, y + 50, y + 45, b"POCSAG", const { &w::st(&UI_15B, TEXT, SURFACE, Align::Left) });
+                } else {
+                    w::freq(lcd, 15, 130, y + 45, f, &DIG_26, &DIG_17, TEXT, SUB, SURFACE);
+                }
                 if k.countdown {
                     // Two lines: a small "Beacon in" over the countdown, bold, in C's colour.
                     w::field(lcd, 150, 76, y + 24, y + 34, y + 33, b"Beacon in", const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
@@ -608,6 +613,12 @@ impl View for Home {
                 // the shortcuts that don't touch the slot (scope, watch) still run, and power, which is the APRS
                 // power there (APRS-19.1)
                 (Key::Digit(1 | 2 | 4), Long) => {}
+                (Key::VfoMem, Short) if app.aprs_holder() == Some(crate::aprs::Holder::Pager) => {
+                    app.set.pager_name = !app.set.pager_name;
+                    let shown: &[u8] = if app.set.pager_name { b"Shows POCSAG" } else { b"Shows the frequency" };
+                    app.show_toast(b"Slot C", shown, false);
+                    return;
+                }
                 // MENU-34: hold ABC on the APRS slot opens its quick page, whatever holds C
                 (Key::Slot, Long) => return app.open_screen(super::qgrid::Page::Aprs.screen()),
                 // APRS-17.8: hold V/M on the APRS slot sends a beacon (a hold, so a bump never transmits)

@@ -192,7 +192,7 @@ macro_rules! settings_fields {
             msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el,
             decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
-            tx_hpf, preemph, rx_hpf, deemph, meter_style, tx_view, iss_auto, popup_s, auto_sat, auto_sstv, page_ttl, smeter_mix,
+            tx_hpf, preemph, rx_hpf, deemph, meter_style, tx_view, iss_auto, popup_s, auto_sat, auto_sstv, page_ttl, smeter_mix, pager_name,
         } }
     };
 }
@@ -540,6 +540,25 @@ mod tests {
     use super::*;
     use crate::sample::Sample;
 
+
+    #[test]
+    fn pager_name_round_trip() {
+        for named in [false, true] {
+            let a = Settings {
+                pager_name: named,
+                ..Settings::DEFAULT
+            };
+
+            let mut data = Vec2(std::vec::Vec::new());
+            a.save(&mut data);
+
+            let mut b = Settings::DEFAULT;
+            b.load(&mut SliceSource(&data.0));
+
+            assert_eq!(b.pager_name, named);
+        }
+    }
+
     struct Vec2(std::vec::Vec<u8>);
     impl Sink for Vec2 {
         fn put(&mut self, b: &[u8]) {
@@ -696,7 +715,7 @@ mod tests {
     /// (DEC-23), the ACARS frequency (ACARS-3) and the tool to reopen (BOOT-19); then 0 7 1 2's colour (DISP-18.2); then 0 7 3 4's airband
     /// display (VFO-18.3); then the e-mail's characters 21 to 40 (SETUP-11, ferrite#378); then 0 7 5 7's talk
     /// permit (TONE-21); then PTT B, Dim and the audio filters (KEY-7.7, DISP-15.8, SND-15), last.
-    const VDP_SETTINGS_BYTES: usize = 11;
+    const VDP_SETTINGS_BYTES: usize = 12;
     const AFTER_SPARE: usize =
         28 + EMAIL_MORE + PERMIT_BYTES
         + KEYS_DIM_AF_BYTES + VDP_SETTINGS_BYTES;

@@ -498,6 +498,8 @@ pub enum Op {
     DeleteEvent(u32),
     /// Delete events from one source older than a given age in seconds.
     ClearSrcOlder(Src, u32),
+    /// Delete every event from one source, including unknown ages.
+    ClearSrc(Src),
     /// APRS-46: every message to us read (and its log entry, INBOX-7.1); every message gone, both ways.
     MessagesReadAll,
     /// LINK-52.1: every unread message to us from this station (any case) read, and its log entry (INBOX-7.1).

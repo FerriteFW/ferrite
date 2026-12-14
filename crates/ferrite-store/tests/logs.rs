@@ -1109,3 +1109,62 @@ fn vdp_auto_delete_keeps_unknown_age() {
     let s = cycle(s);
     assert!(s.event(0).is_some(), "deletion survived restart");
 }
+
+/// VDP: ClearSrc removes every POCSAG event, including unknown ages,
+/// without touching events from other sources.
+#[test]
+fn vdp_clear_src_pocsag_preserves_other_sources() {
+    let s = mount(SimFlash::new());
+
+    assert!(s.log(&ev(Src::Pocsag, 101)));
+    assert!(s.log(&ev(Src::Aprs, 102)));
+    assert!(s.log(&ev(Src::Pocsag, 103)));
+    assert!(s.log(&ev(Src::Dsc, 104)));
+
+    let s = cycle(s);
+
+    assert!(s.request(Op::ClearSrc(Src::Pocsag)));
+
+    for i in 0..s.events() {
+        if let Some(e) = s.event(i) {
+            assert_ne!(e.src, Src::Pocsag);
+        }
+    }
+
+    assert!(s.event(0).is_some());
+    assert!(s.event(2).is_some());
+
+    let s = cycle(s);
+
+    for i in 0..s.events() {
+        if let Some(e) = s.event(i) {
+            assert_ne!(e.src, Src::Pocsag);
+        }
+    }
+}
+
+/// VDP: ClearSrc deletes every part of a long POCSAG page.
+#[test]
+fn vdp_clear_src_long_page_all_parts() {
+    let s = mount(SimFlash::new());
+
+    let text: Vec<u8> = (0..240usize)
+        .map(|i| b'a' + (i % 26) as u8)
+        .collect();
+
+    log_long_page(&s, &mut app(), 1_234_567, &text);
+
+    assert_eq!(s.events(), 4);
+
+    assert!(s.request(Op::ClearSrc(Src::Pocsag)));
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} still visible");
+    }
+
+    let s = cycle(s);
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} survived restart");
+    }
+}

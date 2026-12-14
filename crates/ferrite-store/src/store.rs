@@ -1842,7 +1842,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
             Op::AcarsOwn(_) => true,
             Op::PagerName(i, _) => i < ferrite_app::pager::NAMES,
-            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::DeleteEvent(_) | Op::ClearSrcOlder(..) | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
+            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::DeleteEvent(_) | Op::ClearSrcOlder(..) | Op::ClearSrc(_) | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
             _ => return self.sat_accepts(op),
         })
@@ -1931,6 +1931,22 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::ClearLog => self.events.clear(&self.f),
             Op::DeleteEvent(seq) => {
                 self.events.mark(&self.f, seq, logs::EVENT_GONE, 0)
+            },
+            Op::ClearSrc(src) => {
+                for i in 0..self.events.len() {
+                    if let (Some(seq), Some(b)) =
+                        (self.events.seq(i), self.events.read(&self.f, i))
+                    {
+                        if b[logs::EVENT_GONE] != 0
+                            && logs::event_decode(&b, 0).src == src
+                        {
+                            self.events.mark(
+                                &self.f, seq, logs::EVENT_GONE, 0
+                            )?;
+                        }
+                    }
+                }
+                Ok(())
             },
             Op::ClearSrcOlder(src, secs) => {
                 for i in 0..self.events.len() {

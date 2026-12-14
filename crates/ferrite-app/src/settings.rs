@@ -442,6 +442,7 @@ pub struct Settings {
     pub auto_sat: u32,
     pub auto_sstv: bool,
     pub page_ttl: u8,
+    pub pager_name: bool,
 }
 
 /// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
@@ -737,6 +738,7 @@ impl Settings {
         auto_sat: 25544,
         auto_sstv: false,
         page_ttl: 4,
+        pager_name: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

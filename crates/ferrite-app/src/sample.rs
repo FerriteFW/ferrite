@@ -773,6 +773,19 @@ impl Data for Sample {
                     true
                 }
             }
+            Op::ClearSrc(src) => {
+                let mut ok = true;
+                for i in 0..self.events() {
+                    if self.event(i).is_some_and(|e| e.src == src) {
+                        if let Some(seq) = self.event_seq(i) {
+                            if !self.request(Op::DeleteEvent(seq)) {
+                                ok = false;
+                            }
+                        }
+                    }
+                }
+                ok
+            }
             Op::ClearSrcOlder(src, secs) => {
                 let mut ok = true;
                 for i in 0..self.events() {

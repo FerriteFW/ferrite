@@ -212,3 +212,48 @@ fn drawn_where_the_readback_says() {
         assert!(t.lcd.texts.iter().any(|x| *x == want(0)), "layout {layout}: {:?}", t.lcd.texts);
     }
 }
+
+#[test]
+fn vdp_activity_ctcss_distance_power() {
+    let mut t = T::new(2);
+
+    t.app.slots[1].cfg_mut().rx_tone = 1000;
+
+    let mut live = LiveAll::default();
+    live.slots[1].heard_tone = 885;
+    live.slots[1].squelch_open = true;
+
+    t.app.tick(t.t + 200, &live, &t.st);
+    t.app.render(
+        &mut t.lcd,
+        &live,
+        &Device::default(),
+        &t.st,
+    );
+
+
+    // Capture the framebuffer already rendered by the test.
+    t.lcd.fb.write_ppm(
+        std::path::Path::new(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../target/vdp-activity-ctcss-distance.ppm"
+            )
+        )
+    ).unwrap();
+
+    let texts = &t.lcd.texts;
+
+    for expected in ["100.0", "88.5", "km"] {
+        assert!(
+            texts.iter().any(|s| s.contains(expected)),
+            "{expected} missing: {texts:?}"
+        );
+    }
+
+    assert!(
+        texts.iter().any(|s| ["No TX", "Low", "Mid", "High"]
+            .iter().any(|p| s.contains(p))),
+        "Power missing: {texts:?}"
+    );
+}

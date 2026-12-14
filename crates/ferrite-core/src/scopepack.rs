@@ -1,6 +1,8 @@
 //! Encodage compact des informations Scope.
 
-pub const BAR_COUNTS: [u8; 6] = [4, 30, 56, 60, 120, 240];
+#[used]
+#[unsafe(link_section = ".rodata.scopepack")]
+pub static BAR_COUNTS: [u8; 6] = [4, 30, 56, 60, 120, 240];
 
 pub fn pack(index: u16, open: bool, bars: u8) -> Option<u16> {
     if index > 258 {

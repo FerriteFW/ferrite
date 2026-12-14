@@ -460,8 +460,6 @@ struct ScopeRun {
     /// Listening on a frequency (SCOPE-11) instead of sweeping; its demod (0 FM, 1 NFM, 2 AM).
     listen: Freq10,
     mode: u8,
-    /// Recherche automatique CTCSS/DCS pendant l'ecoute Scope.
-    search: ferrite_core::tonesearch::Search,
     /// Home's strip (MODE-5, decision 115): the slot whose own frequency it looks at between points, and holds on
     /// while a carrier is there (`listen` set to it); the waits left on that frequency in a look, the points
     /// since the last look, and the closed polls in a row while held.

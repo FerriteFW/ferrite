@@ -37,7 +37,6 @@ impl Radio {
             started: now_ms() as u32,
             listen: 0,
             mode: 0,
-            search: ferrite_core::tonesearch::Search::new(),
             home,
             look: 0,
             since: 0,

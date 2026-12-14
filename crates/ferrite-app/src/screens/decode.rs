@@ -33,9 +33,41 @@ pub const SONDE_GROUP: [Freq10; 9] = [40_270_000, 40_300_000, 40_370_000, 40_410
 
 /// SONDE-1: what the Sondes page shows: the last frame read (and when, the app's ms), its frequency, the frames
 /// read since the page opened, and the modem's frames that didn't read.
+/// RS41: donnees conservees pour l'affichage apres decodage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CompactFix {
+    pub serial: [u8; 8],
+    pub frame: u16,
+    pub pos: bool,
+    pub lat_e7: i32,
+    pub lon_e7: i32,
+    pub alt_m: i32,
+    pub climb_cms: i16,
+    pub speed_cms: u16,
+    pub course: u16,
+    pub sats: u8,
+}
+
+impl From<ferrite_core::sonde::Fix> for CompactFix {
+    fn from(f: ferrite_core::sonde::Fix) -> Self {
+        Self {
+            serial: f.serial,
+            frame: f.frame,
+            pos: f.pos,
+            lat_e7: f.lat_e7,
+            lon_e7: f.lon_e7,
+            alt_m: f.alt_m,
+            climb_cms: f.climb_cms,
+            speed_cms: f.speed_cms,
+            course: f.course,
+            sats: f.sats,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SondeView {
-    pub fix: Option<ferrite_core::sonde::Fix>,
+    pub fix: Option<CompactFix>,
     pub at: u32,
     pub freq: Freq10,
     pub count: u16,
@@ -168,7 +200,7 @@ impl App {
                 });
             }
         }
-        self.sonde = SondeView { fix: Some(f), at: self.now, freq: r.freq, count: self.sonde.count.wrapping_add(1), cal, temp, top, burst, logged, ..self.sonde };
+        self.sonde = SondeView { fix: Some(CompactFix::from(f)), at: self.now, freq: r.freq, count: self.sonde.count.wrapping_add(1), cal, temp, top, burst, logged, ..self.sonde };
         if new {
             self.show_toast(b"RS41", &f.serial, false);
         }

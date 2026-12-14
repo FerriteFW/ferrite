@@ -1148,6 +1148,7 @@ mod aprs_text;
 mod sat;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
+mod decode;
 /// PTT during an SSTV picture going out (SSTV-5.6, TX-24.2).
 mod sstv_ptt;
 /// Power on reopens the tool open at power off (BOOT-19).
@@ -1416,4 +1417,44 @@ fn chip_slots_never_move() {
         assert!(text4_width(s.as_bytes(), &UI_12) <= w - 4, "{s} fits its slot");
     }
     assert!(SLOT_POWER.0 + SLOT_POWER.1 == 226 && SLOT_SHIFT.0 + SLOT_SHIFT.1 < SLOT_POWER.0);
+}
+
+
+#[test]
+fn vdp_ram_diagnostic() {
+    use core::mem::size_of;
+
+    std::println!("===== DIAGNOSTIC RAM VDP =====");
+
+    std::println!("App: {}", size_of::<crate::App>());
+    std::println!("Screen: {}", size_of::<crate::Screen>());
+    std::println!("SatUi: {}", size_of::<crate::sat::SatUi>());
+    std::println!("SstvState: {}", size_of::<crate::sstv::SstvState>());
+    std::println!("GroupWatch: {}", size_of::<crate::groupwatch::GroupWatch>());
+    std::println!("Drawn: {}", size_of::<crate::Drawn>());
+    std::println!("Local: {}", size_of::<crate::local::Local>());
+    std::println!("RadioUi: {}", size_of::<crate::screens::activity::RadioUi>());
+    std::println!("SondeView: {}", size_of::<crate::screens::decode::SondeView>());
+
+    std::println!("Sonde Fix: {}", size_of::<ferrite_core::sonde::Fix>());
+    std::println!("Sonde Calib: {}", size_of::<ferrite_core::sonde::Calib>());
+    std::println!("Option Fix: {}", size_of::<Option<ferrite_core::sonde::Fix>>());
+
+    #[derive(Clone, Copy)]
+    struct CompactFix {
+        serial: [u8; 8],
+        frame: u16,
+        pos: bool,
+        lat_e7: i32,
+        lon_e7: i32,
+        alt_m: i32,
+        climb_cms: i16,
+        speed_cms: u16,
+        course: u16,
+        sats: u8,
+    }
+
+    std::println!("CompactFix: {}", size_of::<CompactFix>());
+    std::println!("Option CompactFix: {}", size_of::<Option<CompactFix>>());
+    std::println!("===== FIN DIAGNOSTIC =====");
 }

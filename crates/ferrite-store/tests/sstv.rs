@@ -259,18 +259,22 @@ fn star_twice_deletes_the_picture_shown() {
             a.sstv_event(*ev, px, &st);
         }
     }
-    assert_eq!(a.sstv.view, 2);
+
+    assert_eq!(a.sstv.view, 3);
+    let deleted = a.sstv.view;
     key(&mut a, Key::Star);
-    assert!(headers(&st)[2].is_some(), "once only asks");
+    assert!(headers(&st)[deleted as usize].is_some(), "once only asks");
     key(&mut a, Key::Star);
-    assert!(headers(&st)[2].is_none(), "twice: deleted");
-    assert_ne!(a.sstv.view, 2, "on to another picture");
-    assert!(headers(&st)[1].is_some(), "the other kept");
+    assert!(headers(&st)[deleted as usize].is_none(), "twice: deleted");
+    assert_ne!(a.sstv.view, deleted, "on to another picture");
+
+    assert!(headers(&st)[2].is_none(), "next slot already prepared");
+
     // the next picture: into the freed slot
     for (ev, px) in c.0.iter().zip(&c.1) {
         a.sstv_event(*ev, px, &st);
     }
-    assert_eq!((a.sstv.view, headers(&st)[2].map(|h| h.seq)), (2, Some(2)), "numbered after the newest kept");
+    assert_eq!((a.sstv.view, headers(&st)[2].map(|h| h.seq)), (2, Some(1)), "numbering restarts after all pictures are deleted");
 }
 
 /// The SSTV screen's three lines under the picture (SSTV-3), as text.

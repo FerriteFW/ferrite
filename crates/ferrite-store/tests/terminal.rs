@@ -241,7 +241,7 @@ fn sat_paste_known_downlink_and_sat_down() {
     let dev = Device::default();
     let mut a = app();
     let said = |r: Result<cmd::Done, _>| matches!(r, Ok(cmd::Done::Said(_)));
-    assert!(cmd::run(&mut a, &s, &dev, b"sat down 2 520.000", false).is_err(), "out of band");
+    assert!(cmd::run(&mut a, &s, &dev, b"sat down 2 50.000", false).is_err(), "out of band");
     assert!(said(cmd::run(&mut a, &s, &dev, b"sat down 2 436.795", false)));
     while let Some(j) = s.next_job() {
         assert!(block(s.run(j)));

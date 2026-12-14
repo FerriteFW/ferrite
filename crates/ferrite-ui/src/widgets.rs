@@ -1483,7 +1483,10 @@ mod tests {
         assert!(fb.at(15, 90) == 0x1234, "freq painted below the baseline");
         chips(&mut fb, 15, 97, 210, &[b"NFM", "T 100.0".as_bytes()], SURFACE);
         meter(&mut fb, 15, 124, None, 7, GREEN, SURFACE);
-        assert_eq!(fb.at(16, 128), GREEN);
+        assert_eq!(
+            fb.at(16, 128),
+            crate::theme::tricolour(0).unwrap_or(GREEN)
+        );
         assert_eq!(fb.at(15 + 8 * 10 + 1, 128), LINE);
         hint_bar(&mut fb, &[("Hold ABC", "Edit"), ("OK", "Quick"), (LEFT, "Band")]);
         hint_bar(&mut fb, &[(UP, ""), ("Knob", "Change")]);

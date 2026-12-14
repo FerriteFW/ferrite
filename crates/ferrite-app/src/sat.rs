@@ -606,3 +606,56 @@ mod tests {
         assert!(u < 43_525_000);
     }
 }
+
+/// SAT-SEED (local build): satellites this build adds by itself when the radio doesn't hold them, for the ones Ferrite
+/// Console's list doesn't carry: the name, the TLE's two lines (refreshed with `sat add`, which keeps the place and
+/// the frequencies) and the receive-only downlink. Added again at the next start if deleted.
+pub const SEEDS: [(&[u8], &[u8], &[u8], Freq10, ferrite_core::sat::Kind); 1] = [(
+    b"UMKA-1",
+    b"1 57172U 23091G   26321.25845180  .00006229  00000-0  27301-3 0  9999",
+    b"2 57172  97.4859  19.3505 0010908 309.6892  50.3381 15.22309176187286",
+    43_762_500,
+    ferrite_core::sat::Kind::Sstv,
+)];
+
+/// SAT-SEED: one step of adding [`SEEDS`] (the store takes one satellite at a time): a seed not held is added in the
+/// first free place with its downlink; one held without any transponder (pasted before this build) gets its
+/// downlink. True when nothing is left to do (or nothing can be: the 32 places full); false to call again later.
+pub fn seed_sats(st: &impl crate::chan::ChannelStore) -> bool {
+    use ferrite_core::sat::{rx_only, tle, Sat, Status};
+    let d = st.data();
+    let held = d.sat_places();
+    for &(name, l1, l2, down, kind) in &SEEDS {
+        let Some(e1) = tle::parse_l1(l1) else { continue };
+        let Some(el) = tle::parse_l2(&e1, l2) else { continue };
+        let id = l1[2..7].iter().filter(|c| c.is_ascii_digit()).fold(0u32, |a, &c| a * 10 + (c - b'0') as u32);
+        let same = (0..32u8).find(|&k| d.sat_rec(k).is_some_and(|x| x.id == id));
+        let (k, s) = match same {
+            Some(k) => {
+                let Some(mut x) = d.sat_rec(k) else { continue };
+                let n = x.ntp as usize;
+                match x.tps[..n].iter().position(|t| t.down == down && t.up == 0) {
+                    // an earlier build's beacon on that downlink: its kind now (SAT-SSTV)
+                    Some(i) if x.tps[i].kind == ferrite_core::sat::Kind::Beacon && kind != x.tps[i].kind => x.tps[i].kind = kind,
+                    Some(_) => continue, // held as it should be: nothing to do
+                    None if n == 0 => (x.tps[0], x.ntp) = (rx_only(down, kind), 1),
+                    None => continue, // other frequencies set (Console's, or by hand): left alone
+                }
+                (k, x)
+            }
+            None => {
+                let Some(k) = (0..32u8).find(|k| held & 1 << k == 0) else { continue };
+                let mut nm = [0u8; 16];
+                nm[..name.len()].copy_from_slice(name);
+                let mut x = Sat { id, name: nm, status: Status::Active, el, ..Default::default() };
+                (x.tps[0], x.ntp) = (rx_only(down, kind), 1);
+                (k, x)
+            }
+        };
+        if !d.sat_stage(&s) || !d.request(crate::data::Op::PutSat(k)) {
+            return false; // busy: next time
+        }
+        return false; // one at a time: the next seed (or the check) next time
+    }
+    true
+}

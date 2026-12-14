@@ -22,6 +22,8 @@ use ferrite_ui::widgets as w;
 pub struct Sstv {
     /// The Send page: the mode picked (an index into [`SEND_MODES`]).
     pub send: Option<u8>,
+    /// Slot awaiting deletion confirmation.
+    pub delete: Option<u8>,
 }
 
 /// The picture area: its top and its height (256 lines at three quarters).
@@ -41,7 +43,7 @@ pub fn open(app: &mut App) -> Screen {
         return app.screen;
     }
     app.sstv_enter();
-    Screen::Sstv(Sstv { send: None })
+    Screen::Sstv(Sstv { send: None, delete: None })
 }
 
 impl Sstv {
@@ -271,9 +273,9 @@ impl View for Sstv {
                 (Key::Right | Key::Down, Short | Repeat) => return self.knob(app, 1, st),
                 (Key::Menu, Short) => {
                     app.sstv_send(SEND_MODES[i as usize % SEND_MODES.len()], if app.sstv.view == VIEW_CARD { TEST_CARD } else { app.sstv.view });
-                    app.screen = Screen::Sstv(Sstv { send: None });
+                    app.screen = Screen::Sstv(Sstv { send: None, delete: None });
                 }
-                (Key::Exit, Short) => app.screen = Screen::Sstv(Sstv { send: None }),
+                (Key::Exit, Short) => app.screen = Screen::Sstv(Sstv { send: None, delete: None }),
                 _ => {}
             }
             return;
@@ -288,7 +290,32 @@ impl View for Sstv {
                 if v != VIEW_CARD && header(st, v).is_none_or(|h| h.lines.is_none()) {
                     return app.show_toast(b"Nothing to send", b"", false);
                 }
-                app.screen = Screen::Sstv(Sstv { send: Some(0) });
+                app.screen = Screen::Sstv(Sstv { send: Some(0), delete: None });
+            }
+            (Key::Star, Short) => {
+                let slot = app.sstv.view;
+                if slot == VIEW_CARD || header(st, slot).is_none() {
+                    app.screen = Screen::Sstv(Sstv { send: None, delete: None });
+                    return;
+                }
+
+                if self.delete == Some(slot) {
+                    if st.data().picture_erase(slot) {
+                        let hs = headers(st);
+                        let mut v = [0u8; SLOTS as usize + 1];
+                        let n = views(&hs, &mut v);
+                        app.sstv.view = v[..n]
+                            .iter()
+                            .copied()
+                            .find(|&s| s != slot)
+                            .unwrap_or(VIEW_CARD);
+                        app.sstv.ver = app.sstv.ver.wrapping_add(1);
+                        app.screen = Screen::Sstv(Sstv { send: None, delete: None });
+                    }
+                } else {
+                    app.screen = Screen::Sstv(Sstv { send: None, delete: Some(slot) });
+                    app.show_toast(b"Delete it?", b"* again", false);
+                }
             }
             (Key::Hash, Short) => app.sstv_force_next(),
             (Key::Exit, Short) => {
@@ -317,7 +344,7 @@ impl View for Sstv {
         // SAT-SSTV : la molette rend le controle a l'utilisateur.
         app.sstv.auto = 0;
         match self.send {
-            Some(i) => app.screen = Screen::Sstv(Sstv { send: Some((i as i32 + d).rem_euclid(SEND_MODES.len() as i32) as u8) }),
+            Some(i) => app.screen = Screen::Sstv(Sstv { send: Some((i as i32 + d).rem_euclid(SEND_MODES.len() as i32) as u8), delete: None }),
             None if app.sstv.tx.is_none() => Self::step_view(app, st, d.signum()),
             None => {}
         }

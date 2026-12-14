@@ -201,3 +201,110 @@ fn sat_paste_through_the_terminal() {
     assert_eq!(s.sat_places(), 1);
     assert!(!cmd::writes(b"sat") && cmd::writes(b"sat add"));
 }
+
+/// SAT-ADD (local build): UmKA-1 pasted as a TLE gets its known downlink (437.625, receive only); `sat down N MHZ`
+/// adds a receive-only downlink to another (out of band refused, the same one twice said, not added).
+#[test]
+fn sat_paste_known_downlink_and_sat_down() {
+    let s = FlashStore::mount(SimFlash::new(), NoData);
+    s.set_deferred(true);
+    let mut b = app();
+    let mut term = Term::new();
+    let mut out = Out(Vec::new());
+    let mut now = 1000u32;
+    let input = concat!(
+        "\r\r:sat add\r",
+        "UMKA-1\r\n",
+        "1 57172U 23091G   26321.25845180  .00006229  00000-0  27301-3 0  9999\r\n",
+        "2 57172  97.4859  19.3505 0010908 309.6892  50.3381 15.22309176187286\r\n",
+        "SO-50\r\n",
+        "1 27607U 02058C   26304.82911449  .00000904  00000-0  12403-3 0  9994\r\n",
+        "2 27607  64.5527  66.1378 0068979 237.1936 122.2515 14.83296838284727\r\n",
+        "end\r\n",
+    );
+    for &c in input.as_bytes() {
+        while !term.ready() {
+            poll(&mut b, &mut term, &s, &mut out, &mut now);
+        }
+        term.feed(&mut b, c, now, &s, &Default::default(), &Default::default());
+        poll(&mut b, &mut term, &s, &mut out, &mut now);
+    }
+    for _ in 0..20 {
+        poll(&mut b, &mut term, &s, &mut out, &mut now);
+    }
+    let shown = String::from_utf8_lossy(&out.0).to_string();
+    assert!(shown.contains("2 applied"), "{}", &shown[shown.len().saturating_sub(600)..]);
+    let u = s.sat_rec(0).unwrap();
+    assert_eq!((u.id, u.ntp), (57_172, 1));
+    assert_eq!((u.tps[0].down, u.tps[0].up, u.tps[0].kind), (43_762_500, 0, ferrite_core::sat::Kind::Sstv));
+    assert_eq!(s.sat_rec(1).unwrap().ntp, 0, "SO-50: none known");
+    let dev = Device::default();
+    let mut a = app();
+    let said = |r: Result<cmd::Done, _>| matches!(r, Ok(cmd::Done::Said(_)));
+    assert!(cmd::run(&mut a, &s, &dev, b"sat down 2 520.000", false).is_err(), "out of band");
+    assert!(said(cmd::run(&mut a, &s, &dev, b"sat down 2 436.795", false)));
+    while let Some(j) = s.next_job() {
+        assert!(block(s.run(j)));
+    }
+    let so = s.sat_rec(1).unwrap();
+    assert_eq!((so.ntp, so.tps[0].down, so.tps[0].up), (1, 43_679_500, 0));
+    assert!(said(cmd::run(&mut a, &s, &dev, b"sat down 2 436.795", false)));
+    while let Some(j) = s.next_job() {
+        assert!(block(s.run(j)));
+    }
+    assert_eq!(s.sat_rec(1).unwrap().ntp, 1, "not twice");
+    // SAT-SSTV: the same downlink with a kind: changed, not added
+    assert!(said(cmd::run(&mut a, &s, &dev, b"sat down 2 436.795 sstv", false)));
+    while let Some(j) = s.next_job() {
+        assert!(block(s.run(j)));
+    }
+    let so = s.sat_rec(1).unwrap();
+    assert_eq!((so.ntp, so.tps[0].kind), (1, ferrite_core::sat::Kind::Sstv));
+    assert!(cmd::run(&mut a, &s, &dev, b"sat down 2 436.795 frob", false).is_err());
+    assert!(cmd::writes(b"sat down 1 437.625"));
+}
+
+/// SAT-SEED (local build): with nothing held, UMKA-1 is added with its downlink (437.625, receive only) and the
+/// elements of its TLE; then nothing more to do. Pasted before this build (no transponders), it gets the downlink,
+/// its place kept.
+#[test]
+fn seeds_umka() {
+    let run = |s: &FlashStore<SimFlash, NoData>| {
+        for _ in 0..10 {
+            if ferrite_app::sat::seed_sats(s) {
+                return;
+            }
+            while let Some(j) = s.next_job() {
+                assert!(block(s.run(j)));
+            }
+        }
+        panic!("never done");
+    };
+    let s = FlashStore::mount(SimFlash::new(), NoData);
+    s.set_deferred(true);
+    run(&s);
+    let u = s.sat_rec(0).expect("added");
+    assert_eq!((u.id, u.name(), u.ntp, u.tps[0].down, u.tps[0].up, u.tps[0].kind), (57_172, &b"UMKA-1"[..], 1, 43_762_500, 0, ferrite_core::sat::Kind::Sstv));
+    assert_eq!(u.el.epoch / 86_400 * 86_400 + 86_400 > u.el.epoch, true);
+    assert!(ferrite_app::sat::seed_sats(&s), "nothing more");
+    // one held without frequencies (sat add on the earlier build) gets its downlink
+    let mut bare = u;
+    bare.ntp = 0;
+    bare.tps = Default::default();
+    assert!(s.sat_stage(&bare) && s.request(ferrite_app::data::Op::PutSat(0)));
+    while let Some(j) = s.next_job() {
+        assert!(block(s.run(j)));
+    }
+    assert_eq!(s.sat_rec(0).unwrap().ntp, 0);
+    run(&s);
+    assert_eq!((s.sat_places(), s.sat_rec(0).unwrap().ntp), (1, 1));
+    // one from Custom-097b (its downlink a beacon) becomes SSTV
+    let mut old = s.sat_rec(0).unwrap();
+    old.tps[0].kind = ferrite_core::sat::Kind::Beacon;
+    assert!(s.sat_stage(&old) && s.request(ferrite_app::data::Op::PutSat(0)));
+    while let Some(j) = s.next_job() {
+        assert!(block(s.run(j)));
+    }
+    run(&s);
+    assert_eq!(s.sat_rec(0).unwrap().tps[0].kind, ferrite_core::sat::Kind::Sstv);
+}

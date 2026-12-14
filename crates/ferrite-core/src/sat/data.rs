@@ -69,6 +69,14 @@ pub trait SatData {
     /// SAT-12: the pass with an alarm (kept on time when the position or the clock changes), and setting it.
     fn alarm(&self) -> Option<Pass>;
     fn set_alarm(&mut self, p: Option<Pass>);
+    /// ISS-1 (local build): with the screen closed, look for satellite `sat`'s next pass from `now` (the next 24 h,
+    /// peaking at the minimum elevation or higher) in the background; when found it becomes the alarm's pass. The
+    /// screen opening drops the search. Sources without prediction ignore it.
+    fn seek(&mut self, _sat: u8, _now: u32) {}
+    /// ISS-1: a [`SatData::seek`] under way.
+    fn seeking(&self) -> bool {
+        false
+    }
     fn prefs(&self, sat: u8) -> Prefs;
     fn set_prefs(&mut self, sat: u8, p: Prefs);
     /// SAT-6: while predicting, satellites done and in all ("Predicting 7 of 19").
@@ -139,6 +147,8 @@ pub struct Live<S: SatSource> {
     refining: bool,
     /// SAT-6: the minimum elevation the list was asked for (the plan's while it predicts the list).
     min_el: u8,
+    /// ISS-1: the satellite whose next pass the plan is looking for, screen closed.
+    seek: Option<u8>,
 }
 
 /// SAT-6: a move that counts as a new position (10 km, in radians of latitude or longitude), a clock change.
@@ -147,7 +157,7 @@ const JUMP_S: u32 = 60;
 
 impl<S: SatSource> Live<S> {
     pub fn new(src: S) -> Self {
-        Live { src, plan: Plan::new(), track: Cell::new(None), obs: None, expect: None, version: 1, no_clock: true, open: false, alarm: None, refining: false, min_el: 0 }
+        Live { src, plan: Plan::new(), track: Cell::new(None), obs: None, expect: None, version: 1, no_clock: true, open: false, alarm: None, refining: false, min_el: 0, seek: None }
     }
 
     /// The prediction's own counters (propagations, satellites done): for the speed check.
@@ -185,7 +195,7 @@ impl<S: SatSource> SatData for Live<S> {
             State::NoClock
         } else if self.obs.is_none() {
             State::NoPosition
-        } else if self.open && !self.plan.done || self.refining {
+        } else if self.open && !self.plan.done || self.refining || self.seek.is_some() {
             // closed, nothing runs but an alarm's refinement (the governor's reason, PWR-26.1, goes with it)
             State::Busy
         } else {
@@ -238,6 +248,7 @@ impl<S: SatSource> SatData for Live<S> {
         self.open = open;
         if opened || open && (moved || jumped || changed || redo) {
             self.refining = false;
+            self.seek = None; // ISS-1: the list's prediction instead
             self.plan.restart(now, self.src.version(), self.obs);
             self.plan.min_el = self.min_el;
             self.version = self.version.wrapping_add(1);
@@ -251,11 +262,20 @@ impl<S: SatSource> SatData for Live<S> {
     }
     #[inline(never)]
     fn work(&mut self, budget: u32) {
-        if !self.open && !self.refining || self.plan.done {
+        if !self.open && !self.refining && self.seek.is_none() || self.plan.done {
             return;
         }
         let was = (self.plan.n, self.plan.done);
         self.plan.step(&self.src, budget);
+        if let Some(sat) = self.seek.filter(|_| self.plan.done) {
+            self.seek = None;
+            // ISS-1: the first pass high enough is the alarm's; the plan's passes go (the list is the screen's)
+            let min = self.min_el;
+            self.alarm = self.plan.list().iter().filter(|p| p.sat == sat && p.max_el >= min && p.los() > self.plan.from).min_by_key(|p| p.aos).copied().or(self.alarm);
+            self.plan.n = 0;
+            self.version = self.version.wrapping_add(1);
+            return;
+        }
         if self.plan.done {
             self.follow_alarm();
             if self.refining {
@@ -271,6 +291,17 @@ impl<S: SatSource> SatData for Live<S> {
     }
     fn set_alarm(&mut self, p: Option<Pass>) {
         self.alarm = p;
+    }
+    fn seek(&mut self, sat: u8, now: u32) {
+        if self.open || self.refining || self.obs.is_none() {
+            return;
+        }
+        self.plan.restart(now, self.src.version(), self.obs);
+        (self.plan.only, self.seek) = (Some(sat), Some(sat));
+        self.version = self.version.wrapping_add(1);
+    }
+    fn seeking(&self) -> bool {
+        self.seek.is_some()
     }
     fn progress(&self) -> Option<(u8, u8)> {
         (self.state() == State::Busy && !self.refining).then(|| self.plan.progress())

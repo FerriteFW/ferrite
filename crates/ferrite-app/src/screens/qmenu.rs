@@ -157,7 +157,7 @@ pub(crate) fn lines(app: &App) -> [Line; ROWS] {
     };
     // HOME-17: PTT B's step: red (night red), day (daylight, the step after it), else off (0 off, 1 red, 2 day)
     let night = if app.set.theme == NIGHT_RED {
-        (Buf::from(b"red"), GREEN, 1)
+        (Buf::from(b"mar"), GREEN, 1)
     } else if app.set.theme == DAYLIGHT && app.day_theme & DAY_STEP != 0 {
         (Buf::from(b"day"), GREEN, 2)
     } else {
@@ -176,7 +176,7 @@ pub(crate) fn lines(app: &App) -> [Line; ROWS] {
     [
         ("Knob", "Brightness", b, TEXT, level),
         ("PTT A", "Reverse", rev.0, rev.1, rev.2),
-        ("PTT B", "Night/day", night.0, night.1, night.2),
+        ("PTT B", "Marine/day", night.0, night.1, night.2),
         ("PF1", "GPS", gps.0, gps.1, gps.2),
         ("PF2", "Bluetooth", bt.0, bt.1, bt.2),
     ]
@@ -271,11 +271,11 @@ mod tests {
     /// HOME-17: every row's key, feature and longest state fit their columns in the box (240 px wide screen).
     #[test]
     fn rows_fit_the_box() {
-        for (k, n) in [("PTT A", "Reverse"), ("PTT B", "Night/day"), ("PF1", "GPS"), ("PF2", "Bluetooth"), ("Knob", "Brightness")] {
+        for (k, n) in [("PTT A", "Reverse"), ("PTT B", "Marine/day"), ("PF1", "GPS"), ("PF2", "Bluetooth"), ("Knob", "Brightness")] {
             assert!(text4_width(k.as_bytes(), &UI_12B) <= NAME_X - KEY_X - 4, "{k}");
             assert!(text4_width(n.as_bytes(), &UI_12) <= VAL_R - VAL_W - NAME_X - 4, "{n}");
         }
-        for v in ["off", "on", "red", "day", "10"] {
+        for v in ["off", "on", "mar", "day", "10"] {
             assert!(text4_width(v.as_bytes(), &UI_12B) <= 24, "{v}");
         }
         assert!(BOX.0 >= 16 && BOX.0 + BOX.2 <= 240 - 16, "inside the screen with room either side");

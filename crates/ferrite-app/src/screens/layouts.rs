@@ -280,7 +280,13 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             continue;
         }
         // HOME-15.3, DEC-6.1.1 (ferrite#552): DTMF digits shown while receiving keep the green border here too
-        let border = if active { BLUE } else if super::home::rx_border(state, lv.squelch_open) { GREEN } else { LINE };
+        let border = if super::home::rx_border(state, lv.squelch_open) {
+            GREEN
+        } else if active {
+            BLUE
+        } else {
+            LINE
+        };
         let geom = Mix::new().h(&s).h(&2u8).get() | 1;
         let drawn_before = app.drawn.hash[R_FRAME + p] != 0;
         if !app.dirty(R_FRAME + p, Mix::new().h(&s).h(&border).get()) {
@@ -376,7 +382,7 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             cols[2].set(super::transmit::power_name(app, s).as_bytes());
         }
         // HOME-19: the channel's distance and direction between the tone and the power, where it fits
-        let pl = activity_place(app, s, live, cx.store, &cols);
+        let pl = Buf::<12>::new(); // No distance or direction in Activity
         let heard = heard_chip(&lv);
         if app.dirty(R_SUB + p, Mix::new().h(&cols).h(&pl).h(&lv.heard_tone).h(&lv.squelch_open).get()) {
             canvas::banded(lcd, 15, y + 46, 211, 15, SURFACE, |b| {
@@ -450,6 +456,7 @@ mod vdp_ctcss_layout_tests {
 
 /// HOME-19: the place on the activity layout's value line, empty where it wouldn't fit between the tone and the power
 /// (8 px clear after the tone, 12 before the power).
+#[allow(dead_code)]
 pub(crate) fn activity_place(app: &mut App, s: u8, live: &LiveAll, store: &impl ChannelStore, cols: &[Buf<16>; 3]) -> Buf<12> {
     let pl = super::home::place(app, s, live, store);
     if place_fits(pl.as_bytes(), cols[1].as_bytes(), cols[2].as_bytes()) { pl } else { Buf::new() }

@@ -207,7 +207,8 @@ fn fits_the_activity_value_line() {
 
 #[test]
 fn drawn_where_the_readback_says() {
-    for layout in 0..3 {
+    // Activity no longer displays distance or direction.
+    for layout in 0..2 {
         let t = T::new(layout);
         assert!(t.lcd.texts.iter().any(|x| *x == want(0)), "layout {layout}: {:?}", t.lcd.texts);
     }
@@ -244,7 +245,7 @@ fn vdp_activity_ctcss_distance_power() {
 
     let texts = &t.lcd.texts;
 
-    for expected in ["100.0", "88.5", "km"] {
+    for expected in ["100.0", "88.5"] {
         assert!(
             texts.iter().any(|s| s.contains(expected)),
             "{expected} missing: {texts:?}"

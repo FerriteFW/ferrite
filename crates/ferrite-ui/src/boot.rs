@@ -206,7 +206,7 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
         }
     });
     let peak = |k: u32| ((k * f + 127) / 255) as u8;
-    if crate::logo::present() {
+    if LOGO && crate::logo::present() {
         // UPD-23: no logo part, the wordmark alone
         bootanim::logo(lcd, 64, 28, &Logo { bg, ring, wind, halo, peak: peak(LOGO_HALO) });
     }
@@ -214,7 +214,7 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
         return; // the wordmark's line stays as drawn: empty
     }
     // The wordmark in 90 ms from the flash, as the still screen places it (text4_aligned, centred on its ink).
-    let s = b"FERRITE";
+    let s = NAME;
     let w = text4_width(s, &WORD_40);
     let (l, r) = text4_ink(s, &WORD_40).unwrap_or((0, w));
     let x = 120 - (l + r) / 2;
@@ -228,12 +228,15 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
 /// (UPD-23); the wordmark alone otherwise.
 #[inline(never)]
 fn still_logo(lcd: &mut dyn Panel) {
-    if crate::logo::present() {
+    if LOGO && crate::logo::present() {
         let bg = map_bg(BG);
         let (ring, wind) = (ink_on(map(SUB), bg), ink_on(map(BLUE), bg));
         bootanim::logo(lcd, 64, 28, &Logo { bg, ring, wind: [(wind, 15); WINDINGS], halo: [bg; 16], peak: 0 });
     }
 }
+
+pub const NAME: &[u8] = b"VDP-950";
+const LOGO: bool = false;
 
 fn paint(lcd: &mut impl Panel, b: &BootInfo, full: bool) {
     paint_at(lcd, b, full, None)
@@ -252,7 +255,7 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
             anim(lcd, t);
         } else {
             still_logo(lcd);
-            lcd.text4_aligned(120, 188, Align::Center, b"FERRITE", &WORD_40, TEXT, BG);
+            lcd.text4_aligned(120, 188, Align::Center, NAME, &WORD_40, TEXT, BG);
         }
         lcd.text4_aligned(120, 209, Align::Center, b.version.as_bytes(), &UI_12, SUB, BG);
         if let Some(l) = b.line {
@@ -280,7 +283,7 @@ fn card(lcd: &mut impl Panel, b: &BootInfo, o: &Owner, done: i32, n: i32, full: 
         card_static(lcd, b, o);
     }
     // The bottom line: wordmark and version, the self-test on the right (the version gives way); the bar.
-    let x = 12 + crate::gfx::text4_width(b"FERRITE", &UI_12B);
+    let x = 12 + crate::gfx::text4_width(NAME, &UI_12B);
     // A slow step's note on the right (the version gives way); nothing while the start-up is quick (decision 215).
     let _ = (done, n);
     let status: &[u8] = b.note.unwrap_or(b"");
@@ -359,7 +362,11 @@ mod tests {
         draw(&mut fb, &b);
         assert!(count(&fb, 276, 298, RED) > 50, "the check's line in red");
         assert!((298..320).flat_map(|y| (0..240).map(move |x| (x, y))).any(|(x, y)| fb.at(x, y) != BG), "any key: continue");
-        assert!(count(&fb, 28, 140, BLUE) > 100, "the logo");
+        if LOGO {
+            assert!(count(&fb, 28, 140, BLUE) > 100, "the logo");
+        } else {
+            assert_eq!(count(&fb, 28, 140, BLUE), 0, "VDP: no Ferrite logo");
+        }
     }
 
     /// BOOT-9.1: with every check fine, the logo screen's foot says "Press # for help" (a line of text there).
@@ -461,6 +468,10 @@ mod tests {
     /// BOOT-18.1: the windings fill in turn, 25 ms apart from 100 ms, dim; the wordmark only from the flash.
     #[test]
     fn the_windings_fill_in_turn() {
+        if !LOGO {
+            return;
+        }
+
         let b = info(None, &[]);
         let mut fb = FrameBuffer::new();
         for k in 0..WINDINGS {
@@ -486,6 +497,10 @@ mod tests {
     /// glow past the ring (where the still screen has the ground); it settles back by [`ANIM_MS`].
     #[test]
     fn the_flash_lights_logo_and_name_together() {
+        if !LOGO {
+            return;
+        }
+
         let b = info(None, &[]);
         let (mut sfb, mut fb) = (FrameBuffer::new(), FrameBuffer::new());
         draw(&mut sfb, &b);

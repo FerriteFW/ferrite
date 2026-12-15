@@ -46,6 +46,10 @@ impl Radio {
                 self.apply(a).await;
             }
             RadioCmd::LowPower(on) => {
+                // VDP TONE-ID: identify CTCSS/DCS outside Low Power Mode.
+                for hint in &mut self.hints {
+                    hint.set_ident(!on);
+                }
                 let a = self.save.set_cycle(on.then_some(ferrite_core::rxsleep::LOW_POWER), now_ms());
                 self.apply(a).await;
             }

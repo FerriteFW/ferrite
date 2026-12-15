@@ -6,6 +6,21 @@ impl Radio {
     /// SCOPE-4, SCOPE-13: the scope on (the centre's chip sweeps, the other sleeps, the relay stays) or off (the
     /// engines retune on the next tick).
     pub(super) async fn scope(&mut self, centre: Freq10, step: u16, on: bool) {
+        // VDP: end any active tone probe before Scope changes ownership.
+        if let Some(sc) = self.scope.as_ref() {
+            if let Some(slot) = sc.home {
+                let i = slot as usize % SLOTS;
+                if self.hints[i].probing() {
+                    self.hints[i].retuned();
+                    let cfg = self.slots[i];
+                    radio_chip::subtone(
+                        &mut self.chip(sc.chip),
+                        cfg.rx_tone,
+                        cfg.rx_tail,
+                    );
+                }
+            }
+        }
         self.tuned = [None; 2];
         self.bcast_audio(now_ms() as u32, false); // the speaker off, or the broadcast's alone (MODE-5)
         if !on {
@@ -118,12 +133,75 @@ impl Radio {
                 // the audio, its card shows it; HOLD_CLOSED closed polls and the sweep goes on where it was.
                 let i = s as usize % SLOTS;
                 // SQL-13.2: level 0 holds the strip here (in `held`), open, its tone still deciding the audio
-                heard = monitored || self.slots[i].toned(open, &st) && self.user_mute & 1 << s == 0;
+                // Detector status bits cannot validate the RX tone while probing.
+                heard = monitored || (!self.hints[i].probing()
+                    && self.slots[i].toned(open, &st)
+                    && self.user_mute & 1 << s == 0);
                 sc.closed = if open { 0 } else { sc.closed + 1 };
                 if sc.closed >= HOLD_CLOSED {
                     sc.listen = 0;
+                    if self.hints[i].probing() {
+                        self.hints[i].retuned();
+                        let slot = self.slots[i];
+                        radio_chip::subtone(
+                            &mut self.chip(chip),
+                            slot.rx_tone,
+                            slot.rx_tail,
+                        );
+                    }
                 }
+                // VDP: identify CTCSS/DCS while the strip is held on
+                // the active slot, without treating probe bits as a match.
+                let probing = self.hints[i].probing();
+                let matched = self.slots[i].toned(open, &st);
+
+                if probing {
+                    let (c, d) = self.chip(chip).subtone_scan();
+                    let word = radio_chip::heard_tone(
+                        c, d,
+                        &ferrite_app::slot::CTCSS,
+                        &ferrite_app::slot::DCS,
+                    );
+                    if let Some(word) = word {
+                        if self.hints[i].found(now, word) == HintAct::Restore {
+                            let slot = self.slots[i];
+                            radio_chip::subtone(
+                                &mut self.chip(chip),
+                                slot.rx_tone,
+                                slot.rx_tail,
+                            );
+                        }
+                    }
+                }
+
+                let eligible = sc.listen != 0
+                    && !self.scans[i].running()
+                    && !monitored;
+
+                let slot = self.slots[i];
+                match self.hints[i].tick(
+                    now,
+                    slot.freq,
+                    slot.rx_tone,
+                    st.squelch_open,
+                    matched && !probing,
+                    eligible,
+                ) {
+                    HintAct::Start => {
+                        radio_chip::tone_probe(&mut self.chip(chip));
+                    }
+                    HintAct::Restore => {
+                        radio_chip::subtone(
+                            &mut self.chip(chip),
+                            slot.rx_tone,
+                            slot.rx_tail,
+                        );
+                    }
+                    HintAct::None => {}
+                }
+
                 let l = &mut self.live.slots[i];
+                l.heard_tone = self.hints[i].heard;
                 // SQL-12.4: home's meter shows the level while open or monitored, else empty; the squelch screen
                 // reads `rssi_raw`, the level as read (SQL-12.1). Level 0 is in `open`.
                 let shown = if open || monitored { rssi } else { rssi.min(-121) };

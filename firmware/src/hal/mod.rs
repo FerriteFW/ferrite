@@ -15,7 +15,6 @@ pub mod irq;
 #[cfg(feature = "tx")]
 pub mod pa;
 mod regs;
-pub mod sentinel;
 pub mod spi;
 pub mod sys;
 pub mod time;

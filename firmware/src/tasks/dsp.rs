@@ -478,6 +478,8 @@ pub async fn task() {
     let (mut aprs, mut running) = (DecoderKind::Off, DecoderKind::Off);
     // SSTV-1, ACARS-11: the SSTV or ACARS screen has the slot while it's open
     let (mut sstv, mut acars) = (false, false);
+    let mut watch = false;
+    let mut leader = ferrite_core::sstv_watch::Leader::new();
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
     // µ-law, 2 or 3 the bench's raw stream, LINK-13.9). LINK-13.8: the listening stream's gain is its own, ahead of its
     // coder only (the decoders take the samples as they are).
@@ -514,10 +516,11 @@ pub async fn task() {
         };
         match select4(DSP.receive(), half, select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::SstvWatch(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
+                    DspCmd::SstvWatch(on) => watch = on,
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
                         if mode != listen {
@@ -559,7 +562,7 @@ pub async fn task() {
                     slot.set(Claim::None, kind);
                 }
                 // PWR-26.9: AFSK only while the APRS slot's squelch is open, and its tail; the pager decoder always
-                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on;
+                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on || watch;
                 if want && !capturing {
                     clock::for_audio().await; // PWR-26.4: the speed first, never under a running capture
                     adc::init();
@@ -670,6 +673,10 @@ pub async fn task() {
                     // LINK-13.9: the decoders' samples as they are (no gain)
                     #[cfg(feature = "bench")]
                     Stream::Raw(r) => r.chunk(&out[..n]),
+                }
+                if watch && !sstv && out[..n].iter().fold(false, |hit, &x| leader.push(x) | hit) {
+                    crate::chan::SSTV_LEADER.store(true, Relaxed);
+                    crate::chan::TERM_WAKE.signal(());
                 }
                 feed(&mut slot, &out[..n], lvl.0.max(lvl.1), &mut heard, &mut since_cap);
                 #[cfg(feature = "bench")]

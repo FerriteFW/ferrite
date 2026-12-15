@@ -824,10 +824,12 @@ impl App {
             ("off", DIM)
         } else if !lv.dtmf.is_empty() {
             ("DTMF", GREEN) // DEC-6.1: the card shows "DTMF 101#" ([`wide_state`])
-        } else if lv.heard_tone != 0 {
-            ("heard", AMBER) // TSRCH-13: the card shows "Heard 88.5" ([`heard_text`])
+        } else if lv.heard_tone != 0 && self.slots[s as usize].cfg().rx_tone != 0 {
+            ("heard", AMBER)
         } else if lv.squelch_open {
             ("RX", GREEN)
+        } else if lv.heard_tone != 0 {
+            ("heard", AMBER) // Tonalite conservee apres fermeture du squelch.
         } else if lv.scanning {
             ("scanning", SUB)
         } else if self.paused_until.is_some() && s != self.active && !(s == crate::aprs::APRS_SLOT && self.aprs_c()) {
@@ -878,6 +880,15 @@ pub(crate) fn heard_text(t: u16, own: u16, b: &mut Buf<24>) {
 
 /// The state field's width for a tone hint (TSRCH-13): 11 characters.
 pub(crate) const HEARD_W: i32 = 80;
+
+pub(crate) fn heard_box(lcd: &mut impl Panel, right: i32, y: i32, t: &[u8], c: u16, bg: u16) -> i32 {
+    let bw = ferrite_ui::gfx::text4_width(t, &ferrite_ui::assets::UI_12) + 8;
+    let x = right - bw;
+    lcd.fill(x, y, bw, 15, bg);
+    w::field(lcd, x + 1, bw - 2, y + 1, y + 14, y + 11, t, &w::st(&ferrite_ui::assets::UI_12, c, bg, Align::Center));
+    lcd.frame_r(x, y, bw, 15, 1, c);
+    x
+}
 
 #[cfg(test)]
 mod mix_tests {
@@ -932,4 +943,28 @@ mod mix_tests {
         let hints = [("a", "b"), ("", "")];
         distinct(&[Mix::new().all(&hints[..1]).get(), Mix::new().all(&hints).get(), Mix::new().all(&hints[..0]).get()]);
     }
+}
+
+
+/// VDP TONE-ID : tonalite CTCSS/DCS entendue sur un slot.
+pub(crate) fn heard_chip(
+    lv: &ferrite_core::msg::SlotLive
+) -> Option<(ferrite_ui::text::Buf<16>, u16)> {
+    use ferrite_ui::gfx::{GREEN, SUB};
+    use ferrite_ui::text::Buf;
+
+    if lv.heard_tone == 0 {
+        return None;
+    }
+
+    let mut t = Buf::<16>::new();
+    crate::slot::tone_text(lv.heard_tone, &mut t);
+
+    let b = Buf::<16>::from(
+        t.as_bytes()
+            .strip_prefix(b"T ")
+            .unwrap_or(t.as_bytes())
+    );
+
+    Some((b, if lv.squelch_open { GREEN } else { SUB }))
 }

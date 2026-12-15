@@ -66,12 +66,14 @@ pub struct SatUi {
     /// cleared when the satellite screen closes), so a pass that has left the list still holds it.
     ///
     /// [`AWAKE_S`]: crate::screens::sat::AWAKE_S
+    pub seek_at: u32,
+    pub auto_open: u32,
     pub awake_until: u32,
 }
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0 }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, seek_at: 0, auto_open: 0, awake_until: 0 }
     }
 }
 
@@ -123,6 +125,42 @@ impl App {
     }
 
     /// SAT-22: the pass list's minimum elevation, whole degrees.
+
+    /// VDP: APRS sur le downlink satellite.
+    pub fn sat_aprs_wanted(&self) -> bool {
+        !self.low_power()
+            && self.sat_open()
+            && self.radio.mode == crate::screens::activity::Mode::Sat
+            && self.sat.sent.0 != ferrite_core::msg::SAT_IDLE
+            && self.sat_cur().is_some()
+    }
+
+    /// VDP: frequence du downlink avec correction Doppler.
+    pub fn sat_down(&self) -> Freq10 {
+        self.sat.sent.0
+    }
+
+    /// VDP: frequence satellite actuellement ecoutee.
+    pub(crate) fn sat_listening(&self) -> Option<Freq10> {
+        (
+            self.sat_open()
+                && self.radio.mode == crate::screens::activity::Mode::Sat
+                && self.sat.sent.0 != ferrite_core::msg::SAT_IDLE
+                && self.sat.sent.0 != 0
+                && self.sat_cur().is_some()
+        )
+            .then_some(self.sat.sent.0)
+    }
+
+    /// VDP: retrouver ISS dans la liste satellite.
+    pub(crate) fn iss_index(&self) -> Option<u8> {
+        let d = self.sat_data();
+        (0..d.sats()).find(|&i| {
+            d.sat(i)
+                .is_some_and(|sat| sat.name.starts_with(b"ISS"))
+        })
+    }
+
     pub(crate) fn min_el(&self) -> u8 {
         crate::settings::SAT_MIN_EL[self.set.sat_min_el as usize % crate::settings::SAT_MIN_EL.len()]
     }
@@ -161,6 +199,7 @@ impl App {
         }
         let Some(now) = now else { return };
         self.alarm_tick(now);
+        self.iss_tick(now);
         if open && self.radio.mode == crate::screens::activity::Mode::Sat {
             if self.sat_on_pass() {
                 self.sat_retune(now, false);
@@ -209,6 +248,88 @@ impl App {
     }
 
     /// OK while the alarm's toast is up: the pass page (SAT-12). True when it took the key.
+    pub(crate) const ISS_ID: u32 = 25544;
+
+    pub(crate) fn auto_index(&self) -> Option<u8> {
+        let d = self.sat_data();
+        let id = self.set.auto_sat;
+        (0..d.sats()).find(|&i| d.sat(i).is_some_and(|s| s.id == id)).or_else(|| if id == Self::ISS_ID { self.iss_index() } else { None })
+    }
+
+    pub(crate) fn auto_cycle(&mut self, sat: u8) {
+        let Some(st) = self.sat_data().sat(sat) else { return };
+        let before = self.auto_index();
+        let same = self.set.iss_auto && before == Some(sat);
+        let (on, sstv) = match (same, self.set.auto_sstv) {
+            (false, _) => (true, false),
+            (true, false) => (true, true),
+            (true, true) => (false, false),
+        };
+        (self.set.iss_auto, self.set.auto_sstv) = (on, sstv);
+        if on {
+            self.set.auto_sat = st.id;
+        }
+        // the pass auto follow put on the alarm for the satellite it followed before goes (one set by hand on
+        // another satellite stays)
+        let stale = self.sat_data().alarm().is_some_and(|p| Some(p.sat) == before && (!on || p.sat != sat));
+        if stale && self.sat.auto_open == 0 {
+            if let Some(d) = self.sat_data_mut() {
+                d.set_alarm(None);
+            }
+        }
+        let name = st.name();
+        let mut body = ferrite_ui::text::Buf::<28>::new();
+        body.set(name);
+        if !on {
+            body.push(b": off");
+        } else if sstv {
+            body.push(b" + SSTV");
+        }
+        self.sat.seek_at = 0; // look for its pass now, not in a minute
+        self.show_popup(b"Auto follow", body.as_bytes());
+    }
+
+    fn iss_tick(&mut self, now: u32) {
+        let auto_open = self.sat.auto_open;
+        let alarm = self.sat_data().alarm();
+        if auto_open != 0 && alarm.is_none_or(|p| p.aos != auto_open || !p.up(now)) {
+            self.sat.auto_open = 0;
+            // the pass is over: home, from its page or the SSTV screen over it (SAT-AUTO; a picture coming in ends
+            // there, kept as far as it came)
+            let over = matches!(self.screen, crate::Screen::Sat(_)) || matches!(self.screen, crate::Screen::Sstv(_)) && self.sat_open();
+            if over && self.radio.keyed.is_none() {
+                self.go_home();
+            }
+        }
+        if !self.set.iss_auto {
+            return;
+        }
+        let Some(iss) = self.auto_index() else { return };
+        if alarm.is_none() && !self.sat_open() && !self.sat_data().seeking() && (self.sat.seek_at == 0 || self.now.wrapping_sub(self.sat.seek_at) >= 60_000) {
+            self.sat.seek_at = self.now.max(1);
+            if let Some(d) = self.sat_data_mut() {
+                d.seek(iss, now);
+            }
+        }
+        let held = (0..2).any(|p| self.keys.is_held(crate::Key::Ptt(p)));
+        if let Some(p) = alarm.filter(|p| p.sat == iss && p.up(now)) {
+            if self.sat.auto_open != p.aos && matches!(self.screen, crate::Screen::Home) && self.radio.keyed.is_none() && !held {
+                self.sat.auto_open = p.aos;
+                self.sat.cur = Some(p);
+                self.open(crate::screens::nav::Dest::Satellites);
+                if let crate::Screen::Sat(s) = &mut self.screen {
+                    *s = crate::screens::sat::SatScr::pass_of(&p);
+                }
+                // SAT-AUTO: SSTV over the pass page, which stays under it (its Doppler kept, SAT mode running)
+                // (its transponder an SSTV downlink: SSTV whatever the choice, SAT-SSTV)
+                let sstv_tp = self.sat_cur().is_some_and(|(_, _, t, _)| t.kind == ferrite_core::sat::Kind::Sstv);
+                if self.set.auto_sstv || sstv_tp {
+                    self.open(crate::screens::nav::Dest::Sstv);
+                }
+            }
+        }
+    }
+
     pub(crate) fn sat_toast_ok(&mut self) -> bool {
         if self.sat.toast_at == 0 || self.toast.is_none() {
             return false;
@@ -484,4 +605,57 @@ mod tests {
         assert_eq!(d, 14_596_020);
         assert!(u < 43_525_000);
     }
+}
+
+/// SAT-SEED (local build): satellites this build adds by itself when the radio doesn't hold them, for the ones Ferrite
+/// Console's list doesn't carry: the name, the TLE's two lines (refreshed with `sat add`, which keeps the place and
+/// the frequencies) and the receive-only downlink. Added again at the next start if deleted.
+pub const SEEDS: [(&[u8], &[u8], &[u8], Freq10, ferrite_core::sat::Kind); 1] = [(
+    b"UMKA-1",
+    b"1 57172U 23091G   26321.25845180  .00006229  00000-0  27301-3 0  9999",
+    b"2 57172  97.4859  19.3505 0010908 309.6892  50.3381 15.22309176187286",
+    43_762_500,
+    ferrite_core::sat::Kind::Sstv,
+)];
+
+/// SAT-SEED: one step of adding [`SEEDS`] (the store takes one satellite at a time): a seed not held is added in the
+/// first free place with its downlink; one held without any transponder (pasted before this build) gets its
+/// downlink. True when nothing is left to do (or nothing can be: the 32 places full); false to call again later.
+pub fn seed_sats(st: &impl crate::chan::ChannelStore) -> bool {
+    use ferrite_core::sat::{rx_only, tle, Sat, Status};
+    let d = st.data();
+    let held = d.sat_places();
+    for &(name, l1, l2, down, kind) in &SEEDS {
+        let Some(e1) = tle::parse_l1(l1) else { continue };
+        let Some(el) = tle::parse_l2(&e1, l2) else { continue };
+        let id = l1[2..7].iter().filter(|c| c.is_ascii_digit()).fold(0u32, |a, &c| a * 10 + (c - b'0') as u32);
+        let same = (0..32u8).find(|&k| d.sat_rec(k).is_some_and(|x| x.id == id));
+        let (k, s) = match same {
+            Some(k) => {
+                let Some(mut x) = d.sat_rec(k) else { continue };
+                let n = x.ntp as usize;
+                match x.tps[..n].iter().position(|t| t.down == down && t.up == 0) {
+                    // an earlier build's beacon on that downlink: its kind now (SAT-SSTV)
+                    Some(i) if x.tps[i].kind == ferrite_core::sat::Kind::Beacon && kind != x.tps[i].kind => x.tps[i].kind = kind,
+                    Some(_) => continue, // held as it should be: nothing to do
+                    None if n == 0 => (x.tps[0], x.ntp) = (rx_only(down, kind), 1),
+                    None => continue, // other frequencies set (Console's, or by hand): left alone
+                }
+                (k, x)
+            }
+            None => {
+                let Some(k) = (0..32u8).find(|k| held & 1 << k == 0) else { continue };
+                let mut nm = [0u8; 16];
+                nm[..name.len()].copy_from_slice(name);
+                let mut x = Sat { id, name: nm, status: Status::Active, el, ..Default::default() };
+                (x.tps[0], x.ntp) = (rx_only(down, kind), 1);
+                (k, x)
+            }
+        };
+        if !d.sat_stage(&s) || !d.request(crate::data::Op::PutSat(k)) {
+            return false; // busy: next time
+        }
+        return false; // one at a time: the next seed (or the check) next time
+    }
+    true
 }

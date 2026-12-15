@@ -361,3 +361,51 @@ fn second_rate_locks_while_the_first_holds_the_decoder() {
     assert!(g[0].alpha.starts_with("FIRST"));
     assert!(g[1..].iter().all(|m| m.baud == 2400 && m.address != 100), "{g:?}");
 }
+
+/// Sensitivity bench (run by hand: `cargo test -p upocsag --test codec bench -- --ignored --nocapture`): a 40-letter
+/// page at 1200 and 512 baud, 24 000 samples/s, noise rising; pages read whole (address and text), of 60.
+#[test]
+#[ignore]
+fn bench_sensitivity() {
+    let text = b"RDV 18H30 SALLE DES FETES TROYES MERCI 73";
+    let w = words(1234567, 3, Content::Alpha(text));
+    for baud in [1200u32, 512, 2400] {
+        let mut line = format!("{baud:>5} bd:");
+        for noise in [6000.0, 8000.0, 10000.0, 12000.0, 14000.0, 16000.0] {
+            let mut rng = Rng(77 + noise as u64);
+            let (mut ok, mut addr) = (0, 0);
+            for k in 0..60 {
+                // the sender's clock off by up to 0.5 % either way
+                let gen = [24000, 24120, 23880][k % 3];
+                let a = audio(&w, baud, gen, k % 2 == 1, 1500.0, noise, &mut rng);
+                let g = receive(&a, 24000);
+                ok += g.iter().any(|m| m.address == 1234567 && m.alpha.as_bytes() == text) as u32;
+                addr += g.iter().any(|m| m.address == 1234567) as u32;
+            }
+            line += &format!(" {:>5}:{ok:>2}/{addr:>2}", noise as u32);
+        }
+        println!("{line}");
+    }
+    // false pages in 10 minutes of noise
+    let mut rng = Rng(9);
+    let mut rx: Receiver = Receiver::new(24000);
+    let mut n = 0;
+    for _ in 0..24000 * 600 {
+        rx.push((7000.0 * rng.gauss()) as i16, |_| n += 1);
+    }
+    println!("false pages in 10 min of noise: {n}");
+}
+
+#[test]
+#[ignore]
+fn bench_show() {
+    let text = b"RDV 18H30 SALLE DES FETES TROYES MERCI 73";
+    let w = words(1234567, 3, Content::Alpha(text));
+    let mut rng = Rng(5);
+    for k in 0..8 {
+        let a = audio(&w, 1200, 24000, k % 2 == 1, 1500.0, 10000.0, &mut rng);
+        for m in receive(&a, 24000) {
+            println!("{} e{} {:?}", m.address, m.errors, m.alpha);
+        }
+    }
+}

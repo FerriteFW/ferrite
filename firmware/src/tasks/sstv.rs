@@ -32,6 +32,8 @@ enum Tx {
 pub struct Sstv {
     /// What the DSP task was last told (None: not yet).
     on: Option<bool>,
+    /// SAT-SSTV: what the DSP task was last told about listening for a leader.
+    watch: bool,
     tx: Tx,
     /// When a send started waiting for the store (SSTV-5), if it is.
     wait_ms: Option<u32>,
@@ -39,12 +41,12 @@ pub struct Sstv {
 
 impl Sstv {
     pub const fn new() -> Self {
-        Sstv { on: None, tx: Tx::Idle, wait_ms: None }
+        Sstv { on: None, watch: false, tx: Tx::Idle, wait_ms: None }
     }
 
     /// Whether the next turn has anything to do (the screen open, a picture going out, news waiting).
     pub fn due(&self, app: &App) -> bool {
-        app.sstv.open || !matches!(self.tx, Tx::Idle) || app.sstv.send.is_some() || !SSTV_EV.is_empty()
+        app.sat_sstv_watch() || self.watch || app.sstv.open || !matches!(self.tx, Tx::Idle) || app.sstv.send.is_some() || !SSTV_EV.is_empty()
     }
 
     /// One turn of the UI task's loop.
@@ -54,6 +56,15 @@ impl Sstv {
             app.sstv_close(store);
         }
         app.sstv_prepare(store); // SSTV-1: the slots read once the screen opened
+        // SAT-SSTV: a leader heard on a satellite's downlink: the SSTV screen over the pass page (its decoder asked
+        // for just below, this same turn); listened for while satellite mode has a downlink and SSTV is closed
+        if crate::chan::SSTV_LEADER.swap(false, Relaxed) {
+            app.sat_sstv_leader(store);
+        }
+        let watch = app.sat_sstv_watch();
+        if self.watch != watch && DSP.try_send(DspCmd::SstvWatch(watch)).is_ok() {
+            self.watch = watch;
+        }
         let want = app.sstv.open;
         if self.on != Some(want) && DSP.try_send(DspCmd::Sstv(want)).is_ok() {
             self.on = Some(want);

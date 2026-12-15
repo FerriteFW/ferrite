@@ -35,6 +35,15 @@ pub static INPUT: Channel<M, Input, 16> = Channel::new();
 /// Two deep: a second header (SAME repeats each three times) waits while the first is shown.
 pub static ALERTS: Channel<M, SameDecoded, 2> = Channel::new();
 
+/// SONDE-1 (local build): RS41 frames the modem heard, to the UI task (one deep: a frame a second, read each turn).
+pub static SONDES: Channel<M, ferrite_core::sonde::Raw, 1> = Channel::new();
+
+/// SONDE-5: what the modem did since the page opened (the Sondes page shows them): syncs found, frames done.
+pub static SONDE_SYNCS: AtomicU16 = AtomicU16::new(0);
+pub static SONDE_DONES: AtomicU16 = AtomicU16::new(0);
+/// SAT-SSTV (local build): the DSP task heard a picture's leader on a satellite's downlink (the UI opens SSTV).
+pub static SSTV_LEADER: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// The Radio task's snapshot of all three slots (one copy, 308 B: the UI keeps its own).
 pub static LIVE: Watch<M, LiveAll, 2> = Watch::new();
 

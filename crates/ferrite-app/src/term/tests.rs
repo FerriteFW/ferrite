@@ -580,7 +580,7 @@ fn set_short_forms() {
     assert_eq!(r.app.set.brightness_night, 1, "Night red has its own level");
     let (theme, bs) = (r.app.set.theme, r.app.bsave);
     for (cmd, says) in [
-        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Colour, Dark, Daylight"),
+        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Colour, Yaesu, Marine"),
         ("set 0 7 7 1 level", "Battery Save: one of"),
         ("set 0 7 7 1 4", "Battery Save: one of"),
         ("set 0 7 4 1 7", "Timeout: one of"),
@@ -2074,7 +2074,12 @@ fn settings_golden() {
     let mut paths: Vec<Vec<u8>> = Vec::new();
     for g in 1..=9u8 {
         for i in 1..=groups::items(g, 0).len() as u8 {
-            paths.push(vec![g, i]);
+            // Le chemin historique 0 4 4 est un alias de 0 4 4 1.
+            // Il reste accepte par le terminal, mais n'est pas
+            // duplique dans la reference des chemins canoniques.
+            if (g, i) != (4, 4) {
+                paths.push(vec![g, i]);
+            }
             for j in 1..=groups::items(g, i).len() as u8 {
                 paths.push(vec![g, i, j]);
             }
@@ -2094,7 +2099,11 @@ fn settings_golden() {
         for p in &paths {
             let mut b = Buf::<24>::new();
             let w = groups::wired(app, dev, p, &mut b);
-            let _ = writeln!(out, "wired {:?}: {:?} {}", p, w, String::from_utf8_lossy(b.as_bytes()));
+            if b.as_bytes().is_empty() {
+                let _ = writeln!(out, "wired {:?}: {:?}", p, w);
+            } else {
+                let _ = writeln!(out, "wired {:?}: {:?} {}", p, w, String::from_utf8_lossy(b.as_bytes()));
+            }
         }
     };
     let ptxt = |p: &[u8]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" ");

@@ -457,3 +457,11 @@ mod tests {
         assert_eq!(crate::settings::PAGER_SPEEDS.iter().collect::<std::vec::Vec<_>>(), ["1200", "2400", "512"]);
     }
 }
+
+
+impl crate::App {
+    /// VDP : actualiser le compteur apres suppression de pages.
+    pub(crate) fn pages_gone(&mut self, n: u16) {
+        self.pages_boot = self.pages_boot.saturating_sub(n);
+    }
+}

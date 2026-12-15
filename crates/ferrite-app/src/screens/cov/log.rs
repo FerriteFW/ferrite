@@ -311,3 +311,59 @@ fn dec_4_5_orphan_parts_not_shown() {
     let s = t.texts_in(&st);
     assert!(s.contains("WORD00") && !s.contains("END150"), "{s}");
 }
+
+/// VDP: two long presses on * confirm deletion of all POCSAG pages.
+#[test]
+fn vdp_pocsag_double_hold_star() {
+    let mut t = T::new();
+    t.open(Dest::Pages);
+
+    t.hold(Key::Star);
+    assert!(
+        matches!(t.screen(), Screen::Log(l) if l.armed == 2),
+        "First hold must request confirmation"
+    );
+
+    t.hold(Key::Star);
+    assert!(
+        matches!(t.screen(), Screen::Log(l) if l.armed == 0),
+        "Second hold must finish confirmation"
+    );
+
+    assert!(
+        t.toast().contains("Delete requested"),
+        "Deletion must be requested"
+    );
+}
+
+/// VDP: BACK cancels a pending global deletion.
+#[test]
+fn vdp_pocsag_hold_star_cancel() {
+    let mut t = T::new();
+    t.open(Dest::Pages);
+
+    t.hold(Key::Star);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.armed == 2));
+
+    t.tap(Key::Exit);
+    assert!(
+        !matches!(t.screen(), Screen::Log(l) if l.armed == 2),
+        "BACK must cancel confirmation"
+    );
+}
+
+/// VDP: short * followed by long * must not delete all pages.
+#[test]
+fn vdp_pocsag_short_then_long_star() {
+    let mut t = T::new();
+    t.open(Dest::Pages);
+
+    t.tap(Key::Star);
+    assert!(matches!(t.screen(), Screen::Log(l) if l.armed == 1));
+
+    t.hold(Key::Star);
+    assert!(
+        matches!(t.screen(), Screen::Log(l) if l.armed == 2),
+        "Long hold after short press must only request global confirmation"
+    );
+}

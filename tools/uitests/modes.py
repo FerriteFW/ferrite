@@ -134,9 +134,8 @@ def hf_receiver_follows_frequency_and_mode(t):
 
 @test("HF-10", "HF-10.1", pages=("Hf",))
 def hf_no_ssb_from_18_mhz(t):
-    """From 18 MHz chip 1 receives AM and FM, AM on 6 m included (HF-10, decision 322: chip 1 has no SSB; as
-    stock). USB stays on the SI4732 up to 30 MHz, marked as an experiment, and isn't offered from 30 MHz (HF-10.1,
-    decision 446)."""
+    """From 18 MHz chip 1 receives, AM on 6 m included, and USB is offered there too, receive only (HF-10;
+    SSB-18, local build: chip 1's baseband USB; SSB-22: to 30 MHz SSB stays on the SI4732)."""
     vfo = HfVfo(t)
     try:
         hf_type(t, 50.4)
@@ -145,9 +144,11 @@ def hf_no_ssb_from_18_mhz(t):
         t.eq(hf_mode(t, "USB"), None, "no USB on 6 m")
         hf_type(t, 21.2)
         u = hf_mode(t, "USB")
-        t.check(u is not None, "USB offered on 15 m (HF-10.1)")
-        if u is not None:
-            t.eq(hf_line(u)["rx"], "SI4732 EXP", "15 m USB: the SI4732, marked experimental")
+        t.eq(u is not None, True, "USB on 15 m (SSB-18)")
+        t.eq(hf_line(u)["rx"], "SI4732", "USB on 21.2 MHz: the SI4732 with its patch (SSB-22, to 30 MHz)")
+        hf_type(t, 50.2)
+        u = hf_mode(t, "USB")
+        t.eq(hf_line(u)["rx"], "CHIP 1", "USB on 50.2 MHz: chip 1")
     finally:
         vfo.restore()
 

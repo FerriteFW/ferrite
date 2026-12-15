@@ -39,6 +39,7 @@ impl Radio {
         self.decoders_at = busy.then_some(now);
         self.same_tick(now);
         self.pager_tick(now);
+        self.sonde_tick();
         let sq = sq.unwrap_or_else(|| [0usize, 1].map(|n| self.tuned[n].is_some_and(|(s, _)| (s as usize) < SLOTS && self.live.slots[s as usize].carrier)));
         self.dtmf_tick(now, &sq);
     }

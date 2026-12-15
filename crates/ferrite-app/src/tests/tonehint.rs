@@ -61,6 +61,7 @@ fn hint_shows_on_the_card() {
     for layout in 0..3 {
         let mut t = T::new();
         t.app.set_layout(layout);
+        t.app.slots[0].cfg.rx_tone = 1000; // a tone slot: its tone squelch keeps the carrier out
         t.live.slots[0].squelch_open = true;
         t.wait(200);
         let without = amber(&mut t);
@@ -71,6 +72,49 @@ fn hint_shows_on_the_card() {
         assert_eq!((t.app.screen(), t.app.active()), (Screen::Home, 0), "nothing moves (decision 81)");
         let with = amber(&mut t);
         assert!(with > without + 20, "layout {layout}: the hint in amber ({without} -> {with} px)");
+    }
+}
+
+/// TONE-ID: on an open slot the code heard is in a box beside the mode, green while the carrier lasts, grey after,
+/// on the big card and the small ones, in every layout; the state stays RX; nothing heard, no box. Always asked of
+/// the Radio task (no menu).
+#[test]
+fn open_slot_shows_its_tone() {
+    use crate::screens::shared::heard_chip;
+    use ferrite_ui::gfx::{GREEN, SUB};
+    let mut t = T::new();
+    assert!(t.app.tone_id_wanted());
+    assert_eq!(t.app.slots[0].cfg.rx_tone, 0);
+    assert!(heard_chip(&t.live.slots[0]).is_none(), "nothing heard: no box");
+    t.live.slots[0].squelch_open = true;
+    t.live.slots[0].heard_tone = 885;
+    t.wait(200);
+    assert_eq!(t.app.state(0, &t.live).0, "RX");
+    let (b, c) = heard_chip(&t.live.slots[0]).unwrap();
+    assert_eq!((b.as_bytes(), c), (&b"88.5"[..], GREEN));
+    t.live.slots[0].heard_tone = crate::slot::DCS_FLAG | 0o023;
+    assert_eq!(heard_chip(&t.live.slots[0]).unwrap().0.as_bytes(), b"D023N");
+    t.live.slots[0].squelch_open = false;
+    assert_eq!(heard_chip(&t.live.slots[0]).unwrap().1, SUB);
+    // drawn: more green pixels with the code than without (the boxes), every layout, slots A (big) and B (small)
+    let green = map(GREEN);
+    for layout in 0..3 {
+        let count = |heard: u16| {
+            let mut t = T::new();
+            t.app.set_layout(layout);
+            for sl in &mut t.live.slots[..2] {
+                (sl.squelch_open, sl.heard_tone) = (true, heard);
+            }
+            t.wait(200);
+            let mut fb = FrameBuffer::new();
+            t.render(&mut fb);
+            if heard != 0 && std::env::var("TONE_SHOT").is_ok() {
+                fb.write_ppm(std::path::Path::new(&std::format!("{}/../../target/tone-id-{layout}.ppm", env!("CARGO_MANIFEST_DIR")))).unwrap();
+            }
+            (0..320).flat_map(|y| (0..240).map(move |x| (x, y))).filter(|&(x, y)| fb.at(x, y) == green).count()
+        };
+        let (with, without) = (count(885), count(0));
+        assert!(with > without + 30, "layout {layout}: the boxes drawn ({without} -> {with} px)");
     }
 }
 

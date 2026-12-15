@@ -28,6 +28,7 @@ mod restart {
         false
     }
     /// The stop's power-switch exit (SAFE-8.1) clears the firmware's count; the reader keeps none.
+    pub fn hang_note(_pc: Option<u32>) {}
     pub fn settled() {}
     /// The clock switch's hang marks (SAFE-8.5, `hal::clock`): the reader keeps none, so these do nothing.
     pub fn step_mark() -> u8 {

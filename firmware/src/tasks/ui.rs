@@ -1438,6 +1438,15 @@ pub async fn task() {
         #[cfg(feature = "bench")]
         let tc = crate::hal::time::cycles();
         ui_mark(ferrite_core::hangmark::ui::TICK);
+        while let Ok(raw) = crate::chan::SONDES.try_receive() {
+            if let Some(event) = app.sonde_raw(&raw) {
+                store.log(&event);
+            }
+        }
+        app.sonde_counts(
+            crate::chan::SONDE_SYNCS.load(Relaxed),
+            crate::chan::SONDE_DONES.load(Relaxed),
+        );
         app.tick(now_ms(), &live, store);
         #[cfg(feature = "bench")]
         PASS[7].fetch_add(crate::hal::time::cycles().wrapping_sub(tc), Relaxed);

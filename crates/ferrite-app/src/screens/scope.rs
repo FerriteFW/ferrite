@@ -461,7 +461,18 @@ impl View for Scope {
         let mut p = Buf::<40>::new();
         if self.listen != 0 {
             p.push(if open { b"Signal" } else { b"Quiet " });
-            p.push(" \u{b7} PTT talks here".as_bytes());
+            let tone = match cx.live.mode {
+                ModeLive::Scope { tone, .. } => tone,
+                _ => 0,
+            };
+            if tone != 0 {
+                let mut detected = Buf::<16>::new();
+                crate::slot::tone_text(tone, &mut detected);
+                p.push(b" Tone ");
+                p.push(detected.as_bytes());
+            } else {
+                p.push(" \u{00b7} PTT talks here".as_bytes());
+            }
         } else {
             p.push(b"Strongest ");
             match pk {

@@ -21,6 +21,16 @@ impl Radio {
                 }
             }
         }
+        // VDP: restore the independent Scope detector before leaving
+        // or restarting Scope. Do not touch the Home Strip decoder.
+        let restore_scope = self.scope.as_ref().and_then(|sc| {
+            (sc.home.is_none() && sc.tone_hint.probing())
+                .then_some(sc.chip)
+        });
+        if let Some(chip) = restore_scope {
+            radio_chip::subtone(&mut self.chip(chip), 0, false);
+        }
+
         self.tuned = [None; 2];
         self.bcast_audio(now_ms() as u32, false); // the speaker off, or the broadcast's alone (MODE-5)
         if !on {
@@ -52,12 +62,17 @@ impl Radio {
             started: now_ms() as u32,
             listen: 0,
             mode: 0,
+            tone_hint: {
+                let mut hint = Hint::new();
+                hint.set_ident(true);
+                hint
+            },
             home,
             look: 0,
             since: 0,
             closed: 0,
         });
-        self.live.mode = ModeLive::Scope { centre, bars: last, packed: ferrite_core::scopepack::pack(0, false, n).expect("valid scope bars"), sweeps: 0, listen: 0 };
+        self.live.mode = ModeLive::Scope { centre, bars: last, packed: ferrite_core::scopepack::pack(0, false, n).expect("valid scope bars"), sweeps: 0, listen: 0, tone: 0, };
         if self.has(1 - chip) {
             self.tune_chip(1 - chip, None).await;
         }
@@ -72,7 +87,28 @@ impl Radio {
 
     /// SCOPE-11: listen on `freq` with the scope's mode (the path set first); 0 goes back to sweeping.
     pub(super) async fn scope_listen(&mut self, freq: Freq10, mode: u8) {
+        // Restore the detector before borrowing Scope mutably.
+        let restore = self.scope.as_ref().and_then(|sc| {
+            (sc.listen != freq || sc.mode != mode)
+                .then_some((sc.chip, sc.home.is_none() && sc.tone_hint.probing()))
+        });
+
+        if let Some((chip, true)) = restore {
+            radio_chip::subtone(&mut self.chip(chip), 0, false);
+        }
+
         let Some(sc) = self.scope.as_mut() else { return };
+        // VDP: reset the independent tone detector on a new listen.
+        if sc.listen != freq || sc.mode != mode {
+            sc.tone_hint = {
+                let mut hint = Hint::new();
+                hint.set_ident(true);
+                hint
+            };
+            if let ModeLive::Scope { tone, .. } = &mut self.live.mode {
+                *tone = 0;
+            }
+        }
         (sc.listen, sc.mode) = (freq, mode);
         let chip = sc.chip;
         let back = sc.centre;
@@ -208,10 +244,47 @@ impl Radio {
                 (l.squelch_open, l.rssi, l.rssi_raw) = (open, shown, rssi);
                 l.carrier = st.squelch_open; // SQL-13.1: the chip's own decision
             }
+            // VDP: independent CTCSS/DCS identification in Scope listen.
+            // The Home Strip keeps its existing per-slot decoder.
+            if sc.home.is_none() && sc.mode != 2 && sc.listen != 0 {
+                let probing = sc.tone_hint.probing();
+
+                if probing {
+                    let (c, d) = self.chip(chip).subtone_scan();
+                    if let Some(word) = radio_chip::heard_tone(
+                        c, d,
+                        &ferrite_app::slot::CTCSS,
+                        &ferrite_app::slot::DCS,
+                    ) {
+                        if sc.tone_hint.found(now, word) == HintAct::Restore {
+                            radio_chip::subtone(&mut self.chip(chip), 0, false);
+                        }
+                    }
+                }
+
+                match sc.tone_hint.tick(
+                    now,
+                    sc.listen,
+                    0,
+                    st.squelch_open,
+                    false,
+                    true,
+                ) {
+                    HintAct::Start => {
+                        radio_chip::tone_probe(&mut self.chip(chip));
+                    }
+                    HintAct::Restore => {
+                        radio_chip::subtone(&mut self.chip(chip), 0, false);
+                    }
+                    HintAct::None => {}
+                }
+            }
+
             self.chip(chip).af_out(if heard { AfOut::Normal } else { AfOut::Mute });
             self.bcast_audio(now, heard); // BCR-24: a call heard mutes the broadcast, which returns 2 s after
-            if let ModeLive::Scope { listen, packed, .. } = &mut self.live.mode {
+            if let ModeLive::Scope { listen, packed, tone, .. } = &mut self.live.mode {
                 *listen = sc.listen;
+                *tone = sc.home.map_or(sc.tone_hint.heard, |s| self.hints[s as usize % SLOTS].heard);
                 *packed = ferrite_core::scopepack::pack(0, open, sc.n).expect("valid scope bars");
             }
             let back = sc.listen == 0;

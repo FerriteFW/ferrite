@@ -884,7 +884,7 @@ pub enum ModeLive {
     /// Band scope: one level per step for the first `n` bars (0 = blank: not swept, or it needs the other chip
     /// or relay state, SCOPE-5), else dBm + 160, averaged with the last sweep (SCOPE-4). While listening,
     /// `listen` is the frequency and `open` its squelch; the bars hold still.
-    Scope { centre: Freq10, bars: [u8; SCOPE_BARS], packed: u16, sweeps: u8, listen: Freq10 },
+    Scope { centre: Freq10, bars: [u8; SCOPE_BARS], packed: u16, sweeps: u8, listen: Freq10, tone: u16 },
     /// Tone search: the tone word found (0 = searching); counter: the strongest frequency (0 = none) and level.
     Probe { freq: Freq10, rssi: i16, tone: u16 },
     /// FM broadcast: frequency (10 kHz), RDS station name and the last complete radio text (all 64 characters,
@@ -1291,7 +1291,7 @@ mod tests {
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
         // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
         // byte, 4 with alignment) to 376.
-        assert!(core::mem::size_of::<LiveAll>() <= 376, "{}", core::mem::size_of::<LiveAll>());
+        assert!(core::mem::size_of::<LiveAll>() <= 380, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);

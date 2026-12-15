@@ -111,9 +111,11 @@ pub const AGC_MAX: u8 = 10;
 /// 0 1 3's choices: Off, then every 1 to 5 s (the priority check's period, SCAN).
 pub const SCAN_PRIOS: u8 = 6;
 pub const UNITS: ferrite_core::strtab::List = ferrite_core::strtab::List("Metric\0Imperial\0Nautical\0");
-pub const LAYOUTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Watch\0Single + scope\0Watch + activity\0");
-pub const THEMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Dark\0Daylight\0Night red\0Cyberpunk\0Colour\0");
-const _: () = assert!(THEMES.len() as u8 == ferrite_ui::theme::COLOR + 1);
+pub const LAYOUTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Watch\0Single + scope\0Watch + activity\0Single + meter\0");
+pub const THEMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Dark\0Daylight\0Night red\0Cyberpunk\0Colour\0Yaesu\0Marine\0Kenwood\0Yellow/black\0Orange\0Graphite\0Emerald\0Green LCD\0Orange LCD\0Sky LCD\0");
+// Les cinq premiers themes conservent leurs indices historiques.
+const _: () = assert!(ferrite_ui::theme::COLOR == 4);
+const _: () = assert!(THEMES.len() as u8 == ferrite_ui::theme::LCD_SKY + 1);
 /// 0 7 1 2's choices (DISP-18.2): the Colour theme's colours, in [`ferrite_ui::theme::COLORS`]' order.
 pub const COLORS: ferrite_core::strtab::List = ferrite_core::strtab::List("Phosphor\0Amber\0Aurora\0Ice\0Plasma\0Neon\0Xenon\0Sodium\0Radium\0Ultraviolet\0");
 const _: () = assert!(COLORS.len() == ferrite_ui::theme::COLORS.len());
@@ -133,6 +135,10 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
 pub const PAGER_SPEEDS: ferrite_core::strtab::List = ferrite_core::strtab::List("1200\x002400\x00512\0");
+pub const PAGE_TTLS: ferrite_core::strtab::List =
+    ferrite_core::strtab::List("Off\x001 min\x005 min\x0015 min\x0030 min\0");
+pub const PAGE_TTL_MIN: [u32; 5] = [0, 1, 5, 15, 30];
+
 pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
 pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
@@ -428,9 +434,28 @@ pub struct Settings {
     pub preemph: bool,
     pub rx_hpf: bool,
     pub deemph: bool,
+    pub smeter_mix: bool,
+    pub meter_style: u8,
+    pub tx_view: u8,
+    pub iss_auto: bool,
+    pub popup_s: u8,
+    pub auto_sat: u32,
+    pub auto_sstv: bool,
+    pub page_ttl: u8,
+    pub pager_name: bool,
 }
 
 /// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
+pub const METER_STYLES: [&str; 12] = [
+    "Cream", "Black", "Blue bars", "Yellow",
+    "Theme", "Theme bars", "VU white", "VU blue",
+    "VU black", "Bar light", "Bar dark", "CB LED",
+];
+
+pub const TX_VIEWS: [&str; 3] = [
+    "Full", "Mic", "Classic",
+];
+
 pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0");
 
 /// 0 7 4 7 (DISP-15.9): how long a dimmed screen stays dimmed before it goes dark, minutes (0 never).
@@ -705,6 +730,15 @@ impl Settings {
         preemph: true,
         rx_hpf: true,
         deemph: true,
+        smeter_mix: false,
+        meter_style: 0,
+        tx_view: 0,
+        iss_auto: false,
+        popup_s: 5,
+        auto_sat: 25544,
+        auto_sstv: false,
+        page_ttl: 4,
+        pager_name: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -723,6 +757,17 @@ impl Settings {
     }
 
     pub fn sanitize(&mut self) {
+        if !(3..=8).contains(&self.popup_s) {
+            self.popup_s = Self::DEFAULT.popup_s;
+        }
+
+        if self.meter_style as usize >= METER_STYLES.len() {
+            self.meter_style = Self::DEFAULT.meter_style;
+        }
+        if self.tx_view as usize >= TX_VIEWS.len() {
+            self.tx_view = Self::DEFAULT.tx_view;
+        }
+
         self.fixed = self.fixed.on_globe(); // GPS-3.2: a damaged or remote record's position kept on the globe
         // Decision 386: 0 9 2 3's KISS (3) did what 0 5 8 on Cable does: a radio saved with it keeps KISS on the cable
         if self.cable_port == 3 {

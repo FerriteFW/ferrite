@@ -1373,7 +1373,7 @@ fn scope_live(t: &mut T, centre: Freq10, at: usize, peak: u8, sweeps: u8, open: 
         *b = 40;
     }
     bars[at] = 40 + peak;
-    t.live.mode = ferrite_core::msg::ModeLive::Scope { centre, bars, n: 60, sweeps, listen, open };
+    t.live.mode = ferrite_core::msg::ModeLive::Scope { centre, bars, packed: ferrite_core::scopepack::pack(0, open, 60).unwrap(), sweeps, listen, tone: 0, };
     t.wait(100);
 }
 
@@ -1650,16 +1650,27 @@ fn clock_set_by_hand() {
     assert_eq!(t.app.take_clock_set(), None);
 }
 
-/// DEC-7: 0 4 4 Popups is a real setting, # puts it back on.
+/// DEC-7: 0 4 4 1 Popups is a real setting, # puts it back on; 0 4 4 2 their time, 3 to 8 s, 5 by default.
 #[test]
 fn popups_setting() {
     use crate::screens::groups::{change, reset};
     let mut t = T::new();
     assert!(t.app.set.popups, "on by default");
-    change(&mut t.app, &[4, 4], 1);
+    change(&mut t.app, &[4, 4, 1], 1);
     assert!(!t.app.set.popups);
-    reset(&mut t.app, &[4, 4]);
+    reset(&mut t.app, &[4, 4, 1]);
     assert!(t.app.set.popups);
+    assert_eq!(t.app.set.popup_s, 5);
+    for _ in 0..10 {
+        change(&mut t.app, &[4, 4, 2], 1);
+    }
+    assert_eq!(t.app.set.popup_s, 8, "stops at 8");
+    for _ in 0..10 {
+        change(&mut t.app, &[4, 4, 2], -1);
+    }
+    assert_eq!(t.app.set.popup_s, 3, "stops at 3");
+    reset(&mut t.app, &[4, 4, 2]);
+    assert_eq!(t.app.set.popup_s, 5);
 }
 
 /// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
@@ -1942,7 +1953,7 @@ fn input_first_on_the_scope() {
             *b = 40 + (i * 7 % 60) as u8;
         }
         let n = if m == Mode::Strip { crate::screens::scope::STRIP_BARS } else { crate::screens::scope::bars_n(&t.app) } as u8;
-        t.live.mode = ModeLive::Scope { centre: t.app.radio.centre.max(t.freq()), bars, n, sweeps: 1, listen: 0, open: false };
+        t.live.mode = ModeLive::Scope { centre: t.app.radio.centre.max(t.freq()), bars, packed: ferrite_core::scopepack::pack(0, false, n).unwrap(), sweeps: 1, listen: 0, tone: 0, };
         t.wait(100);
         let mut lcd = Pending(FrameBuffer::new(), Vec::new(), true);
         t.app.render(&mut lcd, &t.live, &dev, &store());
@@ -2335,6 +2346,7 @@ fn counter_readback() {
 #[test]
 fn card_hint_readback() {
     let mut t = T::new();
+    t.app.slots[0].cfg.rx_tone = 1000; // a tone slot (TONE-ID: an open slot's code is a box, its state RX)
     t.live.slots[0].squelch_open = true;
     t.wait(100);
     assert!(!line_of(&t, "card A").contains("hint="));
@@ -2789,6 +2801,7 @@ fn aprs_mute_follows_the_setting_and_star() {
 #[test]
 fn card_shows_dtmf_heard() {
     let mut t = T::new();
+    t.app.slots[0].cfg.rx_tone = 1000; // a tone slot: its hint is a state (TONE-ID)
     assert!(t.app.settings().dtmf_rx && t.app.dtmf_wanted());
     t.live.slots[0].squelch_open = true;
     t.live.slots[0].heard_tone = 885;

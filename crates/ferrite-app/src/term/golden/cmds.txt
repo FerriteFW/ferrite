@@ -136,7 +136,7 @@
   = 0 7 1 1 Theme: Night red
 > set 0 7 1 purple
   writes true
-  ! Theme: one of Night red, Cyberpunk, Colour, Dark, Daylight
+  ! Theme: one of Night red, Cyberpunk, Colour, Yaesu, Marine, Kenwood, Yellow/black, Orange, Graphi
 > set 0 7 1
   writes true
   ! set needs a value, e.g. set 0 7 1 Dark
@@ -208,7 +208,7 @@
   ! a menu number from MENU, e.g. 0 7 1 (Theme)
 > set 0 7 2 10
   writes true
-  ! Layout: one of Watch, Single + scope, Watch + activity
+  ! Layout: one of Watch, Single + scope, Watch + activity, Single + meter
 > set 0 1 1 Off
   writes true
   = 0 1 1 Watch: Off
@@ -675,8 +675,10 @@
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
   | set 0 4 2 6 Off                   # Named only
+  | set 0 4 2 7 30 min                # Auto-delete
   | set 0 4 3 On                      # DTMF decode
-  | set 0 4 4 On                      # Popups
+  | set 0 4 4 1 On                    # Popups
+  | set 0 4 4 2 5 s                   # Duration
   | set 0 5 3 Off                     # APRS mode
   | set 0 5 4 144.390                 # Frequency
   | set 0 5 5 1 7 Handheld            # SSID
@@ -717,6 +719,9 @@
   | set 0 7 3 2 Callsign              # Power-on text
   | set 0 7 3 3 Logo                  # Boot screen
   | set 0 7 3 4 ICAO name             # Airband 8.33
+  | set 0 7 3 5 Cream                 # Meter style
+  | set 0 7 3 6 Full                  # TX View
+  | set 0 7 3 7 Theme                 # S-meter colour
   | set 0 7 4 1 1 min                 # Timeout
   | set 0 7 4 2 3                     # Brightness
   | set 0 7 4 3 On                    # On transmit
@@ -826,7 +831,7 @@
   ! sat del N: N as sat lists it, 1-32
 > sat frob
   writes true
-  ! sat lists them; sat add pastes a TLE or OMM CSV; sat del N deletes one
+  ! sat lists them; sat add pastes a TLE or OMM CSV; sat del N; sat down N MHZ adds a downlink
 > clear
   writes true
   ! clear channels N: deletes every channel
@@ -945,8 +950,10 @@
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
   | set 0 4 2 6 Off                   # Named only
+  | set 0 4 2 7 30 min                # Auto-delete
   | set 0 4 3 On                      # DTMF decode
-  | set 0 4 4 On                      # Popups
+  | set 0 4 4 1 On                    # Popups
+  | set 0 4 4 2 5 s                   # Duration
   | set 0 5 3 Off                     # APRS mode
   | set 0 5 4 144.390                 # Frequency
   | set 0 5 5 1 7 Handheld            # SSID
@@ -987,6 +994,9 @@
   | set 0 7 3 2 Callsign              # Power-on text
   | set 0 7 3 3 Logo                  # Boot screen
   | set 0 7 3 4 ICAO name             # Airband 8.33
+  | set 0 7 3 5 Cream                 # Meter style
+  | set 0 7 3 6 Full                  # TX View
+  | set 0 7 3 7 Theme                 # S-meter colour
   | set 0 7 4 1 1 min                 # Timeout
   | set 0 7 4 2 7                     # Brightness
   | set 0 7 4 3 On                    # On transmit

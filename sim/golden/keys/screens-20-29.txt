@@ -277,7 +277,7 @@ hold V/M   -> Zones | VoxScreen(false)
 hold STAR  -> = | VoxScreen(false)
 hold HASH  -> = | popup "Keypad locked" "* all · 0 all but PTT"
 hold 0     -> = | popup "No home channel" "channel editor"
-hold 1     -> Scope | ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true }; VoxScreen(false) | popup "Band scope" ""
+hold 1     -> Scope | Sonde(0); ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true }; VoxScreen(false) | popup "Band scope" ""
 hold 2     -> = | SlotParam { slot: 0, param: Power, value: 1 } | popup "TX power" "Mid"
 hold 3     -> Value editor | VoxScreen(false) | popup "Squelch" ""
 hold 4     -> = | Watch(0) | popup "Watch" "off"
@@ -287,7 +287,7 @@ hold 7     -> Value editor | VoxScreen(false) | popup "Shift" ""
 hold 8     -> Frequency entry | VoxScreen(false) | popup "Offset" ""
 hold 9     -> Save as channel | VoxScreen(false) | popup "Save as channel" ""
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
-hold SIDE2 -> Frequency counter | Counter(true); VoxScreen(false)
+hold SIDE2 -> Frequency counter | Sonde(0); Counter(true); VoxScreen(false)
 PTT        -> = | TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; VoxScreen(false); Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> = | TuneSlot { slot: 0, freq: 14652500 }
 knob -1    -> = | TuneSlot { slot: 0, freq: 14651500 }
@@ -342,8 +342,8 @@ knob +1    -> =
 knob -1    -> =
 
 ## 27 B10 Band scope
-MENU       -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; TuneSlot { slot: 0, freq: 14652000 }; SlotParam { slot: 0, param: Mode, value: 0 }; SlotParam { slot: 0, param: Bandwidth, value: 0 }; SlotParam { slot: 0, param: Squelch, value: 4 }; SlotParam { slot: 0, param: RxTone, value: 0 }; SlotParam { slot: 0, param: TxTone, value: 1000 }; SlotParam { slot: 0, param: Offset, value: -60000 }; SlotParam { slot: 0, param: Power, value: 0 }; SlotParam { slot: 0, param: BusyLock, value: 0 }; SlotParam { slot: 0, param: Reverse, value: 0 }; SlotParam { slot: 0, param: Split, value: 0 }; SlotParam { slot: 0, param: EndTone, value: 0 }; SlotParam { slot: 0, param: Tail, value: 0 }; SlotParam { slot: 0, param: RxOnly, value: 0 }; VoxScreen(true) | toast "Tuned" "146.520"
-BACK       -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; VoxScreen(true)
+MENU       -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; Sonde(0); TuneSlot { slot: 0, freq: 14652000 }; SlotParam { slot: 0, param: Mode, value: 0 }; SlotParam { slot: 0, param: Bandwidth, value: 0 }; SlotParam { slot: 0, param: Squelch, value: 4 }; SlotParam { slot: 0, param: RxTone, value: 0 }; SlotParam { slot: 0, param: TxTone, value: 1000 }; SlotParam { slot: 0, param: Offset, value: -60000 }; SlotParam { slot: 0, param: Power, value: 0 }; SlotParam { slot: 0, param: BusyLock, value: 0 }; SlotParam { slot: 0, param: Reverse, value: 0 }; SlotParam { slot: 0, param: Split, value: 0 }; SlotParam { slot: 0, param: EndTone, value: 0 }; SlotParam { slot: 0, param: Tail, value: 0 }; SlotParam { slot: 0, param: RxOnly, value: 0 }; VoxScreen(true) | toast "Tuned" "146.520"
+BACK       -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; Sonde(0); VoxScreen(true)
 UP         -> = | SweepHold
 DOWN       -> = | SweepHold
 LEFT       -> = | SweepHold
@@ -365,7 +365,7 @@ HASH       -> = | SweepHold; ScopeCfg { bars: 60, dwell: 100, strip: false }; Sw
 SIDE1      -> = | SweepHold; ScopeListen { freq: 14652000, mode: 0 }
 SIDE2      -> = | SweepHold; ScopeListen { freq: 14684500, mode: 0 }
 hold MENU  -> Options | SweepHold
-hold BACK  -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; VoxScreen(true)
+hold BACK  -> Home | SweepHold; Sweep { centre: 0, step: 0, on: false }; Sonde(0); VoxScreen(true)
 hold UP    -> = | SweepHold
 hold DOWN  -> = | SweepHold
 hold LEFT  -> = | SweepHold
@@ -392,7 +392,7 @@ knob -1    -> = | SweepHold; ScopeCfg { bars: 60, dwell: 100, strip: false }; Sw
 
 ## 28 B12 HF mode
 MENU       -> =
-BACK       -> Home | Hf { freq: 958000, mode: 2, on: false }; VoxScreen(true)
+BACK       -> Home | Hf { freq: 958000, mode: 2, on: false }; Sonde(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -414,7 +414,7 @@ HASH       -> =
 SIDE1      -> =
 SIDE2      -> =
 hold MENU  -> =
-hold BACK  -> Home | Hf { freq: 958000, mode: 2, on: false }; VoxScreen(true)
+hold BACK  -> Home | Hf { freq: 958000, mode: 2, on: false }; Sonde(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -441,7 +441,7 @@ knob -1    -> =
 
 ## 29 B14 Tone search
 MENU       -> =
-BACK       -> Home | ToneSearch { slot: 0, on: false }; VoxScreen(true)
+BACK       -> Home | ToneSearch { slot: 0, on: false }; Sonde(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -463,7 +463,7 @@ HASH       -> =
 SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
-hold BACK  -> Home | ToneSearch { slot: 0, on: false }; VoxScreen(true)
+hold BACK  -> Home | ToneSearch { slot: 0, on: false }; Sonde(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -484,7 +484,7 @@ hold 8     -> =
 hold 9     -> =
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
 hold SIDE2 -> =
-PTT        -> Home | ToneSearch { slot: 0, on: false }; TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Home | ToneSearch { slot: 0, on: false }; Sonde(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> =
 knob -1    -> =
 

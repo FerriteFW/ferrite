@@ -75,6 +75,16 @@ pub fn hasher() -> Sha256 {
     Sha256::new()
 }
 
+/// SSB-22 (local build, an experiment, Nov 23, 2026): the SI4732 with its SSB patch takes USB, LSB and CW up to its
+/// own top, 30 MHz (the 15, 12, 11 and 10 m bands), for its real sideband filter; AM and FM keep chip 1 from 18 MHz,
+/// and 6 m SSB stays on chip 1. Whether the radio's SI4732 front end hears that high is for the bench to say.
+pub const SI_SSB_TOP: u32 = 3_000_000;
+
+/// SSB-22: the HF receiver at `freq` (10 Hz) is the SI4732 (true) or chip 1, for USB, LSB or CW (`ssb`) or not.
+pub const fn on_si(freq: u32, ssb: bool) -> bool {
+    freq < 1_800_000 || ssb && freq < SI_SSB_TOP
+}
+
 /// HF-19: CW is received as USB this far below the frequency shown, so a carrier on it is heard as a tone of
 /// this pitch (Hz).
 pub const CW_PITCH_HZ: u32 = 700;

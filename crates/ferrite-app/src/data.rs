@@ -44,14 +44,15 @@ pub enum Src {
     Selcall,
     /// Arriving at a waypoint (GPS-12): the waypoint's name, and "Arrived, N m" as the text.
     Gps,
+    Sonde,
 }
 
 impl Src {
     /// In the order the log stores them (a record's source byte): new sources go at the end.
-    pub const ALL: [Src; 8] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps];
+    pub const ALL: [Src; 9] = [Src::Aprs, Src::Pocsag, Src::Same, Src::Dsc, Src::Ais, Src::Dtmf, Src::Selcall, Src::Gps, Src::Sonde];
 
     pub fn name(self) -> &'static str {
-        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS"][self as usize]
+        ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "Sonde"][self as usize]
     }
 }
 
@@ -493,6 +494,12 @@ pub enum Op {
     Read(u16),
     ReadAll,
     ClearLog,
+    /// Delete one event by its stable sequence number.
+    DeleteEvent(u32),
+    /// Delete events from one source older than a given age in seconds.
+    ClearSrcOlder(Src, u32),
+    /// Delete every event from one source, including unknown ages.
+    ClearSrc(Src),
     /// APRS-46: every message to us read (and its log entry, INBOX-7.1); every message gone, both ways.
     MessagesReadAll,
     /// LINK-52.1: every unread message to us from this station (any case) read, and its log entry (INBOX-7.1).

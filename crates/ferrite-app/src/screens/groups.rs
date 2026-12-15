@@ -160,6 +160,7 @@ const G3: Items = items!(
     "Satellites||", txtc!("Passes, pointing and Doppler for FM satellites."),
     "SSTV||", txtc!("Receive and send pictures."),
     "ACARS||", txtc!("Aircraft data messages (on trial)."),
+    "Sondes||", txtc!("Receive and decode RS41 radiosondes."),
 );
 const G4: Items = items!(
     "Event log||", txtc!("Every decode and alert."),
@@ -229,7 +230,7 @@ pub(crate) const GROUP_ITEMS: [Items; 9] = [G1, G2, G3, G4, G5, G6, G7, G8, G9];
 const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS", "Display", "Transmit", "System"];
 
 /// The third-level lists, by group and item.
-pub(crate) const SUBS: [((u8, u8), Items); 23] = [
+pub(crate) const SUBS: [((u8, u8), Items); 24] = [
     ((1, 6), items!(
         "Pause time|1 min|", txtc!("# on home pauses watch this long."),
         "Direction|Up|", txtc!("Scan up or down."),
@@ -257,6 +258,11 @@ pub(crate) const SUBS: [((u8, u8), Items); 23] = [
         "Capcode filter|None|", txtc!("Only this capcode: OK types it, # clears it."),
         "Speed|1200|", txtc!("The channel's baud: ham paging is 1200."),
         "Named only|Off|", txtc!("Only pages from capcodes with a name."),
+        "Auto-delete|30 min|", txtc!("Delete old POCSAG pages automatically."),
+    )),
+    ((4, 4), items!(
+        "Popups|On|", txtc!("A toast for each decode."),
+        "Duration|5 s|", txtc!("How long a decode's toast stays: 3 to 8 s."),
     )),
     ((4, 5), items!(
         "SAME|On|", txtc!("Decode weather alerts."),
@@ -306,6 +312,9 @@ pub(crate) const SUBS: [((u8, u8), Items); 23] = [
         "Boot screen|Logo|", txtc!("Logo, or the owner card."),
         // VFO-18.3: at the group's end, so the numbers above keep theirs
         "Airband 8.33|ICAO name|", txtc!("At 8.33 kHz on the airband: ICAO channel names (118.010) or the frequency (118.008 33)."),
+        "Meter style|Cream|", txtc!("12 meter faces: VU, bars and classic styles."),
+        "TX View|Full|", txtc!("Transmit display: Full, Mic or Classic. Layout 4."),
+        "S-meter colour|Theme|", txtc!("Theme colour or green, yellow and red Mix."),
     )),
     ((7, 4), items!(
         "Timeout|1 min|", txtc!("Backlight off after this."),
@@ -627,7 +636,24 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
+
+fn meter_style_text(v: u8, b: &mut Buf<24>) {
+    let name = crate::settings::METER_STYLES
+        .get(v as usize)
+        .copied()
+        .unwrap_or("Cream");
+    b.set(name.as_bytes());
+}
+
+fn tx_view_text(v: u8, b: &mut Buf<24>) {
+    let name = crate::settings::TX_VIEWS
+        .get(v as usize)
+        .copied()
+        .unwrap_or("Full");
+    b.set(name.as_bytes());
+}
+
+static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -650,9 +676,11 @@ static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
     field!([4, 2, 3], special),
     field!([4, 2, 4], special),
     field!([4, 2, 5], pocsag_fast: u8, pick!(crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
-    field!([4, 2, 6], pocsag_named: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-24.2
+    field!([4, 2, 6], pocsag_named: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 2, 7], page_ttl: u8, Kind::Pick(&crate::settings::PAGE_TTLS), Nothing), // DEC-24.2
     field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
-    field!([4, 4, 0], popups: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 4, 1], popups: bool, Kind::Flip(&ON_OFF), Nothing),
+    field!([4, 4, 2], popup_s: u8, Kind::Level(3, 8, 1, popup_text), Nothing),
     field!([4, 5, 1], same: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([5, 3, 0], special),
     field!([5, 4, 0], special), // MENU-31: typed as a frequency
@@ -694,7 +722,10 @@ static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
     field!([7, 3, 1], smeter_dbm: bool, Kind::Flip(&["Bars", "dBm"]), Nothing),
     field!([7, 3, 2], pon: u8, pick!(POWER_ON), Nothing),
     field!([7, 3, 3], boot_card: bool, Kind::Flip(&BOOT_SCREENS), Nothing),
-    field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
+    field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing),
+    field!([7, 3, 5], meter_style: u8, Kind::Round(crate::settings::METER_STYLES.len() as u8, meter_style_text), Nothing),
+    field!([7, 3, 6], tx_view: u8, Kind::Round(crate::settings::TX_VIEWS.len() as u8, tx_view_text), Nothing),
+    field!([7, 3, 7], smeter_mix: bool, Kind::Flip(&["Theme", "Mix"]), Nothing), // VFO-18.3
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -1815,4 +1846,9 @@ mod shape_tests {
             assert!(e.0.matches('|').count() == 2 && !e.name().is_empty(), "item {:?}", e.0);
         }
     }
+}
+
+
+fn popup_text(v: u8, b: &mut Buf<24>) {
+    let _ = uwrite!(b, "{} s", v);
 }

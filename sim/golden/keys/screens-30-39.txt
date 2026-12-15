@@ -1,6 +1,6 @@
 ## 30 B15 Frequency counter
 MENU       -> = | toast "Nothing heard yet" ""
-BACK       -> Home | Counter(false); VoxScreen(true)
+BACK       -> Home | Counter(false); Sonde(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -22,7 +22,7 @@ HASH       -> =
 SIDE1      -> =
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
-hold BACK  -> Home | Counter(false); VoxScreen(true)
+hold BACK  -> Home | Counter(false); Sonde(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -43,7 +43,7 @@ hold 8     -> =
 hold 9     -> =
 hold SIDE1 -> =
 hold SIDE2 -> =
-PTT        -> Home | Counter(false); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Home | Counter(false); Sonde(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> =
 knob -1    -> =
 
@@ -106,7 +106,7 @@ RIGHT      -> =
 ABC        -> =
 V/M        -> =
 STAR       -> =
-HASH       -> = | TxPlan { tx: 14652000, region: 1, extend: false, confirmed: false }; Crossband(Some(XbCfg { side1: 0, side2: 1, power: 0, timeout_10s: 18, hang_ds: 10, flags: 1 }))
+HASH       -> = | Sonde(0); TxPlan { tx: 14652000, region: 1, extend: false, confirmed: false }; Crossband(Some(XbCfg { side1: 0, side2: 1, power: 0, timeout_10s: 18, hang_ds: 10, flags: 1 }))
 0          -> =
 1          -> =
 2          -> =
@@ -179,7 +179,7 @@ hold V/M   -> Zones | VoxScreen(false)
 hold STAR  -> = | VoxScreen(false)
 hold HASH  -> = | popup "Keypad locked" "* all · 0 all but PTT"
 hold 0     -> = | popup "No home channel" "channel editor"
-hold 1     -> Scope | ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true }; VoxScreen(false) | popup "Band scope" ""
+hold 1     -> Scope | Sonde(0); ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true }; VoxScreen(false) | popup "Band scope" ""
 hold 2     -> = | SlotParam { slot: 0, param: Power, value: 1 } | popup "TX power" "Mid"
 hold 3     -> Value editor | VoxScreen(false) | popup "Squelch" ""
 hold 4     -> = | Watch(0) | popup "Watch" "off"
@@ -189,7 +189,7 @@ hold 7     -> Value editor | VoxScreen(false) | popup "Shift" ""
 hold 8     -> Frequency entry | VoxScreen(false) | popup "Offset" ""
 hold 9     -> Save as channel | VoxScreen(false) | popup "Save as channel" ""
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
-hold SIDE2 -> Frequency counter | Counter(true); VoxScreen(false)
+hold SIDE2 -> Frequency counter | Sonde(0); Counter(true); VoxScreen(false)
 PTT        -> = | TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; VoxScreen(false); Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> = | TuneSlot { slot: 0, freq: 14652500 }
 knob -1    -> = | TuneSlot { slot: 0, freq: 14651500 }

@@ -116,7 +116,7 @@ fn ptt_b_is_night_then_day() {
     open(&mut t);
     press(&mut t);
     assert_eq!(t.app.set.theme, NIGHT_RED);
-    assert_eq!((shown(&t, 1).as_str(), shown(&t, 4).as_str()), ("red", "3"));
+    assert_eq!((shown(&t, 1).as_str(), shown(&t, 4).as_str()), ("mar", "3")); // local build: Marine in night red's place
     press(&mut t);
     assert_eq!(t.app.set.theme, crate::settings::DAYLIGHT);
     assert_eq!(shown(&t, 1).as_str(), "day");

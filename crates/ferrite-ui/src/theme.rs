@@ -28,6 +28,18 @@ pub const NIGHT_RED: u8 = 2;
 pub const CYBERPUNK: u8 = 3;
 pub const COLOR: u8 = 4;
 
+pub const YAESU: u8 = 5;
+pub const MARINE: u8 = 6;
+pub const KENWOOD: u8 = 7;
+pub const YELLOW: u8 = 8;
+pub const ORANGE: u8 = 9;
+pub const GRAPHITE: u8 = 10;
+pub const EMERALD: u8 = 11;
+pub const LCD_GREEN: u8 = 12;
+pub const LCD_ORANGE: u8 = 13;
+pub const LCD_SKY: u8 = 14;
+
+
 /// The Colour theme's colours (0 7 1 2), each at full level, its brightest channel at 0xFF so a level reads
 /// straight off the brightest channel ([`ink_on`]). Red is left to night red.
 pub const COLORS: [(u8, u8, u8); 10] = [
@@ -100,6 +112,16 @@ pub fn map(c: u16) -> u16 {
         DAYLIGHT => day(base(c)),
         COLOR => mono_in(color(), base(c)),
         NIGHT_RED => night(base(c)),
+        YAESU => yaesu(c),
+        MARINE => marine(c),
+        KENWOOD => kenwood(c),
+        YELLOW => yellow(c),
+        ORANGE => orange(c),
+        GRAPHITE => graphite(c),
+        EMERALD => emerald(c),
+        LCD_GREEN => lcd_green(c),
+        LCD_ORANGE => lcd_orange(c),
+        LCD_SKY => lcd_sky(c),
         _ => base(c),
     }
 }
@@ -461,4 +483,317 @@ mod tests {
         let other = rgb565(0x0F, 0x2A, 0x45);
         assert_eq!(cyber(other), other);
     }
+}
+
+/// VDP: couleurs progressives du S-metre.
+/// Actif uniquement avec le theme sombre.
+pub fn tricolour(i: u8) -> Option<u16> {
+    if get() != DARK {
+        return None;
+    }
+
+    let (r, g, b) = match i {
+        0..=10 => (0x2E, 0xD0, 0x5A),
+        11..=16 => (0xE8, 0xE0, 0x30),
+        17..=18 => (0xFF, 0x9A, 0x2E),
+        _ => (0xFF, 0x4A, 0x3C),
+    };
+
+    Some(
+        (((r as u16) >> 3) << 11)
+        | (((g as u16) >> 2) << 5)
+        | ((b as u16) >> 3)
+    )
+}
+
+
+/// VDP : reconnaitre les couleurs reservees aux themes.
+pub fn is_token(c: u16) -> bool {
+    base(c) != c || day(c) != c || cyber(c) != c
+}
+
+
+/// VDP : conserver les couleurs propres aux cadrans.
+pub fn raw(c: u16) -> u16 {
+    if is_token(c) {
+        let d = c ^ 0x0020;
+        if is_token(d) {
+            c ^ 0x0040
+        } else {
+            d
+        }
+    } else {
+        c
+    }
+}
+
+
+// VDP THM-3 : etat du S-metre multicolore.
+#[cfg(not(any(test, feature = "std")))]
+static MIX: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(any(test, feature = "std"))]
+std::thread_local! {
+    static MIX: core::cell::Cell<bool> =
+        const { core::cell::Cell::new(false) };
+}
+
+pub fn set_mix(on: bool) {
+    #[cfg(not(any(test, feature = "std")))]
+    MIX.store(on, core::sync::atomic::Ordering::Relaxed);
+
+    #[cfg(any(test, feature = "std"))]
+    MIX.with(|c| c.set(on));
+}
+
+pub fn mix() -> bool {
+    #[cfg(not(any(test, feature = "std")))]
+    return MIX.load(core::sync::atomic::Ordering::Relaxed);
+
+    #[cfg(any(test, feature = "std"))]
+    MIX.with(|c| c.get())
+}
+
+
+// Palettes restaurees depuis VDP.
+pub fn yaesu(c: u16) -> u16 {
+    match if c == FREQ { VIOLET } else { base(c) } {
+        BG | BLUE_FG => BLACK,
+        SURFACE => rgb565(0x08, 0x16, 0x34),
+        LINE => rgb565(0x2A, 0x5C, 0xA8),
+        TEXT => WHITE,
+        SUB => rgb565(0xC8, 0xD8, 0xF0),
+        DIM => rgb565(0x84, 0x98, 0xB8),
+        BLUE => rgb565(0x1E, 0xA8, 0xFF),
+        GREEN => rgb565(0x48, 0xF0, 0x6C),
+        AMBER => rgb565(0xFF, 0x9C, 0x1A),
+        RED => rgb565(0xFF, 0x48, 0x48),
+        VIOLET => rgb565(0x4C, 0xE4, 0xFF),
+        FOCUS => rgb565(0x0C, 0x3A, 0x80),
+        TOAST => rgb565(0x0A, 0x28, 0x5A),
+        ALERT_BG => rgb565(0x34, 0x08, 0x10),
+        ALERT_TONE => rgb565(0xFF, 0x86, 0x86),
+        PASS_FILL => rgb565(0x04, 0x2C, 0x1C),
+        c => c,
+    }
+}
+
+pub fn marine(c: u16) -> u16 {
+    const GROUND: u16 = rgb565(0x14, 0x2A, 0x52);
+    match if c == FREQ { VIOLET } else { base(c) } {
+        BG | BLUE_FG => GROUND,
+        SURFACE => rgb565(0x1C, 0x38, 0x6A),
+        LINE => rgb565(0x4A, 0x6A, 0xA0),
+        TEXT => WHITE,
+        SUB => rgb565(0xD0, 0xDC, 0xF0),
+        DIM => rgb565(0x8C, 0xA2, 0xC8),
+        BLUE => rgb565(0xFF, 0xD2, 0x4A),
+        GREEN => rgb565(0x6C, 0xF2, 0x8E),
+        AMBER => rgb565(0xFF, 0xB0, 0x50),
+        RED => rgb565(0xFF, 0x86, 0x86),
+        VIOLET => rgb565(0x9C, 0xE8, 0xFF),
+        FOCUS => rgb565(0x2A, 0x50, 0x90),
+        TOAST => rgb565(0x22, 0x44, 0x7C),
+        ALERT_BG => rgb565(0x4A, 0x1C, 0x30),
+        ALERT_TONE => rgb565(0xFF, 0xA0, 0xA0),
+        PASS_FILL => rgb565(0x14, 0x48, 0x44),
+        c => c,
+    }
+}
+
+pub fn kenwood(c: u16) -> u16 {
+    const GROUND: u16 = rgb565(0x02, 0x0C, 0x22);
+    match base_kenwood(c) {
+        BG | BLUE_FG => GROUND,
+        SURFACE => rgb565(0x06, 0x18, 0x3A),
+        LINE => rgb565(0x2A, 0x44, 0x70),
+        TEXT => rgb565(0xF4, 0xF7, 0xFF),
+        SUB => rgb565(0xB0, 0xC4, 0xE0),
+        DIM => rgb565(0x6A, 0x80, 0xA8),
+        BLUE => rgb565(0xFF, 0xB0, 0x20),
+        GREEN => rgb565(0x6C, 0xF0, 0x8C),
+        AMBER => rgb565(0xFF, 0xC8, 0x40),
+        RED => rgb565(0xFF, 0x5A, 0x5A),
+        VIOLET => rgb565(0x8C, 0xD8, 0xFF),
+        FOCUS => rgb565(0x10, 0x2C, 0x5C),
+        TOAST => rgb565(0x0C, 0x22, 0x4A),
+        ALERT_BG => rgb565(0x2A, 0x0C, 0x1A),
+        ALERT_TONE => rgb565(0xFF, 0x8A, 0x8A),
+        PASS_FILL => rgb565(0x06, 0x2A, 0x24),
+        c => c,
+    }
+}
+
+pub fn yellow(c: u16) -> u16 {
+    if c == FREQ {
+        return rgb565(0xFF, 0xDC, 0x00);
+    }
+    match base(c) {
+        BG | BLUE_FG => BLACK,
+        SURFACE => rgb565(0x1A, 0x18, 0x10),
+        LINE => rgb565(0xC8, 0xA0, 0x00),
+        TEXT => WHITE,
+        SUB => rgb565(0xFF, 0xE4, 0x6A),
+        DIM => rgb565(0xB8, 0xAC, 0x80),
+        BLUE => rgb565(0xFF, 0xD0, 0x00),
+        GREEN => rgb565(0x7C, 0xF0, 0x4C),
+        AMBER => rgb565(0xFF, 0x96, 0x1A),
+        RED => rgb565(0xFF, 0x46, 0x36),
+        VIOLET => rgb565(0xFF, 0xDC, 0x00),
+        FOCUS => rgb565(0x4A, 0x3C, 0x00),
+        TOAST => rgb565(0x30, 0x28, 0x00),
+        ALERT_BG => rgb565(0x3A, 0x0A, 0x00),
+        ALERT_TONE => rgb565(0xFF, 0x7A, 0x5A),
+        PASS_FILL => rgb565(0x1C, 0x2C, 0x00),
+        c => c,
+    }
+}
+
+pub fn orange(c: u16) -> u16 {
+    if c == FREQ {
+        return rgb565(0xFF, 0x9E, 0x2C);
+    }
+    match base(c) {
+        BG | BLUE_FG => rgb565(0x0C, 0x08, 0x06),
+        SURFACE => rgb565(0x22, 0x16, 0x0C),
+        LINE => rgb565(0x9A, 0x50, 0x14),
+        TEXT => rgb565(0xFF, 0xF4, 0xE6),
+        SUB => rgb565(0xFF, 0xC0, 0x80),
+        DIM => rgb565(0xC4, 0x92, 0x60),
+        BLUE => rgb565(0xFF, 0x84, 0x14),
+        GREEN => rgb565(0x8C, 0xEA, 0x5A),
+        AMBER => rgb565(0xFF, 0xD4, 0x3C),
+        RED => rgb565(0xFF, 0x48, 0x38),
+        VIOLET => rgb565(0xFF, 0x9E, 0x2C),
+        FOCUS => rgb565(0x52, 0x2A, 0x08),
+        TOAST => rgb565(0x34, 0x1C, 0x08),
+        ALERT_BG => rgb565(0x3C, 0x08, 0x04),
+        ALERT_TONE => rgb565(0xFF, 0x7C, 0x5C),
+        PASS_FILL => rgb565(0x1C, 0x26, 0x04),
+        c => c,
+    }
+}
+
+pub fn graphite(c: u16) -> u16 {
+    if c == FREQ {
+        return WHITE;
+    }
+    match base(c) {
+        BG | BLUE_FG => rgb565(0x16, 0x18, 0x1C),
+        SURFACE => rgb565(0x26, 0x29, 0x2E),
+        LINE => rgb565(0x5A, 0x60, 0x6A),
+        TEXT => WHITE,
+        SUB => rgb565(0xCC, 0xD0, 0xD6),
+        DIM => rgb565(0x94, 0x9A, 0xA4),
+        BLUE => rgb565(0xFF, 0x4A, 0x40),
+        GREEN => rgb565(0x5C, 0xE6, 0x84),
+        AMBER => rgb565(0xFF, 0xB8, 0x3C),
+        RED => rgb565(0xFF, 0x5A, 0x50),
+        VIOLET => rgb565(0xB8, 0xD8, 0xFF),
+        FOCUS => rgb565(0x44, 0x2A, 0x2C),
+        TOAST => rgb565(0x34, 0x37, 0x3E),
+        ALERT_BG => rgb565(0x40, 0x10, 0x14),
+        ALERT_TONE => rgb565(0xFF, 0x8C, 0x8C),
+        PASS_FILL => rgb565(0x12, 0x32, 0x24),
+        c => c,
+    }
+}
+
+pub fn emerald(c: u16) -> u16 {
+    if c == FREQ {
+        return rgb565(0x6C, 0xFF, 0xC4);
+    }
+    match base(c) {
+        BG | BLUE_FG => rgb565(0x04, 0x14, 0x10),
+        SURFACE => rgb565(0x0A, 0x28, 0x20),
+        LINE => rgb565(0x2A, 0x7A, 0x62),
+        TEXT => WHITE,
+        SUB => rgb565(0xC4, 0xEC, 0xDE),
+        DIM => rgb565(0x80, 0xB0, 0xA0),
+        BLUE => rgb565(0x4C, 0xF0, 0xB4),
+        GREEN => rgb565(0x9C, 0xFF, 0x6C),
+        AMBER => rgb565(0xFF, 0xC8, 0x40),
+        RED => rgb565(0xFF, 0x60, 0x5A),
+        VIOLET => rgb565(0x6C, 0xFF, 0xC4),
+        FOCUS => rgb565(0x0E, 0x44, 0x34),
+        TOAST => rgb565(0x0C, 0x34, 0x2A),
+        ALERT_BG => rgb565(0x3A, 0x0C, 0x10),
+        ALERT_TONE => rgb565(0xFF, 0x8C, 0x8C),
+        PASS_FILL => rgb565(0x08, 0x3A, 0x22),
+        c => c,
+    }
+}
+
+pub fn lcd_green(c: u16) -> u16 {
+    const SCREEN: u16 = rgb565(0xA8, 0xCC, 0x84);
+    const INK: u16 = rgb565(0x0A, 0x16, 0x06);
+    match base(c) {
+        BG | BLUE_FG | WHITE => SCREEN,
+        SURFACE => rgb565(0x98, 0xBE, 0x74),
+        LINE => rgb565(0x6E, 0x8E, 0x52),
+        TEXT | VIOLET => INK,
+        SUB => rgb565(0x1E, 0x32, 0x14),
+        DIM => rgb565(0x3C, 0x5A, 0x2C),
+        BLUE => rgb565(0x16, 0x28, 0x0E),
+        GREEN => rgb565(0x0A, 0x4A, 0x12),
+        AMBER => rgb565(0x5A, 0x3C, 0x00),
+        RED => rgb565(0x8A, 0x0A, 0x0A),
+        FOCUS => rgb565(0xBE, 0xDC, 0x9E),
+        TOAST => rgb565(0xB8, 0xD8, 0x98),
+        ALERT_BG => rgb565(0xD8, 0xB8, 0x9C),
+        ALERT_TONE => rgb565(0x8A, 0x0A, 0x0A),
+        PASS_FILL => rgb565(0xB4, 0xD8, 0x90),
+        c => c,
+    }
+}
+
+pub fn lcd_orange(c: u16) -> u16 {
+    const SCREEN: u16 = rgb565(0xFF, 0x9C, 0x30);
+    const INK: u16 = rgb565(0x14, 0x08, 0x00);
+    match base(c) {
+        BG | BLUE_FG | WHITE => SCREEN,
+        SURFACE => rgb565(0xF2, 0x8C, 0x22),
+        LINE => rgb565(0xB8, 0x62, 0x0E),
+        TEXT | VIOLET => INK,
+        SUB => rgb565(0x2E, 0x16, 0x04),
+        DIM => rgb565(0x6A, 0x34, 0x06),
+        BLUE => rgb565(0x2A, 0x14, 0x04),
+        GREEN => rgb565(0x0A, 0x42, 0x10),
+        AMBER => rgb565(0x4A, 0x24, 0x00),
+        RED => rgb565(0x80, 0x00, 0x00),
+        FOCUS => rgb565(0xFF, 0xB4, 0x5E),
+        TOAST => rgb565(0xFF, 0xB4, 0x5E),
+        ALERT_BG => rgb565(0xFF, 0xC8, 0xA0),
+        ALERT_TONE => rgb565(0x80, 0x00, 0x00),
+        PASS_FILL => rgb565(0xFF, 0xC0, 0x70),
+        c => c,
+    }
+}
+
+pub fn lcd_sky(c: u16) -> u16 {
+    const SCREEN: u16 = rgb565(0xC8, 0xE2, 0xF4);
+    const INK: u16 = rgb565(0x0A, 0x1A, 0x3C);
+    match base(c) {
+        BG | BLUE_FG | WHITE => SCREEN,
+        SURFACE => rgb565(0xB6, 0xD4, 0xEC),
+        LINE => rgb565(0x7A, 0x9C, 0xC0),
+        TEXT | VIOLET => INK,
+        SUB => rgb565(0x1E, 0x34, 0x60),
+        DIM => rgb565(0x42, 0x60, 0x8C),
+        BLUE => rgb565(0x14, 0x2A, 0x5A),
+        GREEN => rgb565(0x0A, 0x5A, 0x2A),
+        AMBER => rgb565(0x6A, 0x40, 0x00),
+        RED => rgb565(0x9A, 0x0A, 0x14),
+        FOCUS => rgb565(0xDC, 0xEE, 0xFA),
+        TOAST => rgb565(0xD6, 0xEA, 0xF8),
+        ALERT_BG => rgb565(0xF2, 0xD0, 0xD4),
+        ALERT_TONE => rgb565(0x9A, 0x0A, 0x14),
+        PASS_FILL => rgb565(0xCC, 0xEA, 0xE0),
+        c => c,
+    }
+}
+
+fn base_kenwood(c: u16) -> u16 {
+    if c == FREQ { AMBER } else { base(c) }
 }

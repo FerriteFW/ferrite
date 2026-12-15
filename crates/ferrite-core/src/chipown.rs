@@ -30,6 +30,8 @@ pub enum Use {
     Dtmf,
     /// POCSAG through the modem (DEC-23).
     Pager,
+    /// RS41 radiosonde via le modem FSK.
+    Sonde,
     /// The SAME weather alerts through the modem (DEC-19).
     Same,
     /// The bench's FSK modem test receiving (TERM-43); its `fsk tx` sends under transmit's claim.
@@ -39,7 +41,7 @@ pub enum Use {
 }
 
 /// Every user, for tests.
-pub const USES: [Use; 6] = [Use::None, Use::Dtmf, Use::Pager, Use::Same, Use::FskBench, Use::Tx];
+pub const USES: [Use; 7] = [Use::None, Use::Dtmf, Use::Pager, Use::Sonde, Use::Same, Use::FskBench, Use::Tx];
 
 /// What turns a user's set-up off: DTMF detection's off (`Bk4829::dtmf_rx(false)`), or the modem's
 /// (`Bk4829::fsk_off`: REG_70 then REG_58 to 0).
@@ -55,7 +57,7 @@ impl Use {
     pub const fn rank(self) -> u8 {
         match self {
             Use::None => 0,
-            Use::Dtmf | Use::Pager | Use::Same => 1,
+            Use::Dtmf | Use::Pager | Use::Sonde | Use::Same => 1,
             Use::FskBench => 2,
             Use::Tx => 3,
         }
@@ -66,13 +68,13 @@ impl Use {
     pub const fn off(self) -> Option<Off> {
         match self {
             Use::Dtmf => Some(Off::Dtmf),
-            Use::Pager | Use::Same | Use::FskBench => Some(Off::Fsk),
+            Use::Pager | Use::Sonde | Use::Same | Use::FskBench => Some(Off::Fsk),
             Use::None | Use::Tx => None,
         }
     }
 
     pub const fn decoder(self) -> bool {
-        matches!(self, Use::Dtmf | Use::Pager | Use::Same)
+        matches!(self, Use::Dtmf | Use::Pager | Use::Sonde | Use::Same)
     }
 }
 

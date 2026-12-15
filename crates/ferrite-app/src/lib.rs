@@ -32,6 +32,7 @@ pub mod chanscan;
 pub mod chfield;
 pub mod data;
 pub mod gpsdata;
+pub mod groupwatch;
 pub mod keys;
 pub mod lights;
 pub mod local;
@@ -320,6 +321,8 @@ pub struct App {
     inbox: u8,
     /// DEC-22, INBOX-3.1: unread pages, which count in the mail badge beside the messages ([`App::badge`]).
     pub(crate) pages_unread: u8,
+    /// Sequence exacte du message Pager en attente de confirmation.
+    pub(crate) pager_delete_seq: Option<u32>,
     /// CHAN-11.1: the channel last used in each of the most recent zones, newest first: (zone, place, channel
     /// number), the number u16::MAX for none ([`screens::home::ZONE_LAST`]).
     pub(crate) zone_last: [(crate::chan::ZoneId, u16, u16); screens::home::ZONE_LAST],
@@ -329,6 +332,8 @@ pub struct App {
     /// DEC-20.1: the pages heard since power-on and the newest one's capcode and time (ms), for C's pager card
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
+    /// Derniere minute de nettoyage Pager.
+    page_sweep: u16,
     pub(crate) last_page: (u32, u32),
     /// DEC-24.1: the newest page's capcode's name as it came in (empty: none), for the card (13 bytes, RAM: the card
     /// never reads the store).
@@ -474,6 +479,8 @@ pub struct App {
     scan_hit: [Freq10; SLOTS],
     /// Slots with monitor latched (SIDE1 tap): MON on the card.
     pub(crate) monitor: u8,
+    pub(crate) group_watch: Option<groupwatch::GroupWatch>,
+    pub(crate) sonde: screens::decode::SondeView,
     /// SQL-9.1: the slot (plus 1; 0 none) whose squelch SIDE1 held alone opened, closed when SIDE1 is let go.
     pub(crate) mon_held: u8,
     /// Quick mute (\* on home, HOME-15): slots received but never heard, a bit per slot. RAM only.
@@ -555,9 +562,11 @@ impl App {
             group_rows: [0; screens::groups::MEMO_BYTES],
             inbox: 0,
             pages_unread: 0,
+            pager_delete_seq: None,
             zone_last: [(0, 0, u16::MAX); screens::home::ZONE_LAST],
             msg_pages: (u32::MAX, 0, 0),
             pages_boot: 0,
+            page_sweep: u16::MAX,
             last_page: (0, 0),
             last_page_name: Buf::new(),
             page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
@@ -628,6 +637,8 @@ impl App {
             heard: [0; SLOTS],
             last_rx: (0xFF, 0, 0, i16::MIN),
             monitor: 0,
+            group_watch: None,
+            sonde: screens::decode::SondeView::default(),
             mon_held: 0,
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
@@ -1054,6 +1065,11 @@ impl App {
     pub fn notify_decode(&mut self, head: &[u8], body: &[u8]) {
         if self.set.popups {
             self.notify(head, body, false);
+            if let Some(toast) = self.toast.as_mut() {
+                toast.until = self.now.wrapping_add(
+                    self.set.popup_s.clamp(3, 8) as u32 * 1000
+                );
+            }
         } else {
             self.log_unread = self.log_unread.saturating_add(1);
         }
@@ -1505,6 +1521,7 @@ impl App {
         local::tick(self, store); // CHAN-34: before anything steps through a slot's zone
         // Channel scans in the Radio task: their set going out, and the frequencies it asks for.
         chanscan::feed(self, store);
+        groupwatch::tick(self);
         chanscan::answer(self, live, store);
         self.lights_tick(now, live);
         self.lpm_tick(); // PWR-24
@@ -1606,9 +1623,11 @@ impl App {
         if timeout.is_some_and(|t| now.wrapping_sub(self.last_input) >= t) {
             self.go_home();
         }
+        self.page_sweep_tick(now, store);
         self.aprs_tick(store.data());
         self.radio_tick(live);
         self.sat_tick(); // SAT-6, SAT-8, SAT-12
+        self.sat_sstv_tick(store);
         self.screen.tick(self, live);
         self.remote_tick(now, store); // LINK-20: after the screen's own unkeys (TX-30, the Radio task's stops)
         self.remote_keys_tick(now, store); // LINK-19: a remote long press let go on time
@@ -1621,6 +1640,57 @@ impl App {
         screens::qmenu::expire(self); // HOME-17: 5 s idle, dark, locked or away from home
         self.acars_scan_tick(live, store); // ACARS-12
         self.reconcile_mode(); // MODE-2: however the screen or a setting changed
+    }
+
+    /// Supprime les anciennes pages POCSAG une fois par minute.
+    fn page_sweep_tick(&mut self, now: u32, store: &impl ChannelStore) {
+        let minute = (now / 60_000) as u16;
+
+        if self.page_sweep == minute {
+            return;
+        }
+
+        // Premier passage : initialisation sans suppression.
+        if self.page_sweep == u16::MAX {
+            self.page_sweep = minute;
+            return;
+        }
+
+        let ttl = crate::settings::PAGE_TTL_MIN
+            [self.set.page_ttl as usize % crate::settings::PAGE_TTL_MIN.len()];
+
+        // Off : conserver toutes les pages.
+        if ttl == 0 {
+            self.page_sweep = minute;
+            return;
+        }
+
+        let secs = ttl * 60;
+        let data = store.data();
+
+        let mut unread = 0u8;
+        let mut old = 0u16;
+
+        for i in 0..data.events() {
+            if let Some(e) = data.event(i) {
+                if e.src == crate::data::Src::Pocsag && e.ago_s != crate::data::AGO_UNKNOWN && e.ago_s >= secs {
+                    old = old.saturating_add(1);
+                    unread = unread.saturating_add(e.unread as u8);
+                }
+            }
+        }
+
+        if old == 0
+            || data.request(crate::data::Op::ClearSrcOlder(
+                crate::data::Src::Pocsag,
+                secs,
+            ))
+        {
+            self.page_sweep = minute;
+            self.log_unread = self.log_unread.saturating_sub(unread);
+            self.pages_unread = self.pages_unread.saturating_sub(unread);
+            self.pages_boot = self.pages_boot.saturating_sub(old);
+        }
     }
 
     fn tick_keys(&mut self, now: u32, store: &impl ChannelStore) {
@@ -1925,7 +1995,7 @@ impl App {
 
     /// The watched slots: Watch's, and C while it is the APRS slot (APRS-16, KISS-9).
     pub(crate) fn watch_mask(&self) -> u8 {
-        if self.sstv.open {
+        if self.sstv.open || self.sonde_wanted() {
             return 1 << self.active; // SSTV-1: paused while the screen is open, whoever asks for the watch
         }
         if self.low_power() {

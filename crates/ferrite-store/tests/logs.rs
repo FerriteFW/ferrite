@@ -1023,3 +1023,148 @@ fn dec_4_5_orphan_parts_after_the_log_wraps() {
     s.restore(&mut a);
     assert_eq!(a.badge(), 0, "no page unread");
 }
+
+/// VDP: Auto-delete removes old POCSAG pages, not recent pages or APRS.
+#[test]
+fn vdp_auto_delete_keeps_recent_and_other_sources() {
+    let s = mount(SimFlash::new());
+
+    s.set_time(1_800_000_000);
+
+    // An old POCSAG page, a recent one, and an APRS event.
+    let mut old = ev(Src::Pocsag, 101);
+    old.ago_s = 600;
+    assert!(s.log(&old));
+
+    let mut recent = ev(Src::Pocsag, 102);
+    recent.ago_s = 30;
+    assert!(s.log(&recent));
+
+    let mut aprs = ev(Src::Aprs, 103);
+    aprs.ago_s = 900;
+    assert!(s.log(&aprs));
+
+    assert!(s.request(Op::ClearSrcOlder(Src::Pocsag, 300)));
+
+    // The old page disappears; the recent page and APRS remain.
+    assert!(s.event(2).is_none());
+    assert_eq!(s.event(1).unwrap().id, 102);
+    assert_eq!(s.event(0).unwrap().id, 103);
+
+    // Deletion survives a power cycle.
+    let s = cycle(s);
+    assert!(s.event(2).is_none());
+    assert_eq!(s.event(1).unwrap().id, 102);
+    assert_eq!(s.event(0).unwrap().id, 103);
+}
+
+/// VDP: deleting an old long page removes all its records.
+#[test]
+fn vdp_auto_delete_long_page_all_parts() {
+    let s = mount(SimFlash::new());
+    s.set_time(1_800_000_000);
+
+    let text: Vec<u8> = (0..240usize)
+        .map(|i| b'a' + (i % 26) as u8)
+        .collect();
+
+    log_long_page(&s, &mut app(), 1_234_567, &text);
+
+    assert_eq!(s.events(), 4);
+
+    // Advance the clock by ten minutes.
+    s.set_time(1_800_000_600);
+
+    assert!(s.request(Op::ClearSrcOlder(Src::Pocsag, 300)));
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} still visible");
+    }
+
+    let s = cycle(s);
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} survived restart");
+    }
+}
+
+/// VDP: an unknown-age page must survive automatic cleanup.
+#[test]
+fn vdp_auto_delete_keeps_unknown_age() {
+    let s = mount(SimFlash::new());
+
+    let mut page = ev(Src::Pocsag, 201);
+    page.ago_s = 0;
+    assert!(s.log(&page));
+
+    // Restart without a known UTC clock.
+    let s = cycle(s);
+
+    assert_eq!(s.event(0).unwrap().ago_s, AGO_UNKNOWN);
+
+    assert!(s.request(Op::ClearSrcOlder(Src::Pocsag, 60)));
+
+    assert!(s.event(0).is_some(), "unknown-age page deleted");
+
+    let s = cycle(s);
+    assert!(s.event(0).is_some(), "deletion survived restart");
+}
+
+/// VDP: ClearSrc removes every POCSAG event, including unknown ages,
+/// without touching events from other sources.
+#[test]
+fn vdp_clear_src_pocsag_preserves_other_sources() {
+    let s = mount(SimFlash::new());
+
+    assert!(s.log(&ev(Src::Pocsag, 101)));
+    assert!(s.log(&ev(Src::Aprs, 102)));
+    assert!(s.log(&ev(Src::Pocsag, 103)));
+    assert!(s.log(&ev(Src::Dsc, 104)));
+
+    let s = cycle(s);
+
+    assert!(s.request(Op::ClearSrc(Src::Pocsag)));
+
+    for i in 0..s.events() {
+        if let Some(e) = s.event(i) {
+            assert_ne!(e.src, Src::Pocsag);
+        }
+    }
+
+    assert!(s.event(0).is_some());
+    assert!(s.event(2).is_some());
+
+    let s = cycle(s);
+
+    for i in 0..s.events() {
+        if let Some(e) = s.event(i) {
+            assert_ne!(e.src, Src::Pocsag);
+        }
+    }
+}
+
+/// VDP: ClearSrc deletes every part of a long POCSAG page.
+#[test]
+fn vdp_clear_src_long_page_all_parts() {
+    let s = mount(SimFlash::new());
+
+    let text: Vec<u8> = (0..240usize)
+        .map(|i| b'a' + (i % 26) as u8)
+        .collect();
+
+    log_long_page(&s, &mut app(), 1_234_567, &text);
+
+    assert_eq!(s.events(), 4);
+
+    assert!(s.request(Op::ClearSrc(Src::Pocsag)));
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} still visible");
+    }
+
+    let s = cycle(s);
+
+    for i in 0..4 {
+        assert!(s.event(i).is_none(), "part {i} survived restart");
+    }
+}

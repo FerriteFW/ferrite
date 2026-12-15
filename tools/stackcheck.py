@@ -108,10 +108,16 @@ def functions(elf):
             cur = {"name": m.group(2), "addr": int(m.group(1), 16), "frame": 0, "calls": set()}
             funcs[cur["addr"]] = cur
             continue
-        parts = line.split("\t")
-        if cur is None or len(parts) < 2:
+        if cur is None:
             continue
-        ins, args = parts[1].strip(), parts[2].strip() if len(parts) > 2 else ""
+        m_ins = re.match(
+            r"^\s*[0-9a-f]+:\s+(?:[0-9a-f]{2,8}\s+)*"
+            r"([a-z][a-z0-9.]*)\s*(.*)$",
+            line,
+        )
+        if not m_ins:
+            continue
+        ins, args = m_ins.group(1), m_ins.group(2)
         if ins.startswith("push") or ins.startswith("stmdb") and args.startswith("sp!"):
             cur["frame"] += 4 * regs(args)[0]
         elif ins.startswith("vpush"):
@@ -120,7 +126,7 @@ def functions(elf):
         elif ins.startswith("sub") and re.match(r"sp, (sp, )?#", args):
             cur["frame"] += int(re.search(r"#(\d+)", args).group(1))
         elif ins.startswith("bl") and not ins.startswith("blx") or ins in ("b.w", "b"):
-            m2 = re.match(r"([0-9a-f]+) <", args)
+            m2 = re.match(r"(?:0x)?([0-9a-f]+) <", args)
             if m2:
                 cur["calls"].add(int(m2.group(1), 16))
     for f in funcs.values():

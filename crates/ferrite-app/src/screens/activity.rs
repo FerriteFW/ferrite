@@ -283,7 +283,7 @@ impl App {
 
     /// Home layout (MENU 0 7 2): 0 watch, 1 single + scope, 2 watch + activity (HOME-3).
     pub fn set_layout(&mut self, l: u8) {
-        self.set.layout = l % 3;
+        self.set.layout = l % crate::settings::LAYOUTS.len() as u8;
         self.reconcile_mode(); // MODE-1: the strip comes or goes with the layout
         self.redraw_all();
     }
@@ -431,6 +431,7 @@ impl App {
 
     /// A mode's start, from what it keeps (MODE-2).
     fn start_cmds(&mut self, m: Mode) {
+        self.out.push(RadioCmd::Sonde(self.sonde_cmd()));
         match m {
             Mode::Off => {}
             Mode::Scope => {

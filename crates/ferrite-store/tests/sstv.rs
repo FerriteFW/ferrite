@@ -233,6 +233,50 @@ fn readback_says_what_the_sstv_screen_shows() {
     assert!(t.contains("page=\"send\" send=\"Martin M1\""), "{t}");
 }
 
+/// The owner, Nov 25, 2026: on the SSTV screen * asks, * again deletes the picture shown (its slot erased); the
+/// screen moves on to the next picture, and the next picture received goes into the freed slot.
+#[test]
+fn star_twice_deletes_the_picture_shown() {
+    use ferrite_core::keys::Key;
+    let st = mount();
+    let mut a = app();
+    let live = ferrite_core::msg::LiveAll::default();
+    let mut t = 1000u32;
+    let mut key = |a: &mut App, k: Key| {
+        a.key_down(k, t, &st);
+        t += 100;
+        a.tick(t, &live, &st);
+        a.key_up(k, t, &st);
+        t += 50;
+        a.tick(t, &live, &st);
+    };
+    key(&mut a, Key::Exit); // wake
+    a.open(ferrite_app::screens::nav::Dest::Sstv);
+    a.sstv_open(&st);
+    let c = decoded(44);
+    for _ in 0..2 {
+        for (ev, px) in c.0.iter().zip(&c.1) {
+            a.sstv_event(*ev, px, &st);
+        }
+    }
+
+    assert_eq!(a.sstv.view, 3);
+    let deleted = a.sstv.view;
+    key(&mut a, Key::Star);
+    assert!(headers(&st)[deleted as usize].is_some(), "once only asks");
+    key(&mut a, Key::Star);
+    assert!(headers(&st)[deleted as usize].is_none(), "twice: deleted");
+    assert_ne!(a.sstv.view, deleted, "on to another picture");
+
+    assert!(headers(&st)[2].is_none(), "next slot already prepared");
+
+    // the next picture: into the freed slot
+    for (ev, px) in c.0.iter().zip(&c.1) {
+        a.sstv_event(*ev, px, &st);
+    }
+    assert_eq!((a.sstv.view, headers(&st)[2].map(|h| h.seq)), (2, Some(1)), "numbering restarts after all pictures are deleted");
+}
+
 /// The SSTV screen's three lines under the picture (SSTV-3), as text.
 fn info(a: &App, st: &Store) -> [String; 3] {
     use ferrite_ui::text::Buf;

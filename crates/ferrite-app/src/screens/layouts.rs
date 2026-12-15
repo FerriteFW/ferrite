@@ -110,6 +110,7 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     let mut sq = Buf::<16>::new();
     app.item_text(Item::Squelch, false, &mut sq);
     v[5] = sq;
+    let heard = heard_chip(&lv);
     const LABELS: [&str; 6] = ["Mode", "Tone", "Power", "Step", "Offset", "Squelch"];
     let bcast = super::home::card_kind(app, a) == 2;
     // BCR-26: the broadcast slot's report (signal in dBuV, SNR, stereo pilot, RDS) while it plays.
@@ -148,9 +149,17 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     }
     for (i, l) in LABELS.iter().enumerate() {
         let (x, y) = (8 + (i as i32 % 3) * 76, 96 + (i as i32 / 3) * 36);
-        if !bcast && app.dirty(3 + i, Mix::new().h(&v[i]).get()) {
+        if !bcast && app.dirty(3 + i, Mix::new().h(&v[i]).h(&(if i == 1 { lv.heard_tone } else { 0 })).h(&(i == 1 && lv.squelch_open)).get()) {
             w::field(lcd, x, 74, y, y + 16, y + 12, l.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            w::field(lcd, x, 74, y + 16, y + 34, y + 30, v[i].as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+            if i == 1 {
+                if let Some((ref tone, colour)) = heard {
+                    heard_box(lcd, x + 74, y + 17, tone.as_bytes(), colour, BG);
+                } else {
+                    w::field(lcd, x, 74, y + 16, y + 34, y + 30, v[i].as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+                }
+            } else {
+                w::field(lcd, x, 74, y + 16, y + 34, y + 30, v[i].as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+            }
         }
     }
     // S-meter with its scale. A broadcast slot's is the SI4732's signal on the FM screen's scale (0-70 dBuV, as
@@ -271,7 +280,13 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             continue;
         }
         // HOME-15.3, DEC-6.1.1 (ferrite#552): DTMF digits shown while receiving keep the green border here too
-        let border = if active { BLUE } else if super::home::rx_border(state, lv.squelch_open) { GREEN } else { LINE };
+        let border = if super::home::rx_border(state, lv.squelch_open) {
+            GREEN
+        } else if active {
+            BLUE
+        } else {
+            LINE
+        };
         let geom = Mix::new().h(&s).h(&2u8).get() | 1;
         let drawn_before = app.drawn.hash[R_FRAME + p] != 0;
         if !app.dirty(R_FRAME + p, Mix::new().h(&s).h(&border).get()) {
@@ -301,7 +316,7 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
                 stt.push(w::s_text(lv.rssi).as_bytes());
             }
         } else {
-            wide_state(state, &lv, app.slots[s as usize].cfg().rx_tone, &mut stt); // TSRCH-13, DEC-6.1: in a wider field
+            wide_state(state, &lv, app.slots[s as usize].cfg().rx_tone, &mut stt); // TSRCH-13, DEC-6.1
         }
         if app.dirty(R_HEAD + p, Mix::new().h(&head).h(&stt).h(&active).get()) {
             w::badge(lcd, 14, y + 5, s, active, BG);
@@ -367,14 +382,25 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             cols[2].set(super::transmit::power_name(app, s).as_bytes());
         }
         // HOME-19: the channel's distance and direction between the tone and the power, where it fits
-        let pl = activity_place(app, s, live, cx.store, &cols);
-        if app.dirty(R_SUB + p, Mix::new().h(&cols).h(&pl).get()) {
+        let pl = Buf::<12>::new(); // No distance or direction in Activity
+        let heard = heard_chip(&lv);
+        if app.dirty(R_SUB + p, Mix::new().h(&cols).h(&pl).h(&lv.heard_tone).h(&lv.squelch_open).get()) {
             canvas::banded(lcd, 15, y + 46, 211, 15, SURFACE, |b| {
                 w::field(b, 15, 36, y + 46, y + 61, y + 58, cols[0].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                 w::field(b, 51, 120, y + 46, y + 61, y + 58, cols[1].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                 w::field(b, 156, 70, y + 46, y + 61, y + 58, cols[2].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
                 // right-aligned 12 px short of the power, over the two fields' blank ends
                 super::home::place_field(b, 214 - text4_width(cols[2].as_bytes(), &UI_12), y + 46, y + 61, y + 58, pl.as_bytes(), SURFACE);
+                if !lv.scanning && pl.is_empty() {
+                    if let Some((ref tone, colour)) = heard {
+                        let configured = text4_width(cols[1].as_bytes(), &UI_12);
+                        let received = text4_width(tone.as_bytes(), &UI_12) + 8;
+
+                        if configured + received + 4 <= 120 {
+                            heard_box(b, 171, y + 46, tone.as_bytes(), colour, SURFACE);
+                        }
+                    }
+                }
             });
         }
         // The last minute: a bar per 1.2 s bucket heard, newest at the right, on a dotted baseline.
@@ -395,8 +421,42 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
     }
 }
 
+
+#[cfg(test)]
+mod vdp_ctcss_layout_tests {
+    use super::*;
+
+    #[test]
+    fn activity_ctcss_and_distance_need_separate_space() {
+        let tone = b"R 100.0";
+        let received = b"88.5";
+        let distance = b"NW 99.9km";
+        let power = b"No TX";
+
+        let configured_width = text4_width(tone, &UI_12);
+        let received_width = text4_width(received, &UI_12) + 8;
+        let distance_width = text4_width(distance, &UI_12);
+        let power_width = text4_width(power, &UI_12);
+
+        assert!(configured_width > 0);
+        assert!(received_width > 0);
+        assert!(distance_width > 0);
+        assert!(power_width > 0);
+
+        // The value line cannot safely hold every item simultaneously.
+        let total = configured_width + received_width
+            + distance_width + power_width + 24;
+
+        assert!(
+            total > 175,
+            "All values unexpectedly fit: {total} px"
+        );
+    }
+}
+
 /// HOME-19: the place on the activity layout's value line, empty where it wouldn't fit between the tone and the power
 /// (8 px clear after the tone, 12 before the power).
+#[allow(dead_code)]
 pub(crate) fn activity_place(app: &mut App, s: u8, live: &LiveAll, store: &impl ChannelStore, cols: &[Buf<16>; 3]) -> Buf<12> {
     let pl = super::home::place(app, s, live, store);
     if place_fits(pl.as_bytes(), cols[1].as_bytes(), cols[2].as_bytes()) { pl } else { Buf::new() }

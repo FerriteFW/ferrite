@@ -116,6 +116,8 @@ pub enum Dest {
     Sstv,
     /// B26: ACARS messages (MENU 0 3 8; on trial).
     Acars,
+    /// VDP : ecran Decode et radiosondes.
+    Decode,
     /// B15: frequency counter (MENU 0 3 2).
     Counter,
     /// B17: an alert (SAME, DSC distress).
@@ -258,6 +260,7 @@ impl Dest {
             Satellites => ("Satellites", "28a", "B22"),
             Sstv => ("SSTV", "27a", "B25"),
             Acars => ("ACARS", "27b", "B26"),
+            Decode => ("Sondes", "27", "B26s"),
             Counter => ("Frequency counter", "22", "B15"),
             Alert => ("Alert", "23", "B17"),
             Crossband => ("Crossband repeater", "19", "B18"),
@@ -352,7 +355,7 @@ pub const ALL: [Dest; 74] = {
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 60] = [
+pub const MENU0: [(&[u8], Dest); 62] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -369,9 +372,11 @@ pub const MENU0: [(&[u8], Dest); 60] = [
     (&[3, 6], Dest::Satellites), // SAT-1
     (&[3, 7], Dest::Sstv), // SSTV-1
     (&[3, 8], Dest::Acars), // ACARS-1
+    (&[3, 9], Dest::Decode), // VDP : Sondes RS41
     (&[4, 1], Dest::EventLog),
     (&[4, 2], Dest::Sub(4, 2)),
     (&[4, 2, 1], Dest::Pages), // DEC-22
+    (&[4, 4], Dest::Sub(4, 4)),
     (&[4, 5], Dest::Sub(4, 5)),
     (&[4, 5, 2], Dest::LocationCodes),
     (&[5, 9, 9], Dest::AutoReply),
@@ -512,6 +517,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Satellites => sat::open(app),
         Dest::Sstv => super::sstv::open(app),
         Dest::Acars => super::acars::open(app),
+        Dest::Decode => Screen::Decode(Default::default()),
         Dest::Alert => Screen::Alert(super::alert::Alert { silenced: false }),
         // Every destination has its own screen now; a new one shows the placeholder until it is built.
         #[allow(unreachable_patterns)]

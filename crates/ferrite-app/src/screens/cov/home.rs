@@ -597,3 +597,134 @@ fn meter_peak_across_the_clock_wrap() {
         assert_eq!(t.app.meter_peak(a, &t.live, 8), held, "{dt} ms after a peak at {at}");
     }
 }
+
+/// VDP: V/M switches the Pager card between POCSAG and frequency.
+#[test]
+fn vdp_pocsag_vm_toggle() {
+    let mut t = T::new();
+    t.app.set_pager(true);
+
+    t.app.active = crate::aprs::APRS_SLOT;
+    t.app.set.pager_name = true;
+
+    t.tap(Key::VfoMem);
+    assert!(!t.app.set.pager_name, "V/M must show frequency");
+
+    t.tap(Key::VfoMem);
+    assert!(t.app.set.pager_name, "V/M must show POCSAG");
+}
+
+/// VDP: a received CTCSS must remain visible in every home layout,
+/// even when a different RX tone is configured.
+#[test]
+fn vdp_ctcss_visible_all_layouts() {
+    for layout in 0..3 {
+        let mut t = T::new();
+        t.app.set_layout(layout);
+        t.app.slots[0].cfg.rx_tone = 1000;
+        t.live.slots[0].heard_tone = 885;
+        t.live.slots[0].squelch_open = true;
+        t.wait(200);
+
+        let text = t.texts();
+        assert!(
+            text.contains("88.5"),
+            "layout {layout}: received CTCSS missing: {text}"
+        );
+    }
+}
+
+/// VDP: capture a configured RX tone and a different received tone.
+#[test]
+fn vdp_ctcss_configured_and_received_shots() {
+
+    for layout in 0..3 {
+        let mut t = T::new();
+        t.app.set_layout(layout);
+
+        // Configured RX CTCSS: 100.0 Hz.
+        t.app.slots[0].cfg.rx_tone = 1000;
+
+        // Received CTCSS: 88.5 Hz.
+        t.live.slots[0].heard_tone = 885;
+        t.live.slots[0].squelch_open = true;
+
+        t.wait(200);
+
+        let path = std::format!(
+            "{}/../../target/vdp-ctcss-configured-{}.ppm",
+            env!("CARGO_MANIFEST_DIR"),
+            layout
+        );
+
+        t.fb.write_ppm(std::path::Path::new(&path)).unwrap();
+    }
+}
+
+/// VDP: the received CTCSS box must be drawn in both alternate layouts.
+#[test]
+fn vdp_ctcss_box_visible_in_alternate_layouts() {
+    use ferrite_ui::gfx::GREEN;
+
+    for layout in [1, 2] {
+        let mut t = T::new();
+        t.app.set_layout(layout);
+        t.app.slots[0].cfg.rx_tone = 1000;
+        t.live.slots[0].heard_tone = 885;
+        t.live.slots[0].squelch_open = true;
+        t.wait(200);
+
+        let (x0, x1, y0, y1) = if layout == 1 {
+            (84, 160, 110, 135)
+        } else {
+            (100, 175, 65, 90)
+        };
+
+        let green = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| t.fb.at(x, y) == GREEN)
+            .count();
+
+        assert!(
+            green > 10,
+            "layout {layout}: received CTCSS box missing ({green} green pixels)"
+        );
+    }
+}
+
+/// VDP: verify the received CTCSS frame at its actual coordinates.
+#[test]
+fn vdp_ctcss_precise_pixel_position() {
+    use ferrite_ui::assets::UI_12;
+    use ferrite_ui::gfx::{text4_width, GREEN};
+    use ferrite_ui::theme::map;
+
+    let tone = b"88.5";
+    let bw = text4_width(tone, &UI_12) + 8;
+
+    for (layout, right, y) in [
+        (1u8, 8 + 76 + 74, 96 + 17),
+        (2u8, 171, 25 + 46),
+    ] {
+        let mut t = T::new();
+        t.app.set_layout(layout);
+        t.app.slots[0].cfg.rx_tone = 1000;
+        t.live.slots[0].heard_tone = 885;
+        t.live.slots[0].squelch_open = true;
+        t.wait(200);
+
+        let x = right - bw;
+        let green = map(GREEN);
+
+        let count = (y..y + 15)
+            .flat_map(|yy| (x..right).map(move |xx| (xx, yy)))
+            .filter(|&(xx, yy)| t.fb.at(xx, yy) == green)
+            .count();
+
+        assert!(
+            count > 10,
+            "layout {layout}: CTCSS frame missing at x={x}..{right}, y={y}..{} ({count} green pixels)",
+            y + 15
+        );
+    }
+}

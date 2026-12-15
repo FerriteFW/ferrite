@@ -333,7 +333,7 @@ fn strip_sweeps_beside_the_broadcast() {
     assert_eq!(t.app.radio.mode, Mode::Strip);
     assert!(!c.iter().any(|c| matches!(c, RadioCmd::Broadcast(_))), "the broadcast never restarts: {c:?}");
     // the slot heard while the strip sweeps (the strip's report has the mode): B says FM, then muted
-    t.live.mode = ModeLive::Scope { centre: TWO_M, bars: [0; ferrite_core::msg::SCOPE_BARS], n: 56, sweeps: 1, listen: 0, open: false };
+    t.live.mode = ModeLive::Scope { centre: TWO_M, bars: [0; ferrite_core::msg::SCOPE_BARS], packed: ferrite_core::scopepack::pack(0, false, 56).unwrap(), sweeps: 1, listen: 0, tone: 0, };
     t.live.bcast_heard = true;
     assert_eq!(t.app.state(1, &t.live).0, "WFM");
     t.live.bcast_heard = false;

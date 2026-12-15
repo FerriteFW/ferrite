@@ -277,7 +277,7 @@ fn pocsag_and_popups_settings() {
     let mut r = Radio::new();
     r.run("menu 0 4 2; expect text \"Decode Off\"; expect text \"Capcode filter None\"");
     r.run("menu 0 4; expect text \"Popups On\"");
-    r.run("menu 0 4 4; press OK; expect text \"Popups Off\"");
+    r.run("menu 0 4 4 1; press OK; expect text \"Popups Off\"");
 }
 
 /// GPS: the position page shows the fix; F5 cycles the GPS task's report off, searching, fix, and the Status page
@@ -435,7 +435,7 @@ fn pocsag_page_with_popups() {
 #[test]
 fn pocsag_page_without_popups() {
     let mut r = Radio::new();
-    r.run("menu 0 4 2 2; press OK; menu 0 4 4; press OK; expect text \"Popups Off\"");
+    r.run("menu 0 4 2 2; press OK; menu 0 4 4 1; press OK; expect text \"Popups Off\"");
     r.run("home; wait 1s");
     for _ in 0..21 {
         r.wait(1000);

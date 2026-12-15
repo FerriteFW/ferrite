@@ -615,6 +615,24 @@ impl<const N: usize, const POOL: usize> Log<N, POOL> {
         Some((m, &self.pool[m.at as usize..(m.at + m.len) as usize]))
     }
 
+    /// VDP: supprimer un message ACARS par son index.
+    /// Index 0 = message le plus recent.
+    pub fn remove(&mut self, i: u16) -> bool {
+        if i >= self.count as u16 {
+            return false;
+        }
+
+        let at = |k: usize| (self.head as usize + N - 1 - k) % N;
+
+        for k in i as usize..self.count as usize - 1 {
+            self.msgs[at(k)] = self.msgs[at(k + 1)];
+        }
+
+        self.count -= 1;
+        self.version = self.version.wrapping_add(1);
+        true
+    }
+
     pub fn clear(&mut self) {
         let v = self.version;
         *self = Self::new();

@@ -518,6 +518,229 @@ fn hold_2_cycles_the_uplink_power() {
     assert!(matches!(t.app.screen(), Screen::Sat(s) if s.page == 1 && s.opt == 0), "still on the pass page");
 }
 
+/// ISS-1: ISS auto finds the ISS's next pass in the background with the screen closed, silently (no toast); when
+/// it rises its pass page opens over home by itself, and when it sets home comes back. Off, nothing is looked for.
+#[test]
+fn iss_auto_opens_and_closes() {
+    let mut t = sat_app(crate::sat::SIM_T0);
+    let iss = t.app.iss_index().expect("the sample's ISS");
+    let min = t.app.min_el();
+    let mut d = Live::new(crate::sat::SimSats::new(crate::sat::sample()));
+    d.tick(Some(crate::sat::SIM_T0), Some(Observer::new(HERE.0, HERE.1, HERE.2)), true, u32::MAX);
+    let p = (0..d.passes()).filter_map(|i| d.pass(i)).filter(|p| p.sat == iss && p.max_el >= min && p.los() > crate::sat::SIM_T0).min_by_key(|p| p.aos).expect("an ISS pass in the day");
+    t.wait(3000);
+    assert_eq!(t.app.sat_data().alarm(), None, "off: nothing looked for");
+    t.app.set.iss_auto = true;
+    t.wait(60_000);
+    let a = t.app.sat_data().alarm().expect("the next ISS pass, found in the background");
+    assert_eq!((a.sat, a.aos / 60), (iss, p.aos / 60));
+    assert!(t.app.toast.is_none() && t.app.screen == Screen::Home, "silent until it rises");
+    t.app.sat_clock(Some(a.aos + 5), true, Some(HERE));
+    t.wait(500);
+    assert!(matches!(t.app.screen, Screen::Sat(_)), "its page opens when it rises: {:?}", t.app.screen);
+    assert_eq!(t.app.sat.cur.map(|c| c.sat), Some(iss));
+    t.app.sat_clock(Some(a.los() + 5), true, Some(HERE));
+    t.wait(500);
+    assert_eq!(t.app.screen, Screen::Home, "home when it sets");
+    t.open(crate::screens::nav::Dest::Sstv);
+    assert!(t.app.sat_listening().is_none(), "SSTV opened by hand, no satellite: the active VFO, as always");
+    t.hold(Key::Exit);
+}
+
+/// SAT-APRS (local build): the ISS's pass page wants the APRS decoder on any downlink, the voice repeater's (437.800,
+/// where its APRS frames are heard) as its APRS transponder's (4: 145.825), Doppler corrected; no other screen does;
+/// a decode's toast stays 0 4 4 2's time.
+#[test]
+fn iss_aprs_decoded_on_the_pass_page() {
+    let p = a_pass(0);
+    let mut t = sat_app(p.aos + 120);
+    assert!(!t.app.sat_aprs_wanted());
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(1100);
+    assert!(t.app.sat_aprs_wanted(), "the voice downlink too");
+    let v = t.app.sat_down();
+    assert!(v.abs_diff(43_780_000) < 1_200, "437.800, Doppler corrected: {v}");
+    t.tap(Key::Digit(4));
+    t.wait(1100);
+    assert!(t.app.sat_aprs_wanted(), "145.825, APRS");
+    let down = t.app.sat_down();
+    assert!(down.abs_diff(14_582_500) < 1_400 && down != 14_582_500, "Doppler corrected (within the 1 kHz retune step): {down}");
+    // the toast's time
+    t.app.notify_decode(b"RS0ISS", b"=4851.20N/00220.10E-test");
+    assert_eq!(t.app.toast.map(|x| x.until.wrapping_sub(t.app.now)), Some(5000), "5 s by default");
+    t.app.set.popup_s = 8;
+    t.app.notify_decode(b"RS0ISS", b"hello");
+    assert_eq!(t.app.toast.map(|x| x.until.wrapping_sub(t.app.now)), Some(8000));
+    t.hold(Key::Exit);
+    assert!(!t.app.sat_aprs_wanted(), "home: not any more");
+}
+
+/// SAT-AUTO (local build): hold * on a satellite's pass page follows it (a toast says which), again with SSTV, again
+/// off. Followed with SSTV, its next pass is found in the background; when it rises its page opens and the SSTV
+/// screen over it, satellite mode still running under it (the Doppler kept); when it sets, home. Hold 0 on a pass
+/// page opens SSTV over it too.
+#[test]
+fn auto_follow_another_satellite_with_sstv() {
+    let mut t = sat_app(crate::sat::SIM_T0);
+    let iss = t.app.iss_index().expect("the sample's ISS");
+    let min = t.app.min_el();
+    let mut d = Live::new(crate::sat::SimSats::new(crate::sat::sample()));
+    d.tick(Some(crate::sat::SIM_T0), Some(Observer::new(HERE.0, HERE.1, HERE.2)), true, u32::MAX);
+    let p = (0..d.passes()).filter_map(|i| d.pass(i)).filter(|p| p.sat != iss && p.max_el >= min && p.los() > crate::sat::SIM_T0).min_by_key(|p| p.aos).expect("another satellite's pass");
+    let id = d.sat(p.sat).unwrap().id;
+    let name = std::string::String::from_utf8_lossy(d.sat(p.sat).unwrap().name()).into_owned();
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    let pop = |t: &T| t.app.toast.filter(|x| x.center).map(|x| std::string::String::from_utf8_lossy(x.body.as_bytes()).into_owned());
+    t.hold(Key::Star);
+    assert_eq!((t.app.set.iss_auto, t.app.set.auto_sat, t.app.set.auto_sstv), (true, id, false));
+    assert_eq!(pop(&t), Some(name.clone()));
+    t.hold(Key::Star);
+    assert!(t.app.set.auto_sstv);
+    assert_eq!(pop(&t), Some(std::format!("{name} + SSTV")));
+    // hold 0: SSTV over the pass page, satellite mode kept
+    t.hold(Key::Digit(0));
+    assert!(matches!(t.app.screen, Screen::Sstv(_)) && t.app.sat_open());
+    assert_eq!(t.app.wanted_mode(), crate::screens::activity::Mode::Sat, "the downlink and its Doppler kept");
+    t.hold(Key::Exit);
+    assert_eq!(t.app.screen, Screen::Home);
+    t.wait(60_000);
+    let a = t.app.sat_data().alarm().expect("its next pass, found in the background");
+    assert_eq!(a.sat, p.sat);
+    t.app.sat_clock(Some(a.aos + 5), true, Some(HERE));
+    t.wait(500);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)), "SSTV over its page when it rises: {:?}", t.app.screen);
+    assert!(t.app.sat_open());
+    // SAT-SSTV: the SSTV screen names the downlink it hears, not the active slot waiting under it
+    let down = t.app.sat_listening().expect("listening on the downlink");
+    assert_ne!(down, t.freq());
+    if std::env::var("SAT_SHOT").is_ok() {
+        let mut fb = FrameBuffer::new();
+        t.app.toast = None;
+        t.render(&mut fb);
+        fb.write_ppm(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/sat-sstv.ppm"))).unwrap();
+    }
+    assert_eq!(t.app.wanted_mode(), crate::screens::activity::Mode::Sat);
+    t.app.sat_clock(Some(a.los() + 5), true, Some(HERE));
+    t.wait(500);
+    assert_eq!(t.app.screen, Screen::Home, "home when it sets");
+    // the third hold: off
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(1000);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.hold(Key::Star);
+    assert!(!t.app.set.iss_auto);
+    assert_eq!(pop(&t), Some(std::format!("{name}: off")));
+}
+
+/// SAT-AUTO: the options page's last row names the followed satellite (the shot with SAT_SHOT set).
+#[test]
+fn auto_follow_option_row_shot() {
+    let p = a_pass(0);
+    let mut t = sat_app(p.aos + 120);
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.hold(Key::Star);
+    t.hold(Key::Star);
+    t.wait(6000);
+    t.hold(Key::Menu);
+    t.tap(Key::Digit(std::env::var("ROW").ok().and_then(|r| r.parse().ok()).unwrap_or(7)));
+    let mut fb = FrameBuffer::new();
+    t.render(&mut fb);
+    let mut b = ferrite_ui::text::Buf::<16>::new();
+    crate::screens::sat::opt_value(&t.app, p.sat, 7, &mut b);
+    assert!(b.as_bytes().ends_with(b" +S"), "{:?}", core::str::from_utf8(b.as_bytes()));
+    if std::env::var("SAT_SHOT").is_ok() {
+        fb.write_ppm(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/sat-opts.ppm"))).unwrap();
+    }
+}
+
+/// SAT-ALT (local build): the ISS's height and speed from where it is seen: about 400 km and 27 600 km/h, at any
+/// elevation of a pass (the geometry checks out low and high).
+#[test]
+fn iss_height_and_speed() {
+    let mut t = sat_app(crate::sat::SIM_T0);
+    let iss = t.app.iss_index().expect("the sample's ISS");
+    let mut d = Live::new(crate::sat::SimSats::new(crate::sat::sample()));
+    d.tick(Some(crate::sat::SIM_T0), Some(Observer::new(HERE.0, HERE.1, HERE.2)), true, u32::MAX);
+    let p = (0..d.passes()).filter_map(|i| d.pass(i)).find(|p| p.sat == iss).expect("an ISS pass");
+    for k in 0..=4u32 {
+        let at = p.aos + p.dur as u32 * k / 4;
+        let l = d.look(iss, at).expect("seen");
+        let (alt, kmh) = crate::screens::sat::height_speed(&l);
+        assert!((370..=460).contains(&alt), "el {} range {}: {alt} km", l.el, l.range);
+        assert!((27_300..=27_800).contains(&kmh), "{kmh} km/h");
+    }
+    t.wait(10);
+}
+
+/// SAT-SSTV (the owner, Nov 25, 2026): a followed satellite without SSTV rises: its pass page, the leader listened
+/// for. A leader heard opens SSTV over the pass (satellite mode kept); its picture comes and ends, and 10 s later
+/// it is back on the pass page. A leader with no picture after it: back after 5 s. A key on the SSTV screen keeps
+/// it open. The SSTV screen opened by hand on a VFO knows nothing of it.
+#[test]
+fn sstv_leader_on_a_satellite_opens_sstv_and_comes_back() {
+    use ferrite_core::sstv::{Event, WIDTH};
+    let mut t = sat_app(crate::sat::SIM_T0);
+    let iss = t.app.iss_index().expect("the sample's ISS");
+    let min = t.app.min_el();
+    let mut d = Live::new(crate::sat::SimSats::new(crate::sat::sample()));
+    d.tick(Some(crate::sat::SIM_T0), Some(Observer::new(HERE.0, HERE.1, HERE.2)), true, u32::MAX);
+    let p = (0..d.passes()).filter_map(|i| d.pass(i)).filter(|p| p.sat != iss && p.max_el >= min && p.los() > crate::sat::SIM_T0).min_by_key(|p| p.aos).expect("another satellite's pass");
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.hold(Key::Star); // followed, no SSTV
+    assert!(!t.app.set.auto_sstv);
+    t.hold(Key::Exit);
+    t.wait(60_000);
+    let a = t.app.sat_data().alarm().expect("its next pass");
+    t.app.sat_clock(Some(a.aos + 5), true, Some(HERE));
+    t.wait(500);
+    assert!(matches!(t.app.screen, Screen::Sat(_)), "its pass page: {:?}", t.app.screen);
+    assert!(t.app.sat_sstv_watch(), "the leader listened for");
+    let st = store();
+    // a leader, a picture, its end
+    t.app.sat_sstv_leader(&st);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)) && t.app.sat_open(), "SSTV over the pass");
+    assert_eq!(t.app.wanted_mode(), crate::screens::activity::Mode::Sat, "Doppler kept");
+    assert!(!t.app.sat_sstv_watch(), "SSTV's own decoder now");
+    t.app.sstv_event(Event::Start(8), &[0; WIDTH], &st);
+    t.wait(30_000);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)), "receiving: stays");
+    t.app.sstv_event(Event::End(true), &[0; WIDTH], &st);
+    t.wait(5000);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)), "the picture seen a while");
+    t.wait(6000);
+    assert!(matches!(t.app.screen, Screen::Sat(_)), "back on the pass: {:?}", t.app.screen);
+    assert!(!t.app.sstv.open && t.app.sat_sstv_watch(), "listening again");
+    // a leader and no picture: back after 5 s
+    t.app.sat_sstv_leader(&st);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)));
+    t.wait(5200);
+    assert!(matches!(t.app.screen, Screen::Sat(_)), "no picture: back");
+    // a key on it: the user's
+    t.app.sat_sstv_leader(&st);
+    t.tap(Key::Right);
+    t.wait(20_000);
+    assert!(matches!(t.app.screen, Screen::Sstv(_)), "a key: stays");
+    t.tap(Key::Exit);
+    assert!(matches!(t.app.screen, Screen::Sat(_)));
+    // off the satellite: nothing listened for
+    t.hold(Key::Exit);
+    assert!(!t.app.sat_sstv_watch());
+    t.open(crate::screens::nav::Dest::Sstv);
+    assert!(t.app.sat_listening().is_none() && t.app.sstv.auto == 0, "SSTV by hand on the VFO: as always");
+}
+
 /// SAT-24: the satellite screen keeps the display lit from 5 minutes before a pass's rise to 5 minutes after its
 /// set: dark before the window (the 5 s backlight time), woken as it opens, lit through the pass and the 5 minutes
 /// after, dark again past them; on the list for any pass listed, and dark when nothing listed is near; never with

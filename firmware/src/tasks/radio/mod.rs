@@ -90,6 +90,7 @@ pub(crate) mod shadow;
 mod tick;
 mod same;
 mod pager;
+mod sonde;
 pub use beep::DECODER_GAP_MS;
 mod dtmf;
 mod bcast;
@@ -293,6 +294,7 @@ struct Radio {
     active: u8,
     /// The watch set from the UI, a bit per slot.
     watch_set: u8,
+    keep_first: bool,
     watcher: Watch,
     hop: Hop,
     scans: [Scan; SLOTS],
@@ -386,6 +388,9 @@ struct Radio {
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
+    sonde_on: bool,
+    sonde_variant: u8,
+    sonde: sonde::SondeRx,
     pager: pager::PagerState,
     /// TX-49.2 (decision 492): who has each chip's tone register, modem and mode now.
     own: Owners,
@@ -455,6 +460,8 @@ struct ScopeRun {
     /// Listening on a frequency (SCOPE-11) instead of sweeping; its demod (0 FM, 1 NFM, 2 AM).
     listen: Freq10,
     mode: u8,
+    /// Independent CTCSS/DCS detection for Scope listening.
+    tone_hint: Hint,
     /// Home's strip (MODE-5, decision 115): the slot whose own frequency it looks at between points, and holds on
     /// while a carrier is there (`listen` set to it); the waits left on that frequency in a look, the points
     /// since the last look, and the closed polls in a row while held.
@@ -970,6 +977,7 @@ pub async fn task() {
         slots: [SlotRx::DEFAULT; SLOTS],
         active: 0,
         watch_set: 0,
+        keep_first: false,
         watcher: Watch::new(),
         hop: Hop::new(),
         scans: [Scan::new(); SLOTS],
@@ -994,7 +1002,11 @@ pub async fn task() {
         carrier: 0,
         user_mute: 0,
         user_off: 0,
-        hints: [Hint::new(); SLOTS],
+        hints: [{
+            let mut hint = Hint::new();
+            hint.set_ident(true);
+            hint
+        }; SLOTS],
         scan_tx: false,
         tone_level: 1,
         #[cfg(feature = "tx")]
@@ -1018,6 +1030,9 @@ pub async fn task() {
         decoders_at: None,
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
         same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
+        sonde_on: false,
+        sonde_variant: 0,
+        sonde: sonde::SondeRx::new(),
         pager: pager::PagerState::new(),
         own: Owners::new(),
         #[cfg(feature = "bench")]

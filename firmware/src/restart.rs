@@ -160,6 +160,7 @@ pub fn at_start(cause: u32) -> bool {
 
 /// HANG-WHERE (local build): the thread loop is stuck at `pc` (the low bit set), noted for the watchdog's reset to
 /// report; None: it turned again, the note taken back. The count is left as it is; nothing restarts here.
+#[allow(dead_code)]
 pub fn hang_note(pc: Option<u32>) {
     let n = read().map_or(0, |(_, n)| n);
     write(pc.map_or(0, |p| p | 1), n);

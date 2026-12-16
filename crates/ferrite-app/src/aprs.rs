@@ -578,7 +578,7 @@ const HELD: u8 = 0x70;
 pub enum Holder {
     Mode,
     Kiss,
-    /// A link session subscribed to frames (LINK-77): the app is the APRS engine, as with KISS.
+    /// A link session subscribed to frames (LINK-78): the app is the APRS engine, as with KISS.
     Frames,
     Beacon,
     /// Pager mode (DEC-20, APRS-29.3): C listens for POCSAG pages on 0 4 2's frequency.
@@ -602,7 +602,7 @@ impl Holder {
         match self {
             Holder::Mode => "mode",
             Holder::Kiss => "kiss",
-            Holder::Frames => "frames", // LINK-77: the app sends, over the link
+            Holder::Frames => "frames", // LINK-78: the app sends, over the link
             Holder::Beacon => "beacon", // Tracker (APRS-29.2); the word Console's Live View reads, kept
             Holder::Pager => "pager", // DEC-20.2
         }
@@ -621,24 +621,24 @@ impl Holder {
 }
 
 impl App {
-    /// LINK-77: a link session subscribed to frames, so the app is the APRS engine and the radio sends nothing of
+    /// LINK-78: a link session subscribed to frames, so the app is the APRS engine and the radio sends nothing of
     /// its own — KISS-10's rule, whichever way the app sends. Low Power Mode suspends it as it does KISS (PWR-24),
     /// and so does KISS itself: one engine, and KISS is the one while it is on.
     pub fn frames_on(&self) -> bool {
         self.link_frames.on() && !self.low_power() && !self.set.kiss_on()
     }
 
-    /// LINK-77: a frame the radio heard, for every session subscribed to frames.
+    /// LINK-78: a frame the radio heard, for every session subscribed to frames.
     pub fn frame_heard(&mut self, frame: &[u8]) -> bool {
         self.link_frames.push_rx(frame)
     }
 
-    /// LINK-77: the frame a session asked the radio to send, copied into `out`: how long it is.
+    /// LINK-78: the frame a session asked the radio to send, copied into `out`: how long it is.
     pub fn take_frame(&mut self, out: &mut [u8; crate::aprs_live::FRAME_MAX]) -> Option<usize> {
         self.link_frames.take_tx(out)
     }
 
-    /// LINK-77: the frame waiting to go is dropped, as KISS-13 drops a client's when KISS goes off (PWR-24).
+    /// LINK-78: the frame waiting to go is dropped, as KISS-13 drops a client's when KISS goes off (PWR-24).
     pub fn drop_frame(&mut self) {
         self.link_frames.drop_tx();
     }
@@ -646,7 +646,7 @@ impl App {
     /// APRS mode is on (0 5 3).
     pub fn aprs_on(&self) -> bool {
         // PWR-24: no APRS in Low Power Mode. KISS-10: KISS on suspends it (the app does APRS; the setting is kept),
-        // and so does an app doing APRS over the link (LINK-77).
+        // and so does an app doing APRS over the link (LINK-78).
         // SAT-14: and it pauses while the satellite screen is open.
         self.set.aprs_mode && !self.low_power() && !self.set.kiss_on() && !self.frames_on() && !self.sat_open()
     }
@@ -658,7 +658,7 @@ impl App {
         !self.set.aprs_mode && !self.low_power() && !s.vfo_mode && s.ch.is_some_and(|c| c.flags & crate::chan::FLAG_APRS != 0)
     }
 
-    /// The APRS decoder runs (APRS-22): APRS mode, KISS, an app subscribed to frames (LINK-77) or a channel flagged
+    /// The APRS decoder runs (APRS-22): APRS mode, KISS, an app subscribed to frames (LINK-78) or a channel flagged
     /// APRS; never in HF mode (HF-6.1: what it heard there was HF mode's audio, not the APRS slot's; the Discord
     /// report, 0.9.11).
     pub fn aprs_decoding(&self) -> bool {
@@ -669,7 +669,7 @@ impl App {
     /// the master switch, so beacons never hold C or go out with it Off (APRS-29.1, decision 439; Alex: "if aprs is
     /// off dont beacon", ferrite#101). Manual ("Beacon now" only) doesn't count.
     pub fn beacons_on(&self) -> bool {
-        (self.set.aprs_mode || self.set.tracker) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-77
+        (self.set.aprs_mode || self.set.tracker) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-78
     }
 
     /// KISS-10: why the radio won't send APRS of its own now (KISS on: the app sends), if so.
@@ -689,7 +689,7 @@ impl App {
         } else if self.set.kiss_on() {
             Some(Holder::Kiss) // KISS-10: first, APRS mode and beacons wait while it is on
         } else if self.frames_on() {
-            Some(Holder::Frames) // LINK-77: the app sends over the link: C is where its frames go
+            Some(Holder::Frames) // LINK-78: the app sends over the link: C is where its frames go
         } else if self.set.aprs_mode {
             Some(Holder::Mode)
         } else if self.set.pocsag_on {
@@ -722,7 +722,9 @@ impl App {
     /// nothing; [`crate::aprs_live::Sending::may_send`] checks a waiting frame against it again (APRS-10.1).
     pub fn aprs_sending(&self) -> crate::aprs_live::Sending {
         use crate::aprs_live::Sending;
-        if self.aprs_on() {
+        if self.pin_locked() {
+            Sending::Nothing // PIN-11 (ferrite#604): no beacon, ack or digipeat before the power-on PIN is right
+        } else if self.aprs_on() {
             Sending::All
         } else if self.beacons_on() {
             Sending::Beacons
@@ -732,7 +734,7 @@ impl App {
     }
 
     /// C has receive priority on its chip (APRS-21.1, decision 181): APRS mode, KISS, the app over the link
-    /// (LINK-77) or Pager hold it. Beacons alone don't: C is then an ordinary watched slot.
+    /// (LINK-78) or Pager hold it. Beacons alone don't: C is then an ordinary watched slot.
     pub fn aprs_prio(&self) -> bool {
         self.aprs_on() || self.kiss_on() || self.frames_on() || self.pager_on()
     }
@@ -872,7 +874,7 @@ impl App {
             let _ = uwrite!(b, "C held by {}", h.name());
             self.show_toast(b"APRS mode off", b.as_bytes(), false); // KISS-9, APRS-29
         } else {
-            self.show_toast(b"APRS mode off", b"slot C restored", false);
+            self.toast_t(b"APRS mode off", txt!("slot C restored"));
         }
     }
 
@@ -909,7 +911,7 @@ impl App {
                 self.show_toast(b"Tracker on", b.as_bytes(), false);
             }
             3 => self.show_toast(b"KISS on", crate::settings::KISS_VIA[(port as usize).saturating_sub(1) % 2].as_bytes(), false),
-            0 if was == 4 => self.show_toast(b"Pager off", b"slot C restored", false),
+            0 if was == 4 => self.toast_t(b"Pager off", txt!("slot C restored")),
             4 => {
                 // DEC-20: what Pager took C from
                 let mut b = Buf::<28>::new();
@@ -1100,7 +1102,7 @@ impl App {
             self.c_follow();
             match self.aprs_holder() {
                 Some(h) => self.show_toast(b"Slot C held by", h.name().as_bytes(), false),
-                None => self.show_toast(b"Slot C", b"restored", false),
+                None => self.toast_t(b"Slot C", txt!("restored")),
             }
         }
         if self.aprs_st & DIRTY != 0 {

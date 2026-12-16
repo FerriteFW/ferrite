@@ -11,10 +11,9 @@ use crate::ring::Ring;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicU16, AtomicU32, AtomicU8};
 #[cfg(feature = "bench")]
 use ferrite_core::msg::{DebugAns, DebugReq};
-use ferrite_core::msg::{GGA_MAX, DspCmd, GpsFix, GpsSky, LiveAll, RadioCmd, SameDecoded, StorageCmd};
+use ferrite_core::msg::{GGA_MAX, DspCmd, GpsFix, GpsSky, LiveAll, RadioCmd, SameDecoded};
 
 pub static RADIO: Channel<M, RadioCmd, 8> = Channel::new();
-pub static STORAGE: Channel<M, StorageCmd, 8> = Channel::new();
 pub static DSP: Channel<M, DspCmd, 4> = Channel::new();
 /// The terminal's BK4829 and SI4732 debug requests to the Radio task, and its answers (TERM-21): one at a time.
 /// A bench build's (TERM-38): every Radio task request is a bench command.
@@ -136,6 +135,9 @@ pub static LINK_BAUD: Signal<M, u32> = Signal::new();
 pub static LINK_HELLOS: AtomicU16 = AtomicU16::new(0);
 pub static CABLE_BAUD: AtomicU32 = AtomicU32::new(115_200);
 pub static LINK_ON: AtomicBool = AtomicBool::new(false);
+/// SND-14 (decision 578): a link session on the cable (a valid frame within its time): with a speaker mic in, the
+/// Link task puts PC10 on the UART only while this holds.
+pub static LINK_SESSION: AtomicBool = AtomicBool::new(false);
 
 /// Bluetooth (manual chapter 29, roadmap 3d): the Link task moves USART1's bytes into `BT_IN` and sends `BT_OUT`,
 /// as it does the cable's; the UI task runs the terminal, the link or KISS on them ([`ferrite_app::ports`]).

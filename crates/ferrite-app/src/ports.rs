@@ -7,7 +7,7 @@
 //!   writes are serialised (a `WRITE`, `DELETE` or `BEGIN` from one port while the other is mid-write answers
 //!   `busy`), remote PTT has one keyer at a time (the other port's key-up and keepalives are refused; either may
 //!   send `KEY` off), and the firmware's debug requests go one at a time.
-//! - **One terminal**, held by one port at a time (RAM: a second VT100 screen state isn't worth it; the link's `CMD`
+//! - **One terminal**, held by one port at a time (RAM: a second terminal state isn't worth it; the link's `CMD`
 //!   runs the same command lines on either port). The cable always wins: physical access (LINK-7), and the way
 //!   back if a phone left it open. Bluetooth takes it when the cable's terminal is closed; while the cable has
 //!   it, Bluetooth's terminal bytes are dropped. A link session never takes or blocks the terminal.
@@ -239,7 +239,7 @@ impl Ports {
     #[allow(clippy::too_many_arguments)]
     pub fn poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, dev: &Device, live: &LiveAll, now: u32, cable: &mut impl Sink, bt: &mut impl Sink) {
         self.now = now;
-        // LINK-77: a session that subscribed to frames means the app is the APRS engine, so the radio's own engine
+        // LINK-78: a session that subscribed to frames means the app is the APRS engine, so the radio's own engine
         // is suspended while it holds (KISS-10's rule); the subscription ends with the session, as every one does.
         let frames = self.links.iter().any(|l| l.frames() && l.active(now));
         app.link_frames.set_on(frames);

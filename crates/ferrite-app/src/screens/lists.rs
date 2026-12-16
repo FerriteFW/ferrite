@@ -110,8 +110,9 @@ impl App {
 
     /// False while the page shows exactly what `key` says (state, the store's version, the minute): the
     /// screen then reads nothing from the store and draws nothing.
-    pub(crate) fn gate<K: Hash>(&mut self, key: K) -> bool {
-        self.dirty(R_GATE, Mix::new().any(&key).get())
+    #[inline(always)]
+    pub(crate) fn gate<K: MixIn>(&mut self, key: K) -> bool {
+        self.dirty(R_GATE, Mix::new().h(&key).get())
     }
 }
 
@@ -123,9 +124,11 @@ pub struct Cursor {
     pub top: u16,
 }
 
+crate::screens::shared::mix_fields!(Cursor { sel, top });
+
 impl Cursor {
     /// The next shown index after (d > 0) or before `from`, if any.
-    fn next(from: u16, d: i32, n: u16, keep: &impl Fn(u16) -> bool) -> Option<u16> {
+    fn next(from: u16, d: i32, n: u16, keep: &dyn Fn(u16) -> bool) -> Option<u16> {
         if d > 0 {
             (from + 1..n).find(|&i| keep(i))
         } else {
@@ -134,7 +137,7 @@ impl Cursor {
     }
 
     /// The first shown index.
-    pub fn first(n: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn first(n: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let i = (0..n).find(|&i| keep(i)).unwrap_or(0);
         Cursor { sel: i, top: i }
     }
@@ -144,7 +147,7 @@ impl Cursor {
     /// Once round the list, the steps left are taken modulo the shown items it found: a fast turn over a sparse
     /// view (a band view on a full radio: a few channels among 4000 records) went round it again for each, a pass
     /// over the records each time (sim/tests/limits.rs, Nov 17, 2026).
-    pub fn step(self, d: i32, n: u16, vis: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn step(self, d: i32, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let mut sel = self.sel;
         let mut left = d.unsigned_abs().min(n as u32);
         let mut taken = 0u32;
@@ -170,7 +173,7 @@ impl Cursor {
     }
 
     /// Scrolls so `sel` is on the page.
-    pub fn shown(self, n: u16, vis: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn shown(self, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let (sel, mut top) = (self.sel, self.top);
         if sel < top || !keep(top) {
             top = sel;
@@ -193,7 +196,7 @@ impl Cursor {
 
     /// DISP-24: whether there are shown items above the page or below its `rows` (a full page of `vis`).
     /// Cheap for a dense filter: each side stops at the first kept item found.
-    pub fn more(self, n: u16, vis: u16, rows: usize, keep: &impl Fn(u16) -> bool) -> bool {
+    pub fn more(self, n: u16, vis: u16, rows: usize, keep: &dyn Fn(u16) -> bool) -> bool {
         if (0..self.top.min(n)).any(keep) {
             return true;
         }
@@ -216,7 +219,7 @@ impl Cursor {
     }
 
     /// The indexes on the page, top first, through `f(row, index)`.
-    pub fn rows(self, n: u16, vis: u16, keep: &impl Fn(u16) -> bool, mut f: impl FnMut(usize, u16)) -> usize {
+    pub fn rows(self, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool, mut f: impl FnMut(usize, u16)) -> usize {
         let mut row = 0;
         let mut i = self.top;
         while row < vis as usize && i < n {
@@ -250,7 +253,12 @@ pub struct Row2<'a> {
     pub selected: bool,
     /// [`ROW2C_H`] tall, the title in the 12 px bold font (`big` is ignored): Traffic's ten to a page.
     pub compact: bool,
+    /// APRS-3.3: an APRS symbol's icon in the tag column, in place of `tag` when the icon set has it
+    /// ([`crate::data::Sym::icon_key`]; 0 none).
+    pub icon: u32,
 }
+
+crate::screens::shared::mix_fields!(Row2<'_> { tag, title, big, right, arrow, sub, sub_right, sub_c, tag_w, dot, selected, compact, icon });
 
 /// Where a two-line row's parts go, from its top: the tag's box (top, height) and the label's baseline and painted
 /// rows, the arrow's centre, the first line's baseline and painted rows, the second line's baseline and first
@@ -279,6 +287,23 @@ impl Row2<'_> {
 /// The tag column: wide enough for "iGate", "Pager" and "Selcall".
 pub(crate) const TAG_W: i32 = 46;
 
+/// APRS-3.3: an APRS symbol's icon (`key`: [`crate::data::Sym::icon_key`]) centred in the tag column from `x`, its
+/// top at `y`, the overlay character over its middle; false (nothing drawn) when the icon set has none.
+pub(crate) fn sym_icon(lcd: &mut impl Panel, x: i32, y: i32, key: u32, c: u16, bg: u16) -> bool {
+    let (alt, code, overlay) = (key >> 16 & 1 != 0, (key >> 8) as u8, key as u8);
+    if !ferrite_ui::aprs_sym::has(alt, code) {
+        return false;
+    }
+    let ix = x + (TAG_W - 8 - ferrite_ui::aprs_sym::SIZE) / 2;
+    lcd.sym_icon(ix, y, alt, code, c, bg);
+    if overlay != 0 {
+        let s = [overlay];
+        let w = text4_width(&s, &UI_12B);
+        lcd.text4(ix + (ferrite_ui::aprs_sym::SIZE - w) / 2, y + 12, &s, &UI_12B, c, bg);
+    }
+    true
+}
+
 /// A two-line row at y, off-screen in bands with its part of the scroll cue (DISP-25).
 pub(crate) fn row2(lcd: &mut impl Panel, y: i32, r: &Row2, cue: w::Cue) {
     ferrite_ui::canvas::banded(lcd, 0, y, 240, r.h(), BG, |b| {
@@ -296,7 +321,10 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
     lcd.fill(0, y + h - 1, 240, 1, LINE);
     let (ty, th, tb, t0, t1) = g.tag;
     let mut x = 8; // the side margin (DISP-2)
-    if !r.tag.is_empty() {
+    if r.icon != 0 && sym_icon(lcd, x, y + ty, r.icon, sub, bg) {
+        // APRS-3.3: the icon centred in the tag column, so titles line up with the rows that show a tag
+        x += if r.tag_w > 0 { r.tag_w as i32 } else { TAG_W };
+    } else if !r.tag.is_empty() {
         // 15 px tall so the 9 px capitals centre (DISP-19), the ink centred across
         let tw = text4_width(r.tag, &UI_12) + 8;
         let tx = x + text4_ink(r.tag, &UI_12).map_or(4, |(l, rr)| (tw - (rr - l) + 1) / 2 - l);
@@ -343,7 +371,7 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
 impl App {
     /// Two-line row `i` of a list page, drawn when it changed.
     pub(crate) fn row2(&mut self, lcd: &mut impl Panel, i: usize, r: &Row2) {
-        if self.dirty(R_ROW + i, hash(r)) {
+        if self.dirty(R_ROW + i, Mix::new().h(r).get()) {
             row2(lcd, LIST_Y + i as i32 * r.h(), r, self.cue());
         }
     }
@@ -359,12 +387,17 @@ impl App {
     /// to come clear the rest again, and the note, gone with them, is drawn again when the list empties (Discord
     /// report, Dec 9, 2026: "No stations heard yet" stayed under the heard list's first stations).
     pub(crate) fn rows_end(&mut self, lcd: &mut impl Panel, from: usize, rows: u16, h: i32) {
+        self.rows_end_at(lcd, from, rows, LIST_Y, h);
+    }
+
+    /// [`App::rows_end`] for a list whose rows start at `y0` (ACARS's, under its strip: ferrite#574).
+    pub(crate) fn rows_end_at(&mut self, lcd: &mut impl Panel, from: usize, rows: u16, y0: i32, h: i32) {
         let blank = if from == 0 { 2 } else { 1 };
         let mut noted = false;
         for i in from..rows as usize {
             noted |= self.drawn.hash[R_ROW + i] == 2;
             if self.dirty(R_ROW + i, blank) {
-                lcd.fill(0, LIST_Y + i as i32 * h, 240, h, BG);
+                lcd.fill(0, y0 + i as i32 * h, 240, h, BG);
             }
         }
         if noted && from > 0 {
@@ -375,7 +408,7 @@ impl App {
     /// DISP-24: the scroll cue beside a list page drawn by [`Cursor::rows`] (`rows` of `vis`, `h` each, from
     /// [`LIST_Y`]); the thumb's place is the top index's share of `n` (for a filtered list, of the whole store).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn list_cue(&mut self, lcd: &mut impl Panel, cur: Cursor, n: u16, vis: u16, h: i32, rows: usize, keep: &impl Fn(u16) -> bool) {
+    pub(crate) fn list_cue(&mut self, lcd: &mut impl Panel, cur: Cursor, n: u16, vis: u16, h: i32, rows: usize, keep: &dyn Fn(u16) -> bool) {
         let more = cur.more(n, vis, rows, keep);
         self.scroll_cue(lcd, (0, vis as usize), LIST_Y, vis as i32 * h, more, cur.top as u32, vis as u32, n as u32);
     }

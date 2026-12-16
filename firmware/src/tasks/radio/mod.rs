@@ -79,15 +79,18 @@ use ferrite_core::{
 mod cmd;
 #[cfg(feature = "bench")]
 mod debug;
-#[cfg(feature = "bench")]
+#[cfg(feature = "bench-extra")]
 mod fskbench;
-#[cfg(all(feature = "bench", feature = "tx"))]
+#[cfg(feature = "bench")]
+mod rxbench;
+#[cfg(all(feature = "bench-extra", feature = "tx"))]
 mod synthbench;
 mod tune;
 pub(crate) mod shadow;
 mod tick;
 mod same;
 mod pager;
+pub use beep::DECODER_GAP_MS;
 mod dtmf;
 mod bcast;
 mod hf;
@@ -122,12 +125,6 @@ const TICK_MS: u64 = 10;
 const FAST_MARGIN_DB: i16 = 10;
 /// The HF mode's internal slot index (the chips' `tuned` entry for it).
 const HF_SLOT: u8 = 3;
-/// The sequencer's settings in the `tx` build: the timeout a little after the UI's own (0 8 1, sent as
-/// [`RadioCmd::TxTimeout`]: the UI unkeys first; this is the backstop), no pre-alert (the UI shows it). End tone,
-/// CW ID and tail elimination follow what the UI sends ([`RadioCmd::TxTones`], [`Param::EndTone`],
-/// [`Param::Tail`]): see `Radio::tx_cfg`.
-#[cfg(feature = "tx")]
-const TX_CFG: txseq::Cfg = txseq::Cfg { timeout_s: 125, prealert_s: 0, end_tone: false, cw_id: false, cw_each: false, tail: false };
 /// TX-30: the Radio task's backstop runs this long after the UI's timeout.
 #[cfg(feature = "tx")]
 const TX_BACKSTOP_S: u16 = 5;
@@ -257,9 +254,9 @@ struct Radio {
     /// SQL-17: each chip's squelch open delay as last written (true: 0, for a scan step or the strip's look; false:
     /// stock's 7); None after a sleep or a scope start, so the next look or tick writes it.
     open_fast: [Option<bool>; 2],
-    /// APRS-55 (decision 309): each chip's REG_28 noise gate and REG_73 AFC as last set (true: off, the APRS slot's
-    /// data set-up); None after a sleep, so the next tune writes them.
-    data_rx: [Option<bool>; 2],
+    /// APRS-55 (decision 309), SND-16: each chip's REG_28 noise gate and REG_73 AFC as last set (`radio_chip::
+    /// rx_data_bits`: true off); None after a sleep, so the next tune writes them.
+    data_rx: [Option<(bool, bool)>; 2],
     /// When the battery was last read (PWR-20).
     bat_at: Option<u32>,
     si: Si4732<SiBus>,
@@ -354,6 +351,8 @@ struct Radio {
     beep_level: u8,
     /// TONE-21: 0 7 5 7's talk permit sequence ([`RadioCmd::PermitStep`]); all 0 ms: none.
     permit: [ferrite_core::permit::Step; ferrite_core::permit::SLOTS],
+    /// TONE-21.5: 0 7 5 8's volume, DAC levels from [`Radio::beep_level`] ([`RadioCmd::PermitVol`]).
+    permit_vol: i8,
     hf: Option<HfOn>,
     /// HF-23.1 (ferrite#130): a key-up ended while HF mode runs: its receive route, tune and speaker go back on the
     /// next tick (the unkey leaves the BK path and the speaker off, and the UI doesn't send HF mode again).
@@ -378,6 +377,8 @@ struct Radio {
     same_on: bool,
     /// DEC-6: the DTMF detector wanted, and each slot's digits.
     dtmf_on: bool,
+    /// DEC-7.2: when the chip decoders last had their turn (ms), while SAME or the pager has a chip.
+    decoders_at: Option<u32>,
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
@@ -394,7 +395,7 @@ struct Radio {
     #[cfg(feature = "bench")]
     holds: [(u8, u16); ferrite_core::msg::HOLDS],
     /// TERM-43 (decision 305): the FSK modem test while it runs.
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     fsk: Option<fskbench::FskRun>,
     #[cfg(feature = "tx")]
     tx: Tx,
@@ -408,7 +409,11 @@ struct Radio {
 struct XbRun {
     rep: Repeater,
     sides: [u8; 2],
+    /// Transmitting side's TX frequency in one-way mode (from the UI's TxPlan, honoring offset/split).
+    tx_freq: Freq10,
     hop: u8,
+    /// The last tick heard open squelch with the configured tone on the one-way downlink.
+    downlink_tone_open: bool,
     hop_t: u32,
 }
 
@@ -558,8 +563,10 @@ struct Tx {
     dialled: bool,
     /// DTMF-1: the sequence being dialled ([`Radio::dial_step`]).
     dial: Option<Dial>,
-    /// Mic gain 1-12 (0 8 3, VOX-15, VOX-15.3): REG_7D, and REG_2C above 9, at each voice key-up.
+    /// Mic gain 1-12 (0 8 3 1, VOX-15, VOX-15.3): REG_7D, and REG_2C above 9, at each voice key-up.
     mic: u8,
+    /// Speaker mic gain 1-12 (0 8 3 2, VOX-15.4): in place of `mic` for a voice key-up through the speaker mic.
+    spk_mic: u8,
     /// VOX-15.3: the chip whose pre-emphasis gain this key-up raised, put back to stock's at the unkey.
     pre_raised: Option<u8>,
     /// TX-12.5: this key-up's REG_7D[5:0] and REG_2C[5:0], for the mic meter (REG_64 reads before them).
@@ -610,8 +617,17 @@ fn now_ms() -> u64 {
     Instant::now().as_millis()
 }
 
-/// Bring-up log: a tag and a number, as plain bytes (no formatter: this task stays in the fast flash).
+/// Bring-up log: a tag and a number, as plain bytes (no formatter: this task stays in the fast flash). Only bench
+/// builds have the cable log (`cable-log`); the others drop the call here, not after formatting the line.
+#[inline(always)]
 fn log(tag: &[u8], v: u32) {
+    if cfg!(feature = "cable-log") {
+        log_line(tag, v);
+    }
+}
+
+#[inline(never)]
+fn log_line(tag: &[u8], v: u32) {
     let mut b = [0u8; 48];
     let n = tag.len().min(36);
     b[..n].copy_from_slice(&tag[..n]);
@@ -696,13 +712,14 @@ struct FmRx {
     rds_turn: bool,
 }
 
-/// Returns the frequency the receiver tuned to (FM 10 kHz units, AM kHz; 0 when switched off).
-async fn broadcast(si: &mut Si4732<SiBus>, cmd: BroadcastCmd, opts: SiOpts) -> Result<u16, si4732::Error> {
+impl Radio {
+    /// Returns the frequency the receiver tuned to (FM 10 kHz units, AM kHz; 0 when switched off).
+    async fn broadcast(&mut self, cmd: BroadcastCmd) -> Result<u16, si4732::Error> {
     let d = &mut BusyDelay;
     let (mode, freq) = match cmd {
         BroadcastCmd::Off => {
-            if si.mode().is_some() {
-                si.power_down(d)?;
+            if self.si.mode().is_some() {
+                self.si.power_down(d)?;
                 SI_RST.write(false); // PWR-23: held in reset while off, as after the boot probe
                 // BCR-20: leaving broadcast puts stock's radio state, PA7 = 1, PC5 = 0 (it stayed 0/0 after FM)
                 SI_IN[0].write(true);
@@ -714,41 +731,43 @@ async fn broadcast(si: &mut Si4732<SiBus>, cmd: BroadcastCmd, opts: SiOpts) -> R
         BroadcastCmd::Am(f) => (SiMode::Am, Some(f)),
         // MODE-7: only started here; the tick polls it (`Radio::seek_poll`).
         BroadcastCmd::Seek { up } => {
-            si.seek_start(up, true, d)?; // BCR-18: the broadcast band wraps round
+            self.si.seek_start(up, true, d)?; // BCR-18: the broadcast band wraps round
             return Ok(0);
         }
     };
-    if si.mode() != Some(mode) {
-        if si.mode().is_some() {
-            si.power_down(d)?;
+    if self.si.mode() != Some(mode) {
+        if self.si.mode().is_some() {
+            self.si.power_down(d)?;
         }
         si_input(mode);
         SI_RST.write(false);
         Timer::after_millis(10).await;
         SI_RST.write(true);
         Timer::after_millis(10).await;
-        si.power_up_start(mode)?;
+        self.si.power_up_start(mode)?;
         let t0 = now_ms();
-        while !si.ready()? {
+        while !self.si.ready()? {
             if now_ms() - t0 > SI_TUNE_MAX_MS {
                 return Err(si4732::Error::Timeout);
             }
             Timer::after_millis(5).await;
         }
-        Timer::after_millis(500).await; // crystal
-        si.volume(SI_VOLUME, d)?; // BCR-7: the volume knob is analog, after the chip
+        // DEC-7.2 (ferrite#583): the crystal's settling through the decoders' turns, as a sound's wait, so a page
+        // or SAME header on slot C keeps its FIFO read while the broadcast comes on
+        self.sound_wait(500_000).await;
+        self.si.volume(SI_VOLUME, d)?; // BCR-7: the volume knob is analog, after the chip
         if mode == SiMode::Fm {
-            let _ = si.rds_on(d); // BCR-2: station name and radio text
+            let _ = self.si.rds_on(d); // BCR-2: station name and radio text
         }
-        si_apply(si, opts)?;
+        si_apply(&mut self.si, self.si_opts)?;
     }
     if let Some(f) = freq {
-        si.tune_start(f, Sideband::Usb, d)?;
+        self.si.tune_start(f, Sideband::Usb, d)?;
     }
     // MODE-7: a plain tune completes in tens of ms; never longer than SI_TUNE_MAX_MS here.
     let t0 = now_ms();
     loop {
-        if let Some(t) = si.tune_poll(d)? {
+        if let Some(t) = self.si.tune_poll(d)? {
             return Ok(t.freq);
         }
         if now_ms() - t0 > SI_TUNE_MAX_MS {
@@ -756,6 +775,7 @@ async fn broadcast(si: &mut Si4732<SiBus>, cmd: BroadcastCmd, opts: SiOpts) -> R
         }
         Timer::after_millis(10).await;
     }
+}
 }
 
 /// BCR-32, HF-35 (decision 292): the receive settings for the mode the SI4732 runs in. FM: de-emphasis by region
@@ -818,6 +838,85 @@ fn start_chips(r: &mut Radio) {
     let ok = (0..2u8).filter(|n| chips & 1 << n != 0).all(|n| (0..8).all(|_| r.chip(n).read(0) == ID));
     if !ok {
         r.wire.set_speeds(HALF_US * 1000, HALF_US * 1000);
+    }
+}
+
+impl Radio {
+    /// The main loop's wait, before the lease check (ferrite#465: what never waits kept out of the task's state
+    /// machine): Battery Save's next phase change, and (awake) the next tick, which it also returns.
+    #[inline(never)]
+    fn tick_at(&self, started: u64, ticked: u64) -> (u64, Option<u64>) {
+        // HF mode's tick never steps Battery Save, so its deadline isn't waited on there (decision 163: a deadline
+        // the tick doesn't move goes past and the wait fires every 1 ms, starving the UI and the link).
+        let mut at = self.save.deadline().filter(|_| self.hf.is_none()).unwrap_or(u64::MAX); // satellite mode steps it (busy)
+        // Broadcast FM's report (fm_poll) runs on the tick, also while Battery Save has the BK4829s asleep (BCR-19).
+        // SCAN-21: a fast scan step's end ticks on time too (on the 10 ms tick alone a step waited for the next), but
+        // only a due time still ahead of the last tick's start, and never within MIN_GAP_MS of its end
+        // (`scan::tick_wake`, decision 165: a due time the tick didn't move woke it every 1 ms and hung the radio).
+        let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
+            let period = if self.busy() { TICK_MS } else { POLL_MS };
+            crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
+            ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
+        });
+        if let Some(t) = tick_at {
+            at = at.min(t);
+        }
+        (at, tick_at)
+    }
+
+    /// When the main loop wakes (after the lease check): `at`, or sooner for the lease's end, the dial's next step
+    /// or the band scope's next point.
+    #[inline(never)]
+    fn wake_at(&self, mut at: u64) -> Instant {
+        if let Some(d) = self.lease.deadline() {
+            at = at.min(d as u64 + 1);
+        }
+        // DTMF-1: the dial's next step on time.
+        #[cfg(feature = "tx")]
+        if let Some(d) = self.dial_due() {
+            let left = d.wrapping_sub(now_ms() as u32);
+            at = at.min(now_ms() + if left > u32::MAX / 2 { 0 } else { left as u64 });
+        }
+        // Never wait on a time already past: that wait fires at once, and this task runs above the UI.
+        at = at.max(now_ms() + 1);
+        // The band scope waits its dwell between points (0.1 ms steps), listening or not at the tick.
+        match &self.scope {
+            // At least 2 ms between points whatever the dwell: each point is about 1.25 ms of BK4829 writes on a task
+            // that runs above the UI, and 1 ms points starved it (keys dead on the radio, Oct 12, 2026).
+            // SCOPE-14: held after a key or knob step: the next point once the hold is over.
+            Some(sc) if sc.listen == 0 => match self.sweep_hold.deadline() {
+                Some(d) => {
+                    let left = d.wrapping_sub(now_ms() as u32); // past the end: wraps above HOLD_MS
+                    Instant::now() + embassy_time::Duration::from_millis(if left <= sweephold::HOLD_MS { left as u64 } else { 0 })
+                }
+                None => Instant::now() + embassy_time::Duration::from_micros(sc.dwell_us.max(2_000) as u64),
+            },
+            _ => Instant::from_millis(at),
+        }
+    }
+
+    /// The snapshot out after a command or a tick, and what other tasks read from it.
+    #[inline(never)]
+    fn publish(&self) {
+        let snap = &self.live;
+        // The GPS task's view (GPS-4, GPS-22): keyed, and any slot receiving.
+        let rx = snap.slots.iter().any(|s| s.squelch_open);
+        let rf = if snap.tx.keyed { crate::chan::RF_BUSY_KEYED } else { 0 } | if rx { crate::chan::RF_BUSY_RX } else { 0 };
+        crate::chan::RF_STATE.store(rf, core::sync::atomic::Ordering::Relaxed);
+        // TX-43: the cable's transmit interrupt (decision 290) stops while keyed, as the Link task's own check did.
+        let dry = crate::chan::DRY_TX.load(core::sync::atomic::Ordering::Relaxed);
+        crate::hal::uart::tx_hold(crate::report::UART_CPS, crate::hal::uart::HOLD_KEYED, snap.tx.keyed && !dry);
+        // LINK-13.4, decision 290: what the receive audio carries, for the DSP task: the first slot heard, else the
+        // broadcast while it plays (its audio reaches PA2 too), else HF mode's.
+        let open = core::array::from_fn(|i| snap.slots[i].squelch_open);
+        crate::chan::heard_now(open, self.bcast_slot.filter(|_| self.si_heard), self.hf.is_some());
+        LIVE.sender().send_if_modified(|v| {
+            let changed = v.as_ref() != Some(snap);
+            if changed {
+                *v = Some(*snap);
+            }
+            changed
+        });
     }
 }
 
@@ -906,6 +1005,7 @@ pub async fn task() {
         beep_gain: tonegen::beep_gain(3), // Mid
         beep_level: 7,
         permit: [(0, 0); ferrite_core::permit::SLOTS],
+        permit_vol: 0,
         hf: None,
         hf_resume: false,
         sat: None,
@@ -918,6 +1018,7 @@ pub async fn task() {
         scope_cfg: (60, 100, false),
         same_on: false,
         dtmf_on: false,
+        decoders_at: None,
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
         same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),
@@ -928,7 +1029,7 @@ pub async fn task() {
         rxif: None,
         #[cfg(feature = "bench")]
         holds: [(0, 0); ferrite_core::msg::HOLDS],
-        #[cfg(feature = "bench")]
+        #[cfg(feature = "bench-extra")]
         fsk: None,
         #[cfg(feature = "tx")]
         tx: Tx {
@@ -965,6 +1066,7 @@ pub async fn task() {
             vox_screen: false,
             region: None,
             mic: 5,
+            spk_mic: ferrite_core::vox::SPK_DEFAULT,
             pre_raised: None,
             meter_gain: (0x3F, ferrite_core::vox::PRE_STOCK),
             timeout_s: 120,
@@ -999,8 +1101,7 @@ pub async fn task() {
     check(crate::tasks::CHECK_SI, si_ok);
     r.select_rx(DEFAULT, Cause::ActiveSlot).await;
     r.tick().await;
-    let live = LIVE.sender();
-    live.send(r.live);
+    LIVE.sender().send(r.live);
     // MODE-7: when the tick last ran; its next time counts from here, not from the last command, so a stream of
     // commands never holds it off (the crossband repeater, watch and scans run on it).
     let mut ticked = now_ms();
@@ -1008,49 +1109,11 @@ pub async fn task() {
     let mut started = ticked;
 
     loop {
-        // Wake for the next command, the next Battery Save phase change, or (awake) the next tick. HF mode's tick
-        // never steps Battery Save, so its deadline isn't waited on there (decision 163: a deadline the tick doesn't
-        // move goes past and the wait fires every 1 ms, starving the UI and the link).
-        let mut at = r.save.deadline().filter(|_| r.hf.is_none()).unwrap_or(u64::MAX); // satellite mode steps it (busy)
-        // Broadcast FM's report (fm_poll) runs on the tick, also while Battery Save has the BK4829s asleep (BCR-19).
-        // SCAN-21: a fast scan step's end ticks on time too (on the 10 ms tick alone a step waited for the next), but
-        // only a due time still ahead of the last tick's start, and never within MIN_GAP_MS of its end
-        // (`scan::tick_wake`, decision 165: a due time the tick didn't move woke it every 1 ms and hung the radio).
-        let tick_at = (!r.save.asleep() || r.kept() != 0 || r.hf.is_some() || r.sat.is_some() || r.acars.is_some() || r.fm.is_some() || r.seek.is_some()).then(|| {
-            let period = if r.busy() { TICK_MS } else { POLL_MS };
-            crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
-            ferrite_core::scan::tick_wake(started, ticked, period, r.scan_due(now_ms()))
-        });
-        if let Some(t) = tick_at {
-            at = at.min(t);
-        }
+        // Wake for the next command, the next Battery Save phase change, or (awake) the next tick.
+        let (at, tick_at) = r.tick_at(started, ticked);
         // MODE-3: a held exclusive mode is checked by its lease's end at the latest.
         r.lease_check().await;
-        if let Some(d) = r.lease.deadline() {
-            at = at.min(d as u64 + 1);
-        }
-        // DTMF-1: the dial's next step on time.
-        #[cfg(feature = "tx")]
-        if let Some(d) = r.dial_due() {
-            let left = d.wrapping_sub(now_ms() as u32);
-            at = at.min(now_ms() + if left > u32::MAX / 2 { 0 } else { left as u64 });
-        }
-        // Never wait on a time already past: that wait fires at once, and this task runs above the UI.
-        at = at.max(now_ms() + 1);
-        // The band scope waits its dwell between points (0.1 ms steps), listening or not at the tick.
-        let wake = match &r.scope {
-            // At least 2 ms between points whatever the dwell: each point is about 1.25 ms of BK4829 writes on a task
-            // that runs above the UI, and 1 ms points starved it (keys dead on the radio, Oct 12, 2026).
-            // SCOPE-14: held after a key or knob step: the next point once the hold is over.
-            Some(sc) if sc.listen == 0 => match r.sweep_hold.deadline() {
-                Some(d) => {
-                    let left = d.wrapping_sub(now_ms() as u32); // past the end: wraps above HOLD_MS
-                    Instant::now() + embassy_time::Duration::from_millis(if left <= sweephold::HOLD_MS { left as u64 } else { 0 })
-                }
-                None => Instant::now() + embassy_time::Duration::from_micros(sc.dwell_us.max(2_000) as u64),
-            },
-            _ => Instant::from_millis(at),
-        };
+        let wake = r.wake_at(at);
         // TERM-33 `afsk-bk`: TMR5's tone changes, waited on only while one plays (`afskbk`); TERM-34: the suite's
         // next step at its time (`suite`). Each handled at once, with nothing else after it (no snapshot: nothing
         // the UI sees changes).
@@ -1137,25 +1200,7 @@ pub async fn task() {
                 continue;
             }
         }
-        let snap = r.live;
-        // The GPS task's view (GPS-4, GPS-22): keyed, and any slot receiving.
-        let rx = snap.slots.iter().any(|s| s.squelch_open);
-        let rf = if snap.tx.keyed { crate::chan::RF_BUSY_KEYED } else { 0 } | if rx { crate::chan::RF_BUSY_RX } else { 0 };
-        crate::chan::RF_STATE.store(rf, core::sync::atomic::Ordering::Relaxed);
-        // TX-43: the cable's transmit interrupt (decision 290) stops while keyed, as the Link task's own check did.
-        let dry = crate::chan::DRY_TX.load(core::sync::atomic::Ordering::Relaxed);
-        crate::hal::uart::tx_hold(crate::report::UART_CPS, crate::hal::uart::HOLD_KEYED, snap.tx.keyed && !dry);
-        // LINK-13.4, decision 290: what the receive audio carries, for the DSP task: the first slot heard, else the
-        // broadcast while it plays (its audio reaches PA2 too), else HF mode's.
-        let open = core::array::from_fn(|i| snap.slots[i].squelch_open);
-        crate::chan::heard_now(open, r.bcast_slot.filter(|_| r.si_heard), r.hf.is_some());
-        live.send_if_modified(|v| {
-            let changed = *v != Some(snap);
-            if changed {
-                *v = Some(snap);
-            }
-            changed
-        });
+        r.publish();
         // TONE-8.1: a PTT over's end tone on the speaker once a tick has the receivers back and the UI the unkey
         #[cfg(feature = "tx")]
         if did_tick {

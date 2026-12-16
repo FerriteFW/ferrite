@@ -181,9 +181,10 @@ fn ram_is_small() {
     // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504; the inbox's
     // pages counted once per data version (INBOX-6.2: 8 bytes), to 2512; the APRS settings' 70 cm frequency
     // (APRS-15.4: 2 bytes) and smart beaconing's preset and values (APRS-24.2: 8 bytes), 16 with padding, to 2528;
-    // the AX.25 frames a link session sends and hears (LINK-77: one frame each way, 328 bytes each, with its
-    // length and which frame it is), 680, to 3208
-    assert!(n <= 3208, "App is {n} bytes");
+    // Speaker mic gain in the settings (VOX-15.4: 1 byte), 8 with padding, to 2536; the AX.25 frames a link session
+    // sends and hears (LINK-78: one frame each way, 328 bytes each, with its length and which frame it is), 680,
+    // to 3216
+    assert!(n <= 3216, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");
@@ -875,6 +876,12 @@ fn status_value_change_redraws_its_row_only() {
             assert!(px <= 3 * ROW_PX, "{px} px");
             continue;
         }
+        if row == 14 {
+            // SBAR-9.2: the battery's row and the status bar's number over the icon (its right part, 98 x 19)
+            assert!(wins.iter().all(|w| w.3 < 20 || (w.1 >= y0 && w.3 <= y1)), "row 14 and the status bar only: {wins:?}");
+            assert!(px > 0 && px <= ROW_PX + 98 * 19, "{px} px");
+            continue;
+        }
         if row == 13 {
             // a speaker mic plugged in: its row and the status bar's SPK mark (SBAR-26), nothing else
             assert!(wins.iter().all(|w| w.3 < 20 || (w.1 >= y0 && w.3 <= y1)), "row 13 and the status bar only: {wins:?}");
@@ -988,7 +995,7 @@ fn fonts_have_every_character_the_ui_draws() {
     let mut checked = 0;
     for (file, src) in sources {
         for s in string_literals(src) {
-            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && *c != '\n') {
+            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && !['\n', '\0'].contains(c)) {
                 assert!(UI_12.has(c) && UI_12B.has(c), "{file}: {c:?} (U+{:04X}) in {s:?} is not in the text fonts", c as u32);
                 checked += 1;
             }

@@ -152,6 +152,21 @@ def hf_no_ssb_from_18_mhz(t):
         vfo.restore()
 
 
+# HF-12: the filters widest first, per receiver (BW_NAMES in screens/hf.rs): the SI4732's AM, its SSB, chip 1.
+HF_FILTERS = (("6 kHz", "4 kHz", "3 kHz", "2 kHz"), ("3 kHz", "2.2 kHz", "1.2 kHz", "0.5 kHz"), ("Wide", "Narrow"))
+
+
+def hf_rx(h):
+    """Which receiver's steps and filters HF mode uses (`Hf::rx`): 0 the SI4732 in AM, 1 in SSB or CW, 2 chip 1."""
+    return 2 if h["rx"] == "CHIP 1" else 1 if h["mode"] in ("USB", "LSB", "CW") else 0
+
+
+def step_hz(step):
+    """An HF step's name ("12.5 kHz", "100 Hz") in Hz."""
+    n, unit = step.split()
+    return float(n) * (1000 if unit == "kHz" else 1)
+
+
 @test("HF-12", pages=("More", "Hf", "Home", "Recall"))
 def hf_keys(t):
     """HF mode's keys (decision 349): knob and ▲▼ tune by the step, SIDE2 + knob by 1 MHz, ◀▶ the step, SIDE1 the
@@ -184,12 +199,34 @@ def hf_keys(t):
         b0 = hf_line(u).get("band", "")  # none between the broadcast bands (10.6 MHz here)
         u = key("SIDE1")
         t.check(hf_line(u).get("band", "") not in ("", b0), "SIDE1: the next band", (b0, hf_line(u)))
-        s0 = hf_line(u)["step"]
-        u = key("LEFT")
-        t.check(hf_line(u)["step"] != s0, "◀: a bigger step", (s0, hf_line(u)))
+        # HF-12: ◀ a bigger step, ▶ a smaller, stopping at either end. The band may remember its largest step
+        # (25 m in CW at 1 kHz on black): there ◀ stays put, ▶ goes down and ◀ comes back up.
+        s0, rx = hf_line(u)["step"], hf_rx(hf_line(u))
+        top = (10000, 1000, 25000)[rx]  # the largest of STEPS_AM, STEPS_SSB, STEPS_FM in screens/hf.rs
+        if step_hz(s0) >= top:
+            u = key("LEFT")
+            t.eq(hf_line(u)["step"], s0, f"◀ at the largest step ({s0}): stays put")
+            u = key("RIGHT")
+            t.check(step_hz(hf_line(u)["step"]) < step_hz(s0), "▶: a smaller step", (s0, hf_line(u)))
+            u = key("LEFT")
+            t.eq(hf_line(u)["step"], s0, "◀: the bigger step again")
+        else:
+            u = key("LEFT")
+            t.check(step_hz(hf_line(u)["step"]) > step_hz(s0), "◀: a bigger step", (s0, hf_line(u)))
+        # HF-12: * a narrower filter, # a wider one, stopping at either end (the band may remember its narrowest:
+        # 25 m in CW at 0.5 kHz on black)
         bw0 = hf_line(u)["bw"]
-        u = key("STAR")
-        t.check(hf_line(u)["bw"] != bw0, "*: a narrower filter", (bw0, hf_line(u)))
+        bws = HF_FILTERS[hf_rx(hf_line(u))]
+        if bw0 == bws[-1]:
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bw0, f"* at the narrowest filter ({bw0}): stays put")
+            u = key("HASH")
+            t.eq(hf_line(u)["bw"], bws[-2], "#: a wider filter")
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bw0, "*: the narrower filter again")
+        else:
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bws[bws.index(bw0) + 1], "*: a narrower filter")
         m0 = hf_line(u)["mode"]
         u = key("SIDE2")
         t.check(hf_line(u)["mode"] != m0, "SIDE2: the next mode", (m0, hf_line(u)))
@@ -404,12 +441,12 @@ def strip_beside_the_broadcast(t):
         t.put_back(stopped)
 
 
-@test("BCR-29.4", where="radio", slow=True, pages=("Fm", "Home"))
-def sleep_timer_ends_the_fm_screen_only(t):
-    """The sleep timer at its shortest ends the FM screen's broadcast (home, a toast); a broadcast slot plays on
-    past it until tuned out. Radio only: half an hour of wall clock, which the simulator would spend the same way;
-    the host test (ferrite-app tests::bcast::sleep_timer_leaves_a_broadcast_slot_playing) runs it on the simulated
-    clock."""
+@test("BCR-29.4", "BCR-5", where="radio", slow=True, pages=("Home",))
+def sleep_timer_mutes_the_broadcast_slot(t):
+    """The sleep timer at its shortest quick-mutes the broadcast slot once its time is up (BCR-5, decision 352: there
+    is no FM screen; ferrite#610: this test still opened one); tuned out of the band, the broadcast ends. Radio
+    only: a quarter of an hour of wall clock; the host test (ferrite-app tests::bcast::sleep_timer_mutes_the_
+    broadcast_slot) runs it on the simulated clock."""
     u = t.keys("MENU 0 2 6 4")
     t.eq(u.sel["name"], "Sleep timer", "MENU 0 2 6 4")
     t.knob(1)
@@ -417,19 +454,17 @@ def sleep_timer_ends_the_fm_screen_only(t):
     t.note(f"sleep timer {shortest}")
     mins = float(shortest.split()[0])
     t.home()
-    u = t.keys("MENU 0 2 6")
-    t.eq(u.id, "Fm", "the FM screen")
-    u = t.wait(lambda u: u.id == "Home", timeout=mins * 60 + 10, what="the sleep timer ends the FM screen",
-               every=2.0)
-    t.check(u.state["fm"] == 0, "the broadcast ended", u.state)
-    t.cmd("slot A vfo 98.1" if t.sim else "slot A vfo 100.1")
-    t0 = time.time()
-    while time.time() - t0 < mins * 60 + 10:
-        u = t.ui(2.0)
-        t.check(u.state.get("fm") == 1 or u.cards["A"].get("state") == "muted", "the broadcast slot plays on",
-                (u.state, u.cards["A"]))
-    t.cmd(f"slot A vfo {QUIET}")
-    t.eq(t.ui(0.5).state["fm"], 0, "tuned out: it ends")
+    try:
+        t.cmd("slot A vfo 98.1" if t.sim else "slot A vfo 100.1")
+        t.cmd("slot A active")
+        t.check(t.ui(1.0).state.get("fm") == 1, "slot A plays the broadcast", t.ui().state)
+        u = t.wait(lambda u: u.cards["A"].get("state", "").lower() == "muted", timeout=mins * 60 + 10,
+                   what="the sleep timer mutes the broadcast slot", every=2.0)
+        t.cmd(f"slot A vfo {QUIET}")
+        t.eq(t.ui(0.5).state["fm"], 0, "tuned out: it ends")
+    finally:
+        t.cmd("set 0 2 6 4 Off")
+        t.cmd(f"slot A vfo {QUIET}")
 
 
 # ---- The band scope ----

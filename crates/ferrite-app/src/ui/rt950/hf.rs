@@ -15,7 +15,7 @@ use ufmt::uwrite;
 pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     let pct = progress(cx.live);
     let loading = this.patch_loading(app, cx.live);
-    app.new_page(lcd, Mix::new().h(&this.menu).get());
+    app.new_page(lcd, Mix::new().h(&this.menu).h(&this.memory).get());
     let h = app.set.hf;
     if this.menu {
         let vals = option_values(&h);
@@ -26,6 +26,31 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
         let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
         app.menu_row(lcd, 6, 23 + 25 * 6, 25, &r);
         app.help_txt(lcd, 204, 46, OPTIONS[this.row as usize % OPTIONS.len()].1, b"HF MENU");
+        return;
+    }
+    if this.memory {
+        let count = hf_mem_count(cx.store);
+        let mut label = Buf::<24>::new();
+        let _ = uwrite!(label, "{} HF memories", count);
+        app.list_head(lcd, label.as_bytes(), b"V/M: VFO  OK: Recall");
+        let rows = this.cur.rows(cx.store.count(), ROWS1_FULL, &|i| hf_mem_keep(cx.store, i), |row, i| {
+            if let Some(ch) = cx.store.by_number(i) {
+                let mut name = Buf::<32>::new();
+                let mut value = Buf::<24>::new();
+                crate::slot::chan_label(ch.num, &mut name);
+                if !ch.name().is_empty() {
+                    name.push(b" ");
+                    name.push(ch.name());
+                }
+                let _ = uwrite!(value, "{} kHz {}", ch.rx / 100, mode_name(ch.cfg.mode));
+                app.row1(lcd, row, name.as_bytes(), value.as_bytes(), false, i == this.cur.sel, false);
+            }
+        });
+        app.rows_end(lcd, rows, ROWS1_FULL, ROW1_H);
+        app.list_cue(lcd, this.cur, cx.store.count(), ROWS1_FULL, ROW1_H, rows, &|i| hf_mem_keep(cx.store, i));
+        if count == 0 {
+            app.empty(lcd, b"No HF memories", b"Save an HF channel with hold 9");
+        }
         return;
     }
     // HF-15 (decision 349): the "rig" layout.

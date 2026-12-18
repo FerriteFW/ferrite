@@ -36,7 +36,7 @@ impl ChEdit {
     }
     pub(crate) fn stored_num(self) -> Option<u16> { self.target.map(|n| n.get() - 1) }
     fn cell(self, cell: u8) -> Self { ChEdit { cell, target: self.target } }
-    fn channel(self, app: &App, store: &impl ChannelStore) -> Option<Channel> {
+    pub(crate) fn channel(self, app: &App, store: &impl ChannelStore) -> Option<Channel> {
         match self.stored_num() { Some(num) => store.get(num), None => app.slots[app.active as usize].ch }
     }
 }

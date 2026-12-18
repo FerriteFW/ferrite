@@ -1,7 +1,9 @@
 //! Band scope (manual chapter 21, SCOPE-1 to SCOPE-13; Scope mock-up), after nicFW's: a muted sweep on the
 //! active slot's chip, bars above the noise floor, centre on the strongest, listen to the marker or the
-//! strongest, and a trigger line that listens or logs. ◀▶ move the marker, the knob moves the centre, digits
-//! type it, OK tunes the active slot to the marker, MENU opens the scope options (MENU 0 3 1).
+//! strongest, and a trigger line that listens or logs. ◀▶ move the marker, the knob moves the centre, 0 4 6 7 8
+//! open its entry (empty), OK tunes the active slot to the marker, MENU opens the scope options (MENU 0 3 1).
+//! 1 and 3 step Bars and Step; ▲▼ 2 5 set the scale by hand (manual gain, not saved), 9 goes back to autogain;
+//! the scale shows top left, grey in autogain, amber by hand (SCOPE-3, SCOPE-8, SCOPE-15).
 //!
 //! Bars are redrawn 40 px at a time when their levels change (SCOPE-7). The waterfall keeps no history in
 //! RAM (SCOPE-6): each sweep paints one row into a band that wraps, the row after it dark. With it on the
@@ -16,35 +18,39 @@ use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::hints;
 use crate::keys::{KeyEvent, Press};
-use crate::settings::{SCOPE_BAR_COUNTS, SCOPE_TRIGGERS};
-use crate::slot::{band_name, MODES, STEPS};
+use crate::settings::SCOPE_BAR_COUNTS;
+use crate::slot::{MODES, STEPS};
 use crate::{App, Screen};
 use ferrite_core::freq::Freq10;
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{LiveAll, ModeLive, RadioCmd, SCOPE_BARS};
 use ferrite_ui::assets::*;
+use ferrite_ui::fonts::*;
 use ferrite_ui::gfx::*;
-use ferrite_ui::panel::Panel;
+use ferrite_ui::panel::{Panel, W};
 use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
-/// The graph's rows: bars stand on BASE. Heights (bars, the trigger line) are always counted on this full
-/// graph; with the waterfall on they are drawn on a shorter one standing on BASE_WF (SCOPE-6.1).
-const TOP: i32 = 50;
-const BASE: i32 = 162;
 const H: i32 = BASE - TOP;
-const BASE_WF: i32 = 122;
-/// Bars are drawn this many pixels per dB above the floor (SCOPE-8).
-const PX_PER_DB: i32 = 2;
-/// Bars redraw in six 40 px groups (SCOPE-7).
+/// Autogain's scale (SCOPE-8): 56 dB over the floor on every screen, 2 px a dB on the RT-950's graph (the RM-08's and
+/// the short screen's graphs are lower: fewer pixels a dB, the same scale).
+pub(crate) const AUTO_SPAN: u8 = 56;
+/// Manual gain (SCOPE-8): levels are dBm + 160 (0 is a blank point); the scale stays within -150 to +40 dBm, at least
+/// 10 dB wide, and moves 5 dB a press. With no sweep in yet it starts from -120 dBm.
+const LV_MIN: u8 = 10;
+const LV_MAX: u8 = 200;
+const GAIN_STEP: u8 = 5;
+const MIN_SPAN: u8 = 10;
+const START_FLOOR: u8 = 40;
+/// The scope's Step list leaves out steps under 5 kHz (SCOPE-9): this index in the tuning step list and up.
+pub const STEP_MIN: usize = 6;
+/// Bars redraw in six groups, 40 px each on the RT-950 (SCOPE-7).
 const GROUPS: usize = 6;
-/// The waterfall's band (rows of WF_ROW px from WF_Y, just above the marker box), the marker box, the info line.
-const WF_Y: i32 = 144;
-const WF_ROW: i32 = 3;
-const WF_ROWS: i32 = 26;
-const BOX_Y: i32 = 224;
-const INFO_Y: i32 = 272;
+/// The waterfall's band (rows of WF_ROW px from WF_Y, just above the marker box): 26 rows of 3 px on the RT-950
+/// (y 144..222), 19 of 2 px on the short screen.
+pub(crate) const WF_Y: i32 = BASE_WF + 22;
+pub(crate) const WF_ROWS: i32 = (BOX_Y - 2 - WF_Y) / WF_ROW;
 /// Region 8: which layout is on the screen (the waterfall on or off).
 const R_LAYOUT: usize = 8;
 /// A trigger listen that hears nothing within this gives up and sweeps again (SCOPE-10).
@@ -66,6 +72,11 @@ pub struct Scope {
     pub seen: u8,
     pub heard: bool,
     pub since: u16,
+    /// Manual gain's scale, min and max levels (dBm + 160; lo 0 is autogain), and the last sweep's floor (0 before
+    /// one), where manual gain starts from (SCOPE-8). Never saved: the scope opens in autogain.
+    pub lo: u8,
+    pub hi: u8,
+    pub floor: u8,
 }
 
 /// Bars in a sweep (0 3 1 1, SCOPE-9).
@@ -73,16 +84,21 @@ pub fn bars_n(app: &App) -> usize {
     SCOPE_BAR_COUNTS[app.set.scope_bars as usize % SCOPE_BAR_COUNTS.len()] as usize
 }
 
+/// The scope's step (0 3 1 2) as an index in the tuning step list: one under 5 kHz is 5 kHz here (SCOPE-9).
+pub fn step_ix(app: &App) -> usize {
+    (app.set.scope_step as usize % STEPS.len()).max(STEP_MIN)
+}
+
 /// The step between bars (0 3 1 2), 10 Hz units.
 pub fn step_of(app: &App) -> u16 {
-    STEPS[app.set.scope_step as usize % STEPS.len()].0 as u16
+    STEPS[step_ix(app)].0 as u16
 }
 
 /// Hold 1 on home, MENU 0 3 1 6 (SCOPE-1): the scope around the active slot's frequency.
 pub fn open(app: &mut App) -> Screen {
     let f = app.slot(app.active).freq();
     app.radio.centre = f; // MODE-2: the reconciler starts the sweep here
-    Screen::Scope(Scope { marker: (bars_n(app) / 2) as u8, listen: 0, at: 0, peak: 255, run: 0, seen: 0, heard: false, since: 0 })
+    Screen::Scope(Scope { marker: (bars_n(app) / 2) as u8, listen: 0, at: 0, peak: 255, run: 0, seen: 0, heard: false, since: 0, lo: 0, hi: 0, floor: 0 })
 }
 
 /// A new centre or setting while the scope runs; [`App::reconcile_mode`] starts it otherwise (MODE-2).
@@ -121,12 +137,13 @@ pub fn floor_peak(bars: &[u8]) -> (u8, Option<u8>) {
     (if pk.is_some() { floor } else { 0 }, pk)
 }
 
-/// A bar's height above the floor (SCOPE-8); 0 for a blank one.
-pub fn bar_h(v: u8, floor: u8) -> i32 {
+/// A bar's height on the scale lo to hi (SCOPE-8): lo and under a pixel, hi and over the full graph, in proportion
+/// between; 0 for a blank point.
+pub fn bar_h(v: u8, lo: u8, hi: u8) -> i32 {
     if v == 0 {
         0
     } else {
-        (v.saturating_sub(floor) as i32 * PX_PER_DB).clamp(1, H)
+        (v.saturating_sub(lo) as i32 * H / (hi.saturating_sub(lo).max(1) as i32)).clamp(1, H)
     }
 }
 
@@ -172,6 +189,22 @@ pub fn recentre(app: &mut App, s: Scope, f: Freq10) -> Screen {
     Screen::Scope(Scope { marker: (bars_n(app) / 2) as u8, peak: 255, ..s.sweeping() })
 }
 
+/// 1 and 3 (SCOPE-3): the next Bars or Step value (wrapping; Step from 5 kHz), saved as the setting is; listening
+/// stops, the marker goes back to the centre, the sweep starts again around the same centre, and a popup names it.
+fn next_setting(app: &mut App, s: Scope, bars: bool) {
+    let mut v = Buf::<40>::new();
+    if bars {
+        app.set.scope_bars = (app.set.scope_bars + 1) % SCOPE_BAR_COUNTS.len() as u8;
+        let _ = uwrite!(v, "{}", bars_n(app));
+    } else {
+        let i = step_ix(app) + 1;
+        app.set.scope_step = if i < STEPS.len() { i } else { STEP_MIN } as u8;
+        v.push(STEPS[step_ix(app)].1.as_bytes());
+    }
+    app.screen = recentre(app, s, app.radio.centre);
+    app.show_toast(if bars { b"Bars" } else { b"Step" }, v.as_bytes(), false);
+}
+
 impl Scope {
     /// The frequency being listened to.
     fn freq(self, app: &App) -> Freq10 {
@@ -181,7 +214,52 @@ impl Scope {
     fn sweeping(self) -> Self {
         Scope { listen: 0, at: 0, run: 0, heard: false, ..self }
     }
+
+    /// The scale the bars, the trigger line and the waterfall use, min and max levels (SCOPE-8): manual gain's, or
+    /// autogain's from the sweep's floor (56 dB over it).
+    pub fn scale(self, floor: u8) -> (u8, u8) {
+        if self.lo != 0 { (self.lo, self.hi) } else { (floor, floor.saturating_add(AUTO_SPAN)) }
+    }
+
+    /// ▲▼ 2 5 (SCOPE-8): manual gain, from the scale showing (autogain's, or -120 dBm with no sweep in yet). `shift`
+    /// moves both ends 5 dB (the span kept at a limit); `zoom` moves them 5 dB apart (+1) or together (-1), never
+    /// under 10 dB apart (a zoom in past that does nothing) nor past the limits.
+    pub fn gain(self, shift: i32, zoom: i32) -> Self {
+        let (lo, hi) = if self.lo != 0 {
+            (self.lo, self.hi)
+        } else {
+            let f = if self.floor == 0 { START_FLOOR } else { self.floor };
+            (f, f.saturating_add(AUTO_SPAN))
+        };
+        let (mut lo, mut hi, st) = (lo as i32, hi as i32, GAIN_STEP as i32);
+        let span = (hi - lo).clamp(MIN_SPAN as i32, (LV_MAX - LV_MIN) as i32);
+        lo = (lo + shift * st).clamp(LV_MIN as i32, LV_MAX as i32 - span);
+        hi = lo + span;
+        if zoom > 0 {
+            (lo, hi) = ((lo - st).max(LV_MIN as i32), (hi + st).min(LV_MAX as i32));
+        } else if zoom < 0 && hi - lo - 2 * st >= MIN_SPAN as i32 {
+            (lo, hi) = (lo + st, hi - st);
+        }
+        Scope { lo: lo as u8, hi: hi as u8, ..self }
+    }
 }
+
+/// The scale readout's text (SCOPE-15): "-120/-64 dBm", or "auto" before autogain has a sweep.
+pub fn scale_text(lo: u8, hi: u8, manual: bool) -> Buf<16> {
+    let mut b = Buf::new();
+    if !manual && lo == 0 {
+        b.push(b"auto");
+    } else {
+        let _ = uwrite!(b, "{}/{} dBm", lo as i16 - 160, hi as i16 - 160);
+    }
+    b
+}
+
+// The drawing, one file per UI (ui/UI-LAYERS.md). Its contract: `render`.
+super::layout!("scope");
+pub(crate) use layout::{BASE, BASE_WF, BOX_Y, TOP, WF_ROW};
+#[cfg(test)]
+pub(crate) use layout::SCALE_UNIT;
 
 impl View for Scope {
     /// SIDE1 or SIDE2 listens here (SCOPE-*), not the monitor key.
@@ -263,7 +341,13 @@ impl View for Scope {
                 app.set.scope_line = d;
                 app.screen = Screen::Scope(Scope { run: 0, ..self });
             }
-            (Key::Digit(d), Short) => app.open_screen(Screen::Entry(Entry::new(EntryFor::ScopeCentre, Some(d)))),
+            // SCOPE-3: 1 Bars, 3 Step; ▲▼ move the scale (▲: the signals rise), 2 zooms in, 5 out, 9 autogain again;
+            // the other digits open the centre's entry, empty.
+            (Key::Digit(d @ (1 | 3)), Short) => next_setting(app, self, d == 1),
+            (Key::Up | Key::Down, Short | Repeat) => app.screen = Screen::Scope(self.gain(if e.key == Key::Up { -1 } else { 1 }, 0)),
+            (Key::Digit(d @ (2 | 5)), Short) => app.screen = Screen::Scope(self.gain(0, if d == 2 { -1 } else { 1 })),
+            (Key::Digit(9), Short) => app.screen = Screen::Scope(Scope { lo: 0, hi: 0, ..self }),
+            (Key::Digit(_), Short) => app.open_screen(Screen::Entry(Entry::new(EntryFor::ScopeCentre, None))),
             (Key::Exit, Short) if self.listen != 0 => {
                 listen(app, 0);
                 app.screen = Screen::Scope(self.sweeping());
@@ -294,7 +378,7 @@ impl View for Scope {
             app.send_slot(app.active); // the transmit's way home stops the scope (MODE-1)
             super::nav::transmit(app);
         } else {
-            app.toast_t(b"Listen first", txt!("SIDE1 at the marker"));
+            app.toast_t(b"Listen first", txt!("SIDE1 at the marker", rm08 = "P1 at the marker"));
         }
     }
 
@@ -304,7 +388,8 @@ impl View for Scope {
         let ModeLive::Scope { centre, bars, n, sweeps, open, .. } = live.mode else { return };
         let n = (n as usize).clamp(1, SCOPE_BARS);
         let (floor, pk) = floor_peak(&bars[..n]);
-        let mut s = Scope { peak: pk.unwrap_or(255), ..self };
+        let mut s = Scope { peak: pk.unwrap_or(255), floor, ..self };
+        let (lo, hi) = s.scale(floor);
         if s.listen == 3 {
             if open {
                 s.heard = true;
@@ -315,7 +400,7 @@ impl View for Scope {
         } else if s.listen == 0 && sweeps != s.seen {
             s.seen = sweeps;
             let (trig, line) = (app.set.scope_trig, app.set.scope_line);
-            let over = pk.filter(|&p| line != 0 && bar_h(bars[p as usize], floor) >= line_h(line));
+            let over = pk.filter(|&p| line != 0 && bar_h(bars[p as usize], lo, hi) >= line_h(line));
             s.run = if over.is_some() { s.run.saturating_add(1) } else { 0 };
             if let (Some(p), 3) = (over.filter(|_| trig != 0), s.run) {
                 let f = bar_freq(centre, step_of(app), n, p as i32);
@@ -334,163 +419,7 @@ impl View for Scope {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let step = step_of(app);
-        let (centre, bars, n, sweeps, open) = match cx.live.mode {
-            ModeLive::Scope { centre, bars, n, sweeps, open, .. } => (centre, bars, (n as usize).clamp(1, SCOPE_BARS), sweeps, open),
-            _ => (app.radio.centre, [0; SCOPE_BARS], bars_n(app), 0, false),
-        };
-        let bw = (240 / n as i32).max(1);
-        let (floor, pk) = floor_peak(&bars[..n]);
-        let line = app.set.scope_line;
-        let wf = app.set.scope_wf;
-        let base = graph_base(wf);
-        let gh = base - TOP;
-        // SCOPE-6.1: the waterfall turned on or off with the scope up: everything between the header and the box
-        // moves, so that area is blanked once and drawn again. A first drawing has its background already.
-        let shown = app.drawn.hash[R_LAYOUT];
-        if app.dirty(R_LAYOUT, 1 + wf as u32) && shown != 0 {
-            lcd.fill(0, 41, 240, BOX_Y - 41, BG);
-        }
-        // Header: band, centre; the MHz labels under the graph (SCOPE-2).
-        if app.dirty(1, Mix::new().h(&centre).h(&n).h(&step).h(&wf).get()) {
-            w::field(lcd, 8, 80, 21, 39, 34, band_name(centre).as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            let fq = w::freq3(centre);
-            let fw = text4_width(fq.as_bytes(), &UI_12B);
-            w::field(lcd, 88, 144 - fw - 4, 21, 39, 34, b"centre", const { &w::st(&UI_12, SUB, BG, Align::Right) });
-            w::field(lcd, 232 - fw, fw, 21, 39, 34, fq.as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
-            lcd.fill(0, 40, 240, 1, LINE);
-            let lo = w::freq3(bar_freq(centre, step, n, 0));
-            let hi = w::freq3(bar_freq(centre, step, n, n as i32 - 1));
-            lcd.fill(0, base, 240, 1, LINE);
-            // Inside the 8 px side margins (DISP-2).
-            w::field(lcd, 8, 74, base + 2, base + 18, base + 14, lo.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            w::field(lcd, 82, 76, base + 2, base + 18, base + 14, fq.as_bytes(), const { &w::st(&UI_12, BLUE, BG, Align::Center) });
-            w::field(lcd, 158, 74, base + 2, base + 18, base + 14, hi.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
-        }
-        // Bars, 40 px at a time (SCOPE-7): blank bars grey, the centre line blue, the marker amber, the bar being
-        // listened to green, bars over the trigger red (SCOPE-8), the trigger line dashed red.
-        let m = (self.marker as usize).min(n - 1);
-        let heard = match self.listen {
-            0 => None,
-            _ => Some(self.at as i32),
-        };
-        let per = (40 / bw) as usize;
-        let lh = line_h(line);
-        let lh_px = drawn_h(lh, gh);
-        for g in 0..GROUPS {
-            let (a, b) = (g * per, ((g + 1) * per).min(n));
-            if a >= n {
-                break;
-            }
-            // SCOPE-14: input waiting: the rest of the redraw waits for the next pass (the groups not drawn stay
-            // dirty), so the key or knob step is handled first.
-            if lcd.input_pending() {
-                return;
-            }
-            let r = &bars[a..b];
-            let has_m = (a..b).contains(&m).then_some(m);
-            let has_l = heard.filter(|&i| (a as i32..b as i32).contains(&i));
-            if !app.dirty(2 + g, Mix::new().h(&r).h(&floor).h(&line).h(&has_m).h(&has_l).h(&n).h(&gh).get()) {
-                continue;
-            }
-            let x0 = g as i32 * 40;
-            // The group drawn off-screen and sent once (DISP-25): blanking it before the bars flickered on the radio.
-            ferrite_ui::canvas::banded(lcd, x0, TOP - 8, 40, gh + 8, BG, |lcd| {
-                for (k, &v) in r.iter().enumerate() {
-                    let i = a + k;
-                    let bx = x0 + k as i32 * bw;
-                    if v == 0 {
-                        lcd.fill(bx, TOP, bw, gh, SURFACE); // SCOPE-5: the other chip or relay state
-                        continue;
-                    }
-                    if i == n / 2 {
-                        lcd.fill(bx + bw / 2, TOP, 1, gh, BLUE);
-                    }
-                    let h = bar_h(v, floor);
-                    let c = if i == m {
-                        AMBER
-                    } else if has_l == Some(i as i32) {
-                        GREEN
-                    } else if lh > 0 && h >= lh {
-                        RED
-                    } else {
-                        rgb565(0x4D, 0x80, 0xC0)
-                    };
-                    let d = drawn_h(h, gh);
-                    lcd.fill(bx, base - d, if bw >= 4 { bw - 1 } else { bw }, d, c);
-                }
-                if let Some(i) = has_m {
-                    let cx = x0 + (i - a) as i32 * bw + bw / 2;
-                    lcd.tri((cx - 3).clamp(x0, x0 + 33), TOP - 8, 7, 1, AMBER);
-                }
-                if lh > 0 {
-                    let mut x = x0;
-                    while x < x0 + 40 {
-                        lcd.fill(x, base - lh_px, 3, 1, RED);
-                        x += 5;
-                    }
-                }
-            });
-        }
-        // Waterfall (0 3 1 5): one row per sweep, wrapping; the next row's place shows dark. Off, its band is
-        // under the taller graph, which the layout change above already blanked.
-        if wf && app.dirty(10, Mix::new().h(&sweeps).get()) {
-            let row = (sweeps as i32) % WF_ROWS;
-            let y = WF_Y + row * WF_ROW;
-            for (i, &v) in bars[..n].iter().enumerate() {
-                lcd.fill(i as i32 * bw, y, bw, WF_ROW, heat(v));
-            }
-            let next = WF_Y + ((row + 1) % WF_ROWS) * WF_ROW;
-            lcd.fill(0, next, 240, WF_ROW, BG);
-        } else if !wf {
-            app.forget(10, 1); // turned on again, it paints its row at once
-        }
-        // The marker box: the marker (or what is being listened to) and its level; the strongest under it.
-        let (label, lab_c, f, lv) = match self.listen {
-            0 => (&b"Marker"[..], AMBER, bar_freq(centre, step, n, m as i32), bars[m]),
-            _ => (&b"Listen"[..], GREEN, self.freq(app), heard.filter(|&i| (0..n as i32).contains(&i)).map_or(0, |i| bars[i as usize])),
-        };
-        let st = if lv == 0 { Buf::from(b"-") } else { w::s_text(lv as i16 - 160) };
-        let mut p = Buf::<40>::new();
-        if self.listen != 0 {
-            p.push(if open { b"Signal" } else { b"Quiet " });
-            p.push(" \u{b7} PTT talks here".as_bytes());
-        } else {
-            p.push(b"Strongest ");
-            match pk {
-                Some(i) => p.push(w::freq3(bar_freq(centre, step, n, i as i32)).as_bytes()),
-                None => p.push(b"none"),
-            }
-        }
-        let line = app.dirty(12, Mix::new().h(&p).get());
-        if app.dirty(11, Mix::new().h(&label).h(&f).h(&st.as_bytes()).get()) {
-            // The box whole in bands, with the line under the marker (DISP-25).
-            let y = BOX_Y;
-            ferrite_ui::canvas::banded(lcd, 6, y, 228, 44, BG, |lcd| {
-                lcd.fill_r(6, y, 228, 44, 3, SURFACE);
-                lcd.frame_r(6, y, 228, 44, 3, lab_c);
-                lcd.text4_rows(15, y + 20, label, &UI_12, lab_c, SURFACE, y + 4, y + 24);
-                w::freq(lcd, 66, 180, y + 21, f, &DIG_17, &DIG_17, TEXT, SUB, SURFACE);
-                w::field(lcd, 180, 46, y + 4, y + 24, y + 20, st.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Right) });
-                w::field(lcd, 15, 211, BOX_Y + 22, BOX_Y + 39, BOX_Y + 35, p.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-            });
-        } else if line {
-            w::field(lcd, 15, 211, BOX_Y + 22, BOX_Y + 39, BOX_Y + 35, p.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-        }
-        // Bars, step, speed, trigger (SCOPE-2).
-        let mut t = Buf::<40>::new();
-        let d = app.set.scope_dwell.clamp(1, 100);
-        let _ = uwrite!(t, "{} bars \u{b7} ", n);
-        khz(step as u32, &mut t);
-        let _ = uwrite!(t, " \u{b7} {}.{} ms", d / 10, d % 10);
-        if app.set.scope_trig != 0 {
-            t.push(" \u{b7} ".as_bytes());
-            // "Mon" for Monitor: the whole word doesn't fit beside "60 bars" (SCOPE-2).
-            t.push(match app.set.scope_trig % 3 { 1 => "Mon", i => SCOPE_TRIGGERS.at(i as usize) }.as_bytes());
-        }
-        if app.dirty(13, Mix::new().h(&t).get()) {
-            w::field(lcd, 8, 224, INFO_Y, INFO_Y + 17, INFO_Y + 13, t.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-        }
+        layout::render(self, app, lcd, cx);
     }
 
     fn hints(self, _: &App) -> Hints {
@@ -521,9 +450,11 @@ pub fn khz(f: u32, b: &mut Buf<40>) {
     }
 }
 
-/// Waterfall colour for a level: dark blue through teal and green to amber.
-pub fn heat(v: u8) -> u16 {
-    match parts::level_h(v, 8) {
+/// Waterfall colour for a level on the bars' scale lo to hi (SCOPE-6): dark blue (lo and under, a blank point)
+/// through teal and green to amber (hi and over).
+pub fn heat(v: u8, lo: u8, hi: u8) -> u16 {
+    let k = if v == 0 { 0 } else { v.saturating_sub(lo) as i32 * 8 / hi.saturating_sub(lo).max(1) as i32 };
+    match k {
         0 | 1 => rgb565(0x0F, 0x2A, 0x45),
         2 => rgb565(0x1A, 0x55, 0x80),
         3 | 4 => rgb565(0x2A, 0x9D, 0xA8),
@@ -532,8 +463,9 @@ pub fn heat(v: u8) -> u16 {
     }
 }
 
-/// The home strip's bars (single + scope): 4 px each across 224 px.
-pub const STRIP_BARS: usize = 56;
+/// The home strip's bars (single + scope): 4 px each across the width inside the margins (56 across 224 px on the
+/// RT-950).
+pub const STRIP_BARS: usize = ((W - 16) / 4) as usize;
 const X0: i32 = 8;
 const MID: i32 = STRIP_BARS as i32 / 2;
 
@@ -550,8 +482,8 @@ pub fn strip(app: &mut App, lcd: &mut impl Panel, region: usize, y: i32, h: i32,
     if clear {
         // Off-screen, sent once: blanked on the panel first, the axis flickered as the strip came back after
         // being off (DISP-25, MODE-5.2).
-        ferrite_ui::canvas::banded(lcd, 0, y, 240, h + 18, BG, |b| {
-            b.fill(X0, y + h, 224, 1, LINE);
+        ferrite_ui::canvas::banded(lcd, 0, y, W, h + 18, BG, |b| {
+            b.fill(X0, y + h, W - 16, 1, LINE);
             strip_body(b, y, h, centre, step, bars);
         });
     } else {
@@ -575,9 +507,9 @@ fn strip_body(lcd: &mut impl Panel, y: i32, h: i32, centre: Freq10, step: u16, b
     let mut b = Buf::<40>::new();
     b.push(b"+");
     khz(half, &mut b);
-    w::field(lcd, 8, 60, y + h + 2, y + h + 18, y + h + 14, a.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-    w::field(lcd, 80, 80, y + h + 2, y + h + 18, y + h + 14, w::freq3(centre).as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Center) });
-    w::field(lcd, 172, 60, y + h + 2, y + h + 18, y + h + 14, b.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
+    w::field(lcd, 8, 60, y + h + 2, y + h + 18, y + h + 14, a.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
+    w::field(lcd, W / 2 - 40, 80, y + h + 2, y + h + 18, y + h + 14, w::freq3(centre).as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Center) });
+    w::field(lcd, W - 68, 60, y + h + 2, y + h + 18, y + h + 14, b.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Right) });
 }
 
 /// HOME-14: the strip while it can't run (FM broadcast has the receiver: BCR-29): its area blanked once, then only a
@@ -590,13 +522,13 @@ pub fn strip_off(app: &mut App, lcd: &mut impl Panel, region: usize, y: i32, h: 
     }
     // Off-screen, sent once: a blank before the frame and the note showed as flicker (DISP-25), seen once a scan
     // turned the strip off under live updates (MODE-5.2).
-    ferrite_ui::canvas::banded(lcd, 0, y, 240, h + 18, BG, |b| {
-        b.fill(X0, y, 224, 1, LINE);
-        b.fill(X0, y + h, 224, 1, LINE);
+    ferrite_ui::canvas::banded(lcd, 0, y, W, h + 18, BG, |b| {
+        b.fill(X0, y, W - 16, 1, LINE);
+        b.fill(X0, y + h, W - 16, 1, LINE);
         b.fill(X0, y + 1, 1, h - 1, LINE);
-        b.fill(X0 + 223, y + 1, 1, h - 1, LINE);
+        b.fill(X0 + W - 17, y + 1, 1, h - 1, LINE);
         if !note.is_empty() {
-            w::field(b, X0 + 1, 222, y + 1, y + h, y + h / 2 + 6, note, const { &w::st(&UI_12, SUB, BG, Align::Center) });
+            w::field(b, X0 + 1, W - 18, y + 1, y + h, y + h / 2 + 6, note, const { &w::st(&BODY, SUB, BG, Align::Center) });
         }
     });
 }
@@ -605,19 +537,50 @@ pub fn strip_off(app: &mut App, lcd: &mut impl Panel, region: usize, y: i32, h: 
 mod floor_tests {
     use super::*;
 
-    /// SCOPE-8: bars stand on the noise floor: the floor is the lowest bar of the sweep (blank points left out),
-    /// each bar's height is its level above that, the floor bar still a pixel tall, a strong one capped at the
-    /// graph's height; a weak signal over a quiet band stands out as much as a strong one over a noisy band.
+    /// SCOPE-8: autogain: bars stand on the noise floor (the lowest bar of the sweep, blank points left out), 2 px a
+    /// dB over it, the floor bar still a pixel tall, a strong one capped at the graph's height; a weak signal over a
+    /// quiet band stands out as much as a strong one over a noisy band.
     #[test]
     fn bars_on_the_floor() {
+        let auto = Scope { marker: 0, listen: 0, at: 0, peak: 255, run: 0, seen: 0, heard: false, since: 0, lo: 0, hi: 0, floor: 0 };
         let quiet = [40u8, 41, 40, 0, 46, 40];
         let (floor, pk) = floor_peak(&quiet);
         assert_eq!((floor, pk), (40, Some(4)), "blank points don't set the floor");
-        assert_eq!(bar_h(40, floor), 1, "the floor bar is a pixel");
-        assert_eq!(bar_h(0, floor), 0, "a blank point has no bar");
+        let (lo, hi) = auto.scale(floor);
+        assert_eq!((lo, hi), (40, 96), "autogain: 56 dB over the floor");
+        assert_eq!(bar_h(40, lo, hi), 1, "the floor bar is a pixel");
+        assert_eq!(bar_h(46, lo, hi), 6 * H / AUTO_SPAN as i32, "6 dB over: 12 px on the RT-950's graph (2 px a dB)");
+        assert_eq!(bar_h(0, lo, hi), 0, "a blank point has no bar");
         let noisy = [90u8, 91, 90, 96, 90];
         let (nf, _) = floor_peak(&noisy);
-        assert_eq!(bar_h(46, floor), bar_h(96, nf), "the same rise above the floor, the same height");
-        assert_eq!(bar_h(255, 0), H, "capped at the graph");
+        let (nlo, nhi) = auto.scale(nf);
+        assert_eq!(bar_h(46, lo, hi), bar_h(96, nlo, nhi), "the same rise above the floor, the same height");
+        assert_eq!(bar_h(255, 0, AUTO_SPAN), H, "capped at the graph");
+    }
+
+    /// SCOPE-8: manual gain: min is a pixel (and anything under it), max the full graph, halfway half of it.
+    #[test]
+    fn bars_on_a_manual_scale() {
+        let (lo, hi) = (30, 70);
+        assert_eq!(bar_h(50, lo, hi), H / 2, "halfway: half the graph");
+        assert_eq!(bar_h(70, lo, hi), H, "max: full height");
+        assert_eq!(bar_h(90, lo, hi), H, "over max: full height");
+        assert_eq!(bar_h(30, lo, hi), 1, "min: a pixel");
+        assert_eq!(bar_h(12, lo, hi), 1, "under min: a pixel");
+        assert_eq!(bar_h(0, lo, hi), 0, "blank stays blank");
+    }
+
+    /// SCOPE-6: waterfall colours follow the scale: min and under (and a blank point) the darkest, max amber; the
+    /// same level is a cooler colour on a wider scale.
+    #[test]
+    fn heat_follows_the_scale() {
+        let dark = heat(0, 40, 96);
+        assert_eq!(heat(40, 40, 96), dark, "min: the darkest");
+        assert_eq!(heat(20, 40, 96), dark, "under min: the darkest");
+        assert_eq!(heat(96, 40, 96), AMBER, "max: amber");
+        assert_eq!(heat(120, 40, 96), AMBER, "over max: amber");
+        let ramp = [rgb565(0x0F, 0x2A, 0x45), rgb565(0x1A, 0x55, 0x80), rgb565(0x2A, 0x9D, 0xA8), rgb565(0x5C, 0xD0, 0x9A), AMBER];
+        let rank = |c: u16| ramp.iter().position(|&r| r == c).unwrap();
+        assert!(rank(heat(70, 40, 120)) < rank(heat(70, 40, 80)), "wider: cooler");
     }
 }

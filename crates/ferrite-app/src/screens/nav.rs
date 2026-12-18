@@ -196,6 +196,12 @@ pub enum Dest {
     Mailbox,
     /// D25: finish the update in Ferrite Console (UPD-16: the chip holds another layout's data).
     FinishUpdate,
+    /// The RM-08's Bluetooth search (MENU 0 3 9 2): the devices found, Push connects.
+    #[cfg(feature = "bt-audio")]
+    BtSearch,
+    /// The RM-08's saved Bluetooth devices (MENU 0 3 9 3): connect or forget.
+    #[cfg(feature = "bt-audio")]
+    BtDevices,
 }
 
 // By hand: `mix_variants!`'s match of every variant built a jump table (+60 B); only five carry fields, and a
@@ -296,6 +302,10 @@ impl Dest {
             EmptyBattery => ("Empty battery", "33", "D23"),
             Mailbox => ("Mailbox", "38", "D24"),
             FinishUpdate => ("Finish the update", "30", "D25"),
+            #[cfg(feature = "bt-audio")]
+            BtSearch => ("Search devices", "29", "D17a"),
+            #[cfg(feature = "bt-audio")]
+            BtDevices => ("Devices", "29", "D17b"),
         }
     }
 
@@ -352,7 +362,7 @@ pub const ALL: [Dest; 74] = {
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 61] = [
+pub const MENU0: [(&[u8], Dest); 61 + 3 * cfg!(feature = "bt-audio") as usize] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -414,6 +424,12 @@ pub const MENU0: [(&[u8], Dest); 61] = [
     (&[9, 7, 1], Dest::Setup),
     (&[9, 7, 2], Dest::Confirm),
     (&[9, 8], Dest::About),
+    #[cfg(feature = "bt-audio")]
+    (&[3, 9], Dest::Sub(3, 9)), // the RM-08's Bluetooth group
+    #[cfg(feature = "bt-audio")]
+    (&[3, 9, 2], Dest::BtSearch),
+    #[cfg(feature = "bt-audio")]
+    (&[3, 9, 3], Dest::BtDevices),
 ];
 
 /// The screen at a MENU 0 path, if the path opens one.
@@ -508,6 +524,10 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::DtmfMemories => Screen::Dtmf(super::dtmf::DtmfPad::memories()),
         Dest::Permit => Screen::Permit(super::permit::Permit { row: 0, col: 0 }),
         Dest::LinkStatus => Screen::Link(Link::new(LinkPage::Status)),
+        #[cfg(feature = "bt-audio")]
+        Dest::BtSearch => super::link::bt_search(app),
+        #[cfg(feature = "bt-audio")]
+        Dest::BtDevices => Screen::Link(Link::new(LinkPage::BtDevices(false))),
         Dest::WriteProgress => Screen::Link(Link::new(LinkPage::Progress)),
         Dest::HfMode => hf::open(app),
         Dest::Satellites => sat::open(app),
@@ -530,8 +550,10 @@ pub fn hold_digit(app: &mut App, d: u8, store: &impl ChannelStore) {
     // a shortcut that opens a screen gets just its name.
     match app.toast.filter(|t| !t.center && Some(t.until) != prev) {
         Some(t) => app.show_popup(t.head.as_bytes(), t.body.as_bytes()),
-        // a confirm (hold 9's "Copy to VFO?", KEY-23) names itself: no popup over its title
-        None if core::mem::discriminant(&app.screen) != before && !matches!(app.screen, Screen::Confirm(_)) => {
+        // a confirm (hold 9's "Copy to VFO?", KEY-23) names itself: no popup over its title. On the RM-08 no
+        // screen a hold opens gets one: its title names it, and the box covered the screen's own rows (bench
+        // feedback Dec 8, 2026: "why is Tones in front of the rest of the screen")
+        None if core::mem::discriminant(&app.screen) != before && !matches!(app.screen, Screen::Confirm(_)) && ferrite_core::model::MODEL.id != 2 => {
             app.show_popup(super::shortcut::name(app, d).as_bytes(), b"")
         }
         None => {}

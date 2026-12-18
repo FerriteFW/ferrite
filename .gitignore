@@ -11,3 +11,6 @@ __pycache__/
 personal.just
 /.venv/
 !tools/mkairlines-fixture.bin
+
+# test runs leave fuzz finds under a crate's own target/
+/crates/*/target/

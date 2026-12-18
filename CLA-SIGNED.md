@@ -12,3 +12,5 @@ Everyone below agreed to the contributor agreement in [CLA.md](CLA.md), which co
 | W4UO | [scd-inc](https://github.com/scd-inc) | Dec 10, 2026 | 1 | [ferrite#534](https://github.com/FerriteFW/ferrite/issues/534) |
 | Z2Gaming | [Z2Gaming](https://github.com/Z2Gaming) | Dec 14, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7684544136) |
 | Walter A Boring IV | [hemna](https://github.com/hemna) | Dec 15, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7751882739) |
+| DK1DA | [DK1DA](https://github.com/DK1DA) | Dec 16, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7760744845) |
+| mmmurf | [mmmurf](https://github.com/mmmurf) | Dec 16, 2026 | 1 | [ferrite#651](https://github.com/FerriteFW/ferrite/issues/651#issuecomment-7785584241) |

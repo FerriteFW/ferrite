@@ -17,6 +17,8 @@ pub mod airlines;
 pub mod hangmark;
 pub mod inplace;
 pub mod audio;
+#[cfg(feature = "cat")]
+pub mod cat;
 pub mod audioout;
 pub mod battery;
 pub mod flashstats;
@@ -49,6 +51,8 @@ pub mod liveview;
 pub mod mcutemp;
 #[cfg(feature = "bench")]
 pub mod memmap;
+pub mod mic;
+pub mod model;
 pub mod msg;
 pub mod name;
 pub mod part;
@@ -64,6 +68,9 @@ pub mod restore;
 pub mod rxaudio;
 pub mod rxlevel;
 pub mod rxsleep;
+/// The RM-08's Bluetooth module (its AT commands, lines and state machine).
+#[cfg(feature = "bt-audio")]
+pub mod rm08bt;
 pub mod same;
 pub mod same_rx;
 pub mod sat;

@@ -353,15 +353,15 @@ V/M        -> = | SweepHold
 STAR       -> = | SweepHold | toast "Mode" "NFM"
 HASH       -> = | SweepHold; ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14684500, step: 2500, on: true }
 0          -> Frequency entry | SweepHold
-1          -> Frequency entry | SweepHold
-2          -> Frequency entry | SweepHold
-3          -> Frequency entry | SweepHold
+1          -> = | SweepHold; ScopeCfg { bars: 120, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true } | toast "Bars" "120"
+2          -> = | SweepHold
+3          -> = | SweepHold; ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 5000, on: true } | toast "Step" "50 kHz"
 4          -> Frequency entry | SweepHold
-5          -> Frequency entry | SweepHold
+5          -> = | SweepHold
 6          -> Frequency entry | SweepHold
 7          -> Frequency entry | SweepHold
 8          -> Frequency entry | SweepHold
-9          -> Frequency entry | SweepHold
+9          -> = | SweepHold
 SIDE1      -> = | SweepHold; ScopeListen { freq: 14652000, mode: 0 }
 SIDE2      -> = | SweepHold; ScopeListen { freq: 14684500, mode: 0 }
 hold MENU  -> Options | SweepHold

@@ -245,6 +245,10 @@ impl View for Browse {
                 let Some(c) = ch else { return };
                 match a {
                     0 => {
+                        if c.hf_mode_only() {
+                            let Some(edit) = super::chedit::ChEdit::stored(0, c.num) else { return };
+                            return app.open_screen(Screen::ChEdit(edit));
+                        }
                         copy_to_slot(app, store, &c);
                         return app.open(Dest::ChannelEdit);
                     }

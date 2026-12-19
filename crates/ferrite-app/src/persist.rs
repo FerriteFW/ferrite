@@ -193,10 +193,12 @@ macro_rules! settings_fields {
             decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
             theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
             tx_hpf, preemph, rx_hpf, deemph, spk_gain,
-            // 0.9.15's block (TONE-21.5's 0 7 5 8, SND-16's 0 7 5 9): new bytes go after it
+            // 0.9.15's block (TONE-21.5's 0 7 5 8, SND-16's 0 7 5 9)
             permit_vol, rx_gate,
-            // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
+            // 0.9.17's (APRS-6.7's 0 4 8)
             msg_card,
+            // the block after 0.9.18 (SBAR-9.2's 0 7 7 4): new bytes go after it
+            batt_pct,
         } }
     };
 }
@@ -420,10 +422,11 @@ unsafe fn table_load(base: *mut u8, dflt: *const u8, t: &[Field], r: &mut dyn So
 pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 
 /// KEY-7.7, DISP-15.8, DISP-15.9, SND-15: the bytes after the talk permit (0 9 1 4's PTT B, 0 7 4 6's Dim, 0 7 4 7's
-/// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
+/// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then
+/// [`BYTES_0915`], [`BYTES_0917`], then [`BYTES_AFTER_0918`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + BYTES_AFTER_0918;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -437,6 +440,11 @@ pub(crate) const BYTES_0915: usize = 2;
 /// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
+
+/// The block after 0.9.18: 0 7 7 4's battery percentage (SBAR-9.2), a byte, after 0.9.17's (counted in
+/// [`KEYS_DIM_AF_BYTES`] too).
+#[cfg(test)]
+pub(crate) const BYTES_AFTER_0918: usize = 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over

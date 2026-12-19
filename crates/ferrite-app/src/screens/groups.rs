@@ -364,6 +364,8 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."),
         "Low Power Mode|Off|", txtc!("One VFO, everything else off. SIDE1+SIDE2 hold: leave.", rm08 = "One VFO, everything else off. P1+P2 hold: leave."),
         "Auto below|20 %|", txtc!("Auto turns it on below this battery."),
+        // SBAR-9.2 (ferrite#571): at the group's end, so the numbers above keep theirs
+        "Battery %|On|", txtc!("Status bar: the battery as a number, or Off for a fill."),
     )),
     ((8, 2), items!(
         "VOX|Off|", txtc!("Transmit when you talk."),
@@ -511,6 +513,8 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
         [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY), // Battery Save: the RM-08 has none (13.8 V)
         [7, 7, 2 | 3] if ferrite_core::model::NO_LPM => Some(crate::NO_BSAVE_WHY), // Low Power Mode: none on the RM-08
+        // SBAR-9.2: the RM-08's status bar shows its supply's volts, no battery (UI rule 13: "RT-950 only")
+        [7, 7, 4] if ferrite_core::model::FIXED_SUPPLY => Some(crate::NO_BSAVE_WHY),
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if ferrite_core::model::DRY_ONLY => Some(DRY_ONLY_WHY), // TX-48: the RM-08 transmits dry only
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
@@ -853,7 +857,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 116 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -954,6 +958,7 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
         if ferrite_core::model::FIXED_SUPPLY { Kind::Level(110, 124, 2, lpm_volts_text) } else { Kind::Level(10, 40, 10, pct_text) },
         Nothing
     ),
+    field!([7, 7, 4], batt_pct: bool, Kind::Flip(&ON_OFF), Nothing), // SBAR-9.2: the status bar's battery
     field!([7, 8, 0], auto_off: u8, Kind::Round(AUTO_OFF_TIMES.len() as u8, auto_off_text), Nothing),
     field!([7, 9, 0], menu_timeout: u8, pick!(crate::settings::MENU_TIMEOUT_NAMES), Nothing),
     field!([8, 1, 0], tx_timeout: u8, Kind::Level(1, 20, 1, tx_timeout_text), TxTimeout),

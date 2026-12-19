@@ -1609,6 +1609,9 @@ pub struct StatusBar {
     pub battery_pct: u8,
     /// SBAR-9.3 (#658): no settled reading yet: two grey dashes in place of the number.
     pub battery_settling: bool,
+    /// 0 7 7 4 Battery % off (SBAR-9.2, ferrite#571): a fill in the number's 26 x 15 outline, as long as
+    /// [`Self::battery_pct`] says ([`Self::batt_fill`]), and no number. False (the default) draws the number.
+    pub battery_bars: bool,
     pub battery_low: bool,
     /// SBAR-9.1: the fill's colour, `ferrite_core::battery::tier`'s (0 green, 1 amber, 2 red); on a fixed supply
     /// the volts' (`Supply::tier`: 0 normal, 1 amber, 2 red).
@@ -1638,8 +1641,21 @@ impl StatusBar {
     }
 
     fn right_eq(&self, o: &Self) -> bool {
-        (self.gps, self.bt_on, self.bt, self.battery, (self.battery_pct, self.battery_settling), self.battery_low, self.battery_tier, self.battery_cutoff, self.blink_off, self.dry, self.lpm, self.sat)
-            == (o.gps, o.bt_on, o.bt, o.battery, (o.battery_pct, o.battery_settling), o.battery_low, o.battery_tier, o.battery_cutoff, o.blink_off, o.dry, o.lpm, o.sat)
+        // 0 7 7 4 off: the fill's width, not the number, so a new percentage that leaves its width and tier redraws
+        // nothing (its colour is the tier's, compared below)
+        let batt = |s: &Self| if s.battery_bars { s.batt_fill() } else { s.battery_pct as i32 };
+        self.battery_bars == o.battery_bars
+            && batt(self) == batt(o)
+            && (self.gps, self.bt_on, self.bt, self.battery, self.battery_settling, self.battery_low, self.battery_tier, self.battery_cutoff, self.blink_off, self.dry, self.lpm, self.sat)
+                == (o.gps, o.bt_on, o.bt, o.battery, o.battery_settling, o.battery_low, o.battery_tier, o.battery_cutoff, o.blink_off, o.dry, o.lpm, o.sat)
+    }
+
+    /// 0 7 7 4 Battery % off (SBAR-9.2, ferrite#571): the fill's width in its 22 px (1 px inside the outline), in
+    /// proportion to the percentage, rounded, at least 1 px above 0 %. Its colour is the number's (SBAR-9.1,
+    /// [`Self::battery_tier`]). SBAR-9.3 (#658): no fill until the reading settles.
+    fn batt_fill(&self) -> i32 {
+        let pct = self.battery_pct.min(100) as i32;
+        if self.battery_settling || pct == 0 { 0 } else { ((pct * 22 + 50) / 100).max(1) }
     }
 
     /// Draws what differs from `old` (everything with None).
@@ -1751,7 +1767,6 @@ impl StatusBar {
     fn draw_right(&self, lcd: &mut impl Panel) {
         const BATT_X: i32 = W - 38; // 202 on the RT-950 Pro
         lcd.fill(W / 2 + CLOCK_HALF, 0, W / 2 - CLOCK_HALF, SBAR_H - 1, BG);
-        // Battery at the right edge (SBAR-9): body 17 x 10 and a nub.
         // SBAR-9.1: green above 80 %, amber to 31 %, red at 30 % and below; the outline red with it.
         let c = if self.battery_cutoff || self.battery_tier >= 2 { RED } else { SUB };
         let fillc = match self.battery_tier {
@@ -1760,22 +1775,31 @@ impl StatusBar {
             1 => AMBER,
             _ => RED,
         };
-        // SBAR-9.2 (ferrite#571): the percentage over the icon, a body 26 x 15 with a nub (no fill, no setting);
-        // a fixed supply (the RM-08) shows its volts instead
+        // SBAR-9.2 (ferrite#571): a body 26 x 15 with a nub at the right edge, the percentage inside, or with 0 7 7 4
+        // Battery % off a fill, in the same colours either way; a fixed supply (the RM-08) shows its volts instead
         if !const { ferrite_core::model::FIXED_SUPPLY } && !(self.battery_cutoff && self.blink_off) {
-            let mut b = Buf::<4>::new();
-            // SBAR-9.3 (#658): until the reading settles, grey dashes: the power-up reading climbs for 15 s
-            let fillc = if self.battery_settling {
-                b.set(b"--");
-                SUB
-            } else {
-                let _ = ufmt::uwrite!(b, "{}", self.battery_pct.min(100));
-                fillc
-            };
             lcd.frame_r(BATT_X, 3 + SBAR_DY, 26, 15, 1, c);
             lcd.fill(BATT_X + 26, 7 + SBAR_DY, 2, 7, c);
-            // in the fill's colour (SBAR-9.1's tiers), inside the outline (decided on mock-ups, Dec 13, 2026)
-            field(lcd, BATT_X + 1, 24, 4 + SBAR_DY, 17 + SBAR_DY, 15 + SBAR_DY, b.as_bytes(), &st(&crate::fonts::ICON_LABEL, fillc, BG, Align::Center));
+            if self.battery_bars {
+                // 0 7 7 4 off: one fill from the left, 11 rows of 22 px, 1 px inside the outline; empty at 0 % and
+                // while the reading settles (SBAR-9.3, #658), the warning and the cut-off still colouring the outline
+                let w = self.batt_fill();
+                if w > 0 {
+                    lcd.fill(BATT_X + 2, 5 + SBAR_DY, w, 11, fillc);
+                }
+            } else {
+                let mut b = Buf::<4>::new();
+                // SBAR-9.3 (#658): until the reading settles, grey dashes: the power-up reading climbs for 15 s
+                let fillc = if self.battery_settling {
+                    b.set(b"--");
+                    SUB
+                } else {
+                    let _ = ufmt::uwrite!(b, "{}", self.battery_pct.min(100));
+                    fillc
+                };
+                // in the fill's colour (SBAR-9.1's tiers), inside the outline (decided on mock-ups, Dec 13, 2026)
+                field(lcd, BATT_X + 1, 24, 4 + SBAR_DY, 17 + SBAR_DY, 15 + SBAR_DY, b.as_bytes(), &st(&crate::fonts::ICON_LABEL, fillc, BG, Align::Center));
+            }
         }
         let mut x = if const { ferrite_core::model::FIXED_SUPPLY } { self.draw_volts(lcd) } else { BATT_X };
         // Ferrite XL's 16 px words leave the right half too narrow for every mark at once: Dry TX and Low Power Mode
@@ -2572,6 +2596,210 @@ mod tests {
         let px = draw(77, true);
         assert!(px.iter().any(|&c| c == m(SUB)), "grey dashes inside the body");
         assert!(!px.iter().any(|&c| c == m(AMBER)), "not in the tier's colour");
+    }
+
+    /// 0 7 7 4 Battery % off (SBAR-9.2, ferrite#571): one fill from the left in the number's 26 x 15 outline at
+    /// W - 38, 11 rows of up to 22 px (1 px inside the outline), as long as the percentage says (rounded, at least
+    /// 1 px above 0 %, none at 0 %), in the number's colours (SBAR-9.1's tiers: green above 80 %, amber to 31 %, red
+    /// at 30 % and below, at the warning and at the cut-off), the outline red with it as the number's is; gone in the
+    /// blink's off phase. No number.
+    #[test]
+    fn status_bar_battery_fill() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return; // the RM-08 shows its supply's volts: status_bar_supply_volts
+        }
+        crate::theme::set(crate::theme::DARK);
+        let m = crate::theme::map;
+        let x0 = W - 38;
+        let fresh = |s: StatusBar| {
+            let mut fb = FrameBuffer::new();
+            s.draw(&mut fb, None);
+            fb
+        };
+        // (the lit columns inside the outline on its middle row, the fill's colour, the outline's left edge)
+        let fill = |pct: u8, low: bool, cutoff: bool, blink_off: bool| {
+            // battery_tier as the app sets it (SBAR-9.1)
+            let tier = ferrite_core::battery::tier(pct, low || cutoff);
+            let fb = fresh(StatusBar { battery: 4, battery_pct: pct, battery_bars: true, battery_tier: tier, battery_low: low, battery_cutoff: cutoff, blink_off, ..Default::default() });
+            let y = 10 + SBAR_DY;
+            let lit = (x0 + 1..x0 + 25).filter(|&x| fb.at(x, y) != BG).collect::<std::vec::Vec<i32>>();
+            (lit, fb.at(x0 + 2, y), fb.at(x0, y))
+        };
+        let cols = |n: i32| (x0 + 2..x0 + 2 + n).collect::<std::vec::Vec<i32>>();
+        assert_eq!(fill(0, false, false, false), (std::vec::Vec::new(), BG, m(RED)), "0 %: empty, a red outline");
+        assert_eq!(fill(1, false, false, false), (cols(1), m(RED), m(RED)), "1 %: 1 px");
+        assert_eq!(fill(10, false, false, false), (cols(2), m(RED), m(RED)), "10 %: red");
+        assert_eq!(fill(30, false, false, false), (cols(7), m(RED), m(RED)), "30 %: red");
+        assert_eq!(fill(31, false, false, false), (cols(7), m(AMBER), m(SUB)), "31 %: amber");
+        assert_eq!(fill(50, false, false, false), (cols(11), m(AMBER), m(SUB)), "50 %: amber, half");
+        assert_eq!(fill(76, false, false, false), (cols(17), m(AMBER), m(SUB)), "76 %: amber");
+        assert_eq!(fill(80, false, false, false), (cols(18), m(AMBER), m(SUB)), "80 %: amber");
+        assert_eq!(fill(81, false, false, false), (cols(18), m(BATT), m(SUB)), "81 %: green");
+        assert_eq!(fill(100, false, false, false), (cols(22), m(BATT), m(SUB)), "100 %: full");
+        assert_eq!(fill(60, true, false, false), (cols(13), m(RED), m(RED)), "the warning: red");
+        assert_eq!(fill(90, false, true, false), (cols(20), m(RED), m(RED)), "the cut-off: red");
+        assert_eq!(fill(90, false, true, true), (std::vec::Vec::new(), BG, BG), "the blink's off phase");
+        // the fill's colour and the outline's are the number's, at every percentage, with the warning and the cut-off
+        for pct in 0..=100u8 {
+            for (low, cutoff) in [(false, false), (true, false), (false, true)] {
+                let tier = ferrite_core::battery::tier(pct, low || cutoff);
+                let num = fresh(StatusBar { battery: 4, battery_pct: pct, battery_tier: tier, battery_low: low, battery_cutoff: cutoff, ..Default::default() });
+                // the number's glyphs are smoothed: its colour is the one its strokes reach
+                let mut digits = (4 + SBAR_DY..17 + SBAR_DY).flat_map(|y| (x0 + 1..x0 + 25).map(move |x| (x, y))).map(|(x, y)| num.at(x, y));
+                let (cols, c, edge) = fill(pct, low, cutoff, false);
+                assert_eq!(edge, num.at(x0, 10 + SBAR_DY), "{pct} % {low} {cutoff}: the number's outline");
+                if !cols.is_empty() {
+                    assert!(digits.any(|d| d == c), "{pct} % {low} {cutoff}: the number's colour");
+                }
+            }
+        }
+        // the widths step by the percentage, never past the 22 px
+        for pct in 0..=100u8 {
+            let w = fill(pct, false, false, false).0.len() as i32;
+            assert_eq!(w, if pct == 0 { 0 } else { ((pct as i32 * 22 + 50) / 100).max(1) }, "{pct} %");
+        }
+        // the fill's rows: 11, 1 px inside the outline's 13
+        let fb = fresh(StatusBar { battery: 4, battery_pct: 100, battery_bars: true, ..Default::default() });
+        let rows = (3 + SBAR_DY..18 + SBAR_DY).filter(|&y| fb.at(x0 + 3, y) == m(BATT)).collect::<std::vec::Vec<i32>>();
+        assert_eq!(rows, (5 + SBAR_DY..16 + SBAR_DY).collect::<std::vec::Vec<i32>>(), "the fill's rows");
+        // the same outline and nub as the number's, and no number: the body is the number's with the fill inside and
+        // nothing else
+        let num = fresh(StatusBar { battery: 4, battery_pct: 100, ..Default::default() });
+        for y in 0..SBAR_H - 1 {
+            for x in W / 2 + CLOCK_HALF..W {
+                let inside = (x0 + 1..x0 + 25).contains(&x) && (4 + SBAR_DY..17 + SBAR_DY).contains(&y);
+                if !inside {
+                    assert_eq!(fb.at(x, y), num.at(x, y), "({x}, {y}): as the number's icon");
+                } else if !(cols(22).contains(&x) && (5 + SBAR_DY..16 + SBAR_DY).contains(&y)) {
+                    assert_eq!(fb.at(x, y), BG, "({x}, {y}): the margin, no number");
+                }
+            }
+        }
+    }
+
+    /// 0 7 7 4 off: the bar redraws when the fill's width or tier moves, not for a percentage that leaves both
+    /// (as drawn fresh either way); the number redraws for each.
+    #[test]
+    fn status_bar_battery_fill_redraws() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return;
+        }
+        crate::theme::set(crate::theme::DARK);
+        let at = |pct: u8, bars: bool| StatusBar { battery: 4, battery_pct: pct, battery_bars: bars, battery_tier: ferrite_core::battery::tier(pct, false), ..Default::default() };
+        assert!(at(58, true).right_eq(&at(57, true)), "58 % and 57 %: 13 px either way, nothing to redraw");
+        assert!(at(61, true).right_eq(&at(57, true)), "61 %: 13 px too");
+        assert!(!at(62, true).right_eq(&at(61, true)), "62 %: 14 px, a redraw");
+        assert!(!at(81, true).right_eq(&at(80, true)), "81 % -> 80 %: 18 px either way, green to amber");
+        assert!(!at(31, true).right_eq(&at(30, true)), "31 % -> 30 %: 7 px either way, amber to red");
+        assert!(!at(57, false).right_eq(&at(56, false)), "the number: each");
+        for (from, to) in [(at(90, true), at(20, true)), (at(81, true), at(80, true)), (at(31, true), at(30, true))] {
+            let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+            from.draw(&mut a, None);
+            to.draw(&mut a, Some(&from));
+            to.draw(&mut b, None);
+            assert!(a.px == b.px, "{} % -> {} %: as drawn fresh", from.battery_pct, to.battery_pct);
+        }
+    }
+
+    /// 0 7 7 4: turning Battery % off or on redraws the right half alone, as a fresh draw would; the marks left of the
+    /// battery keep their place (both icons are the same 26 x 15 body: GPS at W - 38 - 17 either way).
+    #[test]
+    fn status_bar_battery_fill_toggle() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return;
+        }
+        crate::theme::set(crate::theme::DARK);
+        let num = StatusBar { gps: GpsState::Fix, battery: 3, battery_pct: 64, ..Default::default() };
+        let filled = StatusBar { battery_bars: true, ..num };
+        for (from, to) in [(num, filled), (filled, num)] {
+            let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+            from.draw(&mut a, None);
+            to.draw(&mut a, Some(&from));
+            to.draw(&mut b, None);
+            assert!(a.px == b.px, "toggled: as drawn fresh");
+        }
+        let gps = |s: &StatusBar| {
+            let mut fb = FrameBuffer::new();
+            s.draw(&mut fb, None);
+            (0..SBAR_H).flat_map(|y| (W / 2 + CLOCK_HALF..W - 38).map(move |x| (x, y))).filter(|&(x, y)| fb.at(x, y) == GREEN).collect::<std::vec::Vec<_>>()
+        };
+        let at = gps(&num);
+        assert!(at.len() > 20 && at.iter().all(|&(x, _)| (W - 38 - 17..W - 38).contains(&x)), "GPS left of the icon");
+        assert_eq!(gps(&filled), at, "the same place with the fill");
+    }
+
+    /// 0 7 7 4 off while the reading settles (SBAR-9.3, #658): the empty outline, no fill from the climbing reading
+    /// (a low one doesn't colour the outline either); the warning and the cut-off still colour it red, and settling
+    /// redraws the half when it ends.
+    #[test]
+    fn status_bar_battery_fill_while_settling() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return;
+        }
+        crate::theme::set(crate::theme::DARK);
+        let m = crate::theme::map;
+        let x0 = W - 38;
+        // (the body's inside, the outline's left edge)
+        let draw = |pct: u8, low: bool, cutoff: bool| {
+            let mut fb = FrameBuffer::new();
+            let tier = ferrite_core::battery::tier(100, low || cutoff);
+            StatusBar { battery: 4, battery_pct: pct, battery_bars: true, battery_settling: true, battery_tier: tier, battery_low: low, battery_cutoff: cutoff, ..Default::default() }.draw(&mut fb, None);
+            let inside = (4 + SBAR_DY..17 + SBAR_DY).flat_map(|y| (x0 + 1..x0 + 25).map(move |x| (x, y))).map(|(x, y)| fb.at(x, y)).collect::<std::vec::Vec<u16>>();
+            (inside, fb.at(x0, 10 + SBAR_DY))
+        };
+        for pct in [5, 35, 77, 100] {
+            let (inside, edge) = draw(pct, false, false);
+            assert!(inside.iter().all(|&c| c == BG), "{pct} %: no fill while settling, no dashes");
+            assert_eq!(edge, m(SUB), "{pct} %: the outline");
+        }
+        let (inside, edge) = draw(40, true, false);
+        assert!(inside.iter().all(|&c| c == BG) && edge == m(RED), "the warning: a red outline, no fill");
+        let (inside, edge) = draw(90, false, true);
+        assert!(inside.iter().all(|&c| c == BG) && edge == m(RED), "the cut-off: a red outline, no fill");
+        let settling = StatusBar { battery: 3, battery_pct: 64, battery_bars: true, battery_settling: true, ..Default::default() };
+        let settled = StatusBar { battery_settling: false, ..settling };
+        assert!(!settled.right_eq(&settling), "settling's end redraws");
+        let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+        settling.draw(&mut a, None);
+        settled.draw(&mut a, Some(&settling));
+        settled.draw(&mut b, None);
+        assert!(a.px == b.px, "the fill appears: as drawn fresh");
+    }
+
+    /// 0 7 7 4 either way, every mix of the right half's marks (Bluetooth, GPS, DRY, LOW, the pass alarm), drawn
+    /// unclipped: none reaches into the battery's body, and the fill's marks are the number's, pixel for pixel (one
+    /// body for both, so Ferrite XL's squeeze measures the same room).
+    #[test]
+    fn status_bar_right_marks_fit_either_battery() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return;
+        }
+        crate::theme::set(crate::theme::DARK);
+        // the marks' pixels, drawn without the half's clip
+        let marks = |bars: bool, m: u8| {
+            let s = StatusBar {
+                battery: 3,
+                battery_pct: 64,
+                battery_bars: bars,
+                bt_on: m & 1 != 0,
+                bt: m & 1 != 0,
+                gps: if m & 2 != 0 { GpsState::Fix } else { GpsState::Off },
+                dry: m & 4 != 0,
+                lpm: m & 8 != 0,
+                sat: if m & 16 != 0 { SAT_UP | SAT_TEXT } else { 0 },
+                ..Default::default()
+            };
+            let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+            s.draw_right(&mut a);
+            StatusBar { bt_on: false, bt: false, gps: GpsState::Off, dry: false, lpm: false, sat: 0, ..s }.draw_right(&mut b);
+            (0..SBAR_H).flat_map(|y| (0..W).map(move |x| (x, y))).filter(|&(x, y)| a.at(x, y) != b.at(x, y)).map(|(x, y)| (x, y, a.at(x, y))).collect::<std::vec::Vec<_>>()
+        };
+        for m in 1..32u8 {
+            let (num, bar) = (marks(false, m), marks(true, m));
+            assert!(!num.is_empty(), "marks {m:#07b}: drawn");
+            assert!(num.iter().all(|&(x, _, _)| x < W - 38), "marks {m:#07b}: left of the body");
+            assert!(num == bar, "marks {m:#07b}: the same with the fill");
+        }
     }
 
     /// SBAR-2: the clock as hh:mm with Z when it is UTC; with no time, the callsign in its place.

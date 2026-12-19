@@ -586,6 +586,12 @@ impl App {
         true
     }
 
+    /// 0 7 7 4 Battery % off (SBAR-9.2): the status bar's battery as a fill in the number's outline. Never on a
+    /// fixed supply (the RM-08: greyed "RT-950 only", UI rule 13).
+    fn batt_bars(&self) -> bool {
+        !ferrite_core::model::FIXED_SUPPLY && !self.set.batt_pct
+    }
+
     pub(crate) fn status_bar(&self, live: &LiveAll, dev: &Device) -> StatusBar {
         let mut name = Buf::<10>::new();
         self.screen.title(self, &mut name);
@@ -620,8 +626,12 @@ impl App {
             bt: dev.bt,
             // SBAR-9: stock's bars, at the thresholds; a fixed supply's volts in tenths (the RM-08)
             battery: if const { ferrite_core::model::FIXED_SUPPLY } { ferrite_core::model::decivolts(dev.battery_mv) } else { ferrite_core::battery::bars(dev.battery_pct) },
-            battery_pct: dev.battery_pct, // SBAR-9.2: the number over the icon
-            battery_settling: dev.battery_settling, // SBAR-9.3: -- until the reading settles
+            // SBAR-9.2: the number over the icon, or with 0 7 7 4 off the fill's length (the bar redraws only when
+            // the fill's width or colour moves; a fixed supply, the RM-08, has no battery icon: the setting is the
+            // RT-950's alone)
+            battery_pct: dev.battery_pct,
+            battery_settling: dev.battery_settling, // SBAR-9.3: -- (or no fill) until the reading settles
+            battery_bars: self.batt_bars(),
             battery_low: dev.battery_low,
             battery_tier: if const { ferrite_core::model::FIXED_SUPPLY } {
                 ferrite_core::model::MODEL.supply.tier(dev.battery_mv)

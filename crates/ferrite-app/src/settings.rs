@@ -464,10 +464,17 @@ pub struct Settings {
     /// default.
     pub rx_gate: bool,
     // ---- end of 0.9.15's block ----
-    // ---- 0.9.17: at the record's end; an older record reads the default ----
+    // ---- 0.9.17: after 0.9.15's block; an older record reads the default ----
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+    // ---- after 0.9.18: stored at the record's end in this order; an older record reads the defaults, the behaviour
+    // before ----
+    /// 0 7 7 4 (SBAR-9.2, ferrite#571): the status bar's battery as its percentage in the icon (true, the default
+    /// since 0.9.14), or as a fill in the same outline, as long as the percentage says (false). The RT-950 only: a fixed
+    /// supply (the RM-08) shows its volts, and keeps true.
+    pub batt_pct: bool,
+    // ---- end of the block after 0.9.18 ----
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -761,6 +768,7 @@ impl Settings {
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
         msg_card: true,
+        batt_pct: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

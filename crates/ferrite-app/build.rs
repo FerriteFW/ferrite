@@ -20,8 +20,20 @@ type Alt = (String, Option<Vec<u8>>, Option<Vec<u8>>);
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    world();
     texts();
     layouts();
+}
+
+/// The FTX map's world data, committed as `assets/world/ft8map_data.rs` (the release job has no Pillow).
+/// `src/screens/ftx_map_data.rs` includes the copy written to `OUT_DIR`.
+fn world() {
+    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let src = root.join("../../assets/world/ft8map_data.rs");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("ft8map_data.rs");
+    println!("cargo:rerun-if-changed={}", src.display());
+    println!("cargo:rerun-if-changed=build.rs");
+    std::fs::copy(&src, &out).unwrap_or_else(|e| panic!("FTX map data: could not copy {} ({e})", src.display()));
 }
 
 // ---- the UI layers (src/ui/UI-LAYERS.md) ----

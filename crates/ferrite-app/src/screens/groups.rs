@@ -195,6 +195,7 @@ const G4: Items = items!(
     "DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."),
     "Popups|On|", txtc!("A 3 s toast for each decode."),
     "Weather alerts|On|", txtc!("SAME and your location codes."),
+    "FTX||", txtc!("FTX monitor (PoC)."),
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),

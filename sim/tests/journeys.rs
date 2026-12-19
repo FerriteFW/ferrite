@@ -8,6 +8,7 @@
 mod common;
 
 use common::Radio;
+use ferrite_app::chan::ChannelStore;
 use ferrite_core::freq::mhz;
 use ferrite_core::keys::Key;
 use ferrite_core::msg::RadioCmd;
@@ -681,4 +682,30 @@ fn vfo_fm_survives_slot_switch_and_power_cycle() {
 /// 4 kHz, half each side of the centre.
 fn edge(sign: &str) -> String {
     format!("{sign}{}k", (ferrite_ui::panel::W - 16) / 4 / 2 * 4)
+}
+
+/// F-01/PM-4: the simulator clock keeps its sub-second phase across a whole second.
+#[test]
+fn pre_f01_sim_clock_keeps_subsecond_phase_across_a_second() {
+    let mut r = Radio::new();
+    let base = 1_700_000_000u64;
+    r.sim.set_clock(base);
+    let t0 = r.t;
+    let mut prev = None;
+    let mut crossed = false;
+    for _ in 0..30 {
+        r.wait(100);
+        let (sec, ms) = ferrite_app::ftx::utc_clock(r.sim.app(), r.sim.store().data());
+        let got = u64::from(sec) * 1000 + u64::from(ms);
+        let want = base * 1000 + u64::from(r.t - t0);
+        assert_eq!(got, want, "sim UTC at {} ms", r.t - t0);
+        let phase = ferrite_core::ftx_ft4::slot_phase(got);
+        assert_eq!(phase.elapsed_ms as u64, got % 7_500);
+        if let Some(p) = prev {
+            assert_eq!(got - p, 100, "a frame stutter at {} ms", r.t - t0);
+        }
+        crossed |= got / 1000 > prev.map_or(0, |p: u64| p / 1000);
+        prev = Some(got);
+    }
+    assert!(crossed, "the walk crossed a whole second");
 }

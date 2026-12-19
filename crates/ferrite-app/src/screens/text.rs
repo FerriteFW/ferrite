@@ -11,6 +11,7 @@ use crate::chan::{ChannelStore, ZoneId};
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
+use ferrite_ui::assets::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
@@ -35,9 +36,10 @@ pub enum TextFor {
     PowerOn,
     /// A DTMF memory's name (DTMF-12).
     DtmfName(u8),
-    /// A grid square (GPS-21): the fixed position (A8), or a new waypoint.
+    /// A grid square (GPS-21): the fixed position (A8), or a new waypoint, or the FTX manual grid.
     GridFixed,
     GridWaypoint,
+    GridFtx,
     /// 0 4 2 3: the one pager capcode kept (DEC-4), digits only; empty keeps every capcode.
     Capcode,
     /// 0 6 6: the clock set by hand (GPS-23), 12 digits YYYYMMDDhhmm in local time.
@@ -51,7 +53,7 @@ pub enum TextFor {
     ReplyTo,
 }
 
-crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
+crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, GridFtx, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
 
 /// What a text takes: any text, a channel name (the name set, CHAN-31), capitals and digits (a callsign, a grid
 /// square), digits only, or a path (capitals and digits with # typing the comma between entries).
@@ -75,7 +77,7 @@ impl TextFor {
             TextFor::Callsign => "Callsign",
             TextFor::PowerOn => "Power-on text",
             TextFor::DtmfName(_) => "DTMF memory name",
-            TextFor::GridFixed | TextFor::GridWaypoint => "Grid square",
+            TextFor::GridFixed | TextFor::GridWaypoint | TextFor::GridFtx => "Grid square",
             TextFor::Capcode => "Pager capcode",
             TextFor::Clock => "Date and time",
             TextFor::AprsPath => "APRS path",
@@ -91,7 +93,7 @@ impl TextFor {
             TextFor::Preset(_) | TextFor::ContactName => 12,
             TextFor::ContactCall | TextFor::ReplyTo => 9,
             TextFor::DtmfName(_) => 10,
-            TextFor::GridFixed | TextFor::GridWaypoint => 6,
+            TextFor::GridFixed | TextFor::GridWaypoint | TextFor::GridFtx => 6,
             TextFor::Capcode => 7,
             TextFor::Clock => 12,
             _ => 16,
@@ -111,6 +113,7 @@ impl TextFor {
             TextFor::PowerOn => Buf::from(app.set.pon_text.as_bytes()),
             TextFor::DtmfName(i) => Buf::from(store.data().dtmf_name(i).as_bytes()),
             TextFor::GridFixed if app.set.fixed_on => Buf::from(&super::lists::grid(app.set.fixed)),
+            TextFor::GridFtx => Buf::from(app.set.ftx_grid.as_bytes()),
             TextFor::GridFixed | TextFor::GridWaypoint | TextFor::Clock => Buf::new(),
             TextFor::Capcode if app.set.pocsag_cap == 0 => Buf::new(),
             TextFor::Capcode => {
@@ -127,7 +130,7 @@ impl TextFor {
 
     fn kind(self) -> Kind {
         match self {
-            TextFor::Callsign | TextFor::GridFixed | TextFor::GridWaypoint | TextFor::ContactCall => Kind::Caps,
+            TextFor::Callsign | TextFor::GridFixed | TextFor::GridWaypoint | TextFor::GridFtx | TextFor::ContactCall => Kind::Caps,
             TextFor::Capcode | TextFor::Clock => Kind::Digits,
             TextFor::AprsPath => Kind::Path,
             TextFor::ReplyTo => Kind::Pattern,
@@ -183,7 +186,7 @@ impl Text {
             (_, Kind::Name, 3) => 4,
             // the capitals of a callsign, grid square or path: their own key 1 (APRS-37, SETUP-12)
             (TextFor::Callsign, _, 0) => 6,
-            (TextFor::GridFixed | TextFor::GridWaypoint, _, 0) => 7,
+            (TextFor::GridFixed | TextFor::GridWaypoint | TextFor::GridFtx, _, 0) => 7,
             (_, Kind::Caps | Kind::Path | Kind::Pattern, 0) => 5,
             (_, _, m) => m,
         }
@@ -327,6 +330,12 @@ impl View for Text {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
+        // FTX is still under BACK, so the decoder keeps running. A band buffer on this page
+        // sits inside `fresh` and overflows the main stack.
+        if self.to == TextFor::GridFtx {
+            layout::draw_ftx_grid(self, app, lcd);
+            return;
+        }
         layout::render(self, app, lcd);
     }
 
@@ -345,6 +354,13 @@ impl Text {
         HintList::new(&[("#", MODES[self.next_mode() as usize]), ("OK", "Keep"), back])
     }
 }
+
+
+/// The FTX grid editor's tip. Kept here so moving the drawing does not renumber the text pack.
+pub(crate) fn ftx_grid_tip() -> crate::text::Text {
+    crate::text::load(txt!("Tap a key again for its next letter. Capitals only."))
+}
+
 
 /// OK: the text goes to the record it was typed for, and the screen that asked comes back.
 fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
@@ -414,6 +430,25 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
                 return app.toast_t(b"APRS path", txt!("like WIDE1-1,WIDE2-1"));
             }
             app.set_aprs_custom_path(t.as_bytes());
+        }
+        TextFor::GridFtx => {
+            if t.is_empty() {
+                app.set.ftx_grid = crate::settings::Text::EMPTY;
+                app.back();
+                return app.show_toast(b"FTX grid", b"Auto (GPS)", false);
+            }
+            if ferrite_core::ftx_qso::parse_grid4(t.as_bytes()).is_none() {
+                return app.show_toast(b"Grid square", b"like OL63 or OL63AB", false);
+            }
+            let mut g = crate::settings::Text::EMPTY;
+            for &b in t.as_bytes() {
+                g.push(b.to_ascii_uppercase());
+            }
+            app.set.ftx_grid = g;
+            let mut shown = ferrite_ui::text::Buf::<8>::new();
+            shown.set(app.set.ftx_grid.as_bytes());
+            app.back();
+            return app.show_toast(b"FTX grid", shown.as_bytes(), false);
         }
         TextFor::GridFixed | TextFor::GridWaypoint => {
             // GPS-21: 4 or 6 characters, the square's centre; anything else stays here to be fixed

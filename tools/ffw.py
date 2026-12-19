@@ -79,7 +79,9 @@ FORBIDDEN = [("calibration", CALIBRATION), ("the update area", UPDATE_AREA), ("t
 # The layout 3 regions SPI parts may go in (layout.rs): the text pack, the dictionary, the airline table, language
 # packs, boot screens, fonts.
 AIRLINES = (0x0C0000, 0x0C8000)  # layout.rs AIRLINES: the airline table (ACARS-6), its own header, no build's
+FTX_MAP = (0x0D6000, 0x0E0000)  # layout.rs FTX_MAP: the world map, its own header, no build's
 PART_REGIONS = [("text pack", (0x090000, 0x0A0000)), ("dictionary", (0x0B0000, 0x0C0000)), ("airline table", AIRLINES),
+                ("FTX world map", FTX_MAP),
                 ("language packs", (0x210000, 0x240000)),
                 ("boot screens", (0x240000, 0x280000)), ("fonts", (0x280000, 0x2C0000))]
 LANGUAGES = (0x210000, 0x240000)  # layout.rs LANGUAGES: one language pack at a time beside the built-in English
@@ -273,6 +275,16 @@ def part_header(b):
     return magic.decode("latin-1"), fmt, build.rstrip(b"\0").decode("latin-1"), n, crc
 
 
+def ftx_map_ok(b):
+    """The FTX world map (ferrite_core::ftx_map::check_file): magic FMAP, version 1, the three tables, CRC-32."""
+    import zlib
+    body = 32400 + 7050 + 361
+    if len(b) != 16 + body:
+        return False
+    magic, ver, _, crc, _ = struct.unpack("<4sHHII", b[:16])
+    return magic == b"FMAP" and ver == 1 and zlib.crc32(b[16:]) == crc
+
+
 def airline_rows(b):
     """The airline table's row count (ferrite_core::airlines::check_table): its header (magic FAIR, version 1, count,
     CRC-32 of the rows), its size exactly the header and the rows. None when it isn't one."""
@@ -398,6 +410,10 @@ def check_v1(m, entries):
             if AIRLINES[0] <= f.get("addr") < AIRLINES[1]:
                 if airline_rows(b) is None:
                     problems.append(f"{name}: not an airline table (its header, size or CRC)")
+                continue
+            if FTX_MAP[0] <= f.get("addr") < FTX_MAP[1]:
+                if not ftx_map_ok(b):
+                    problems.append(f"{name}: not an FTX world map (its header, size or CRC)")
                 continue
             h = part_header(b)
             if h is None or h[1] != PART_FORMAT or h[2] != m.get("build") or h[3] + PART_HEADER != len(b):
@@ -558,8 +574,10 @@ def check_v2(m, entries):
             continue
         names = f.get("names")
         if names == "nothing":
-            if any(not AIRLINES[0] <= a < AIRLINES[1] for _, _, a in users) or airline_rows(b) is None:
-                problems.append(f"{name}: names nothing, but isn't the airline table (its place, header, size or CRC)")
+            airline = airline_rows(b) is not None and all(AIRLINES[0] <= a < AIRLINES[1] for _, _, a in users)
+            world = ftx_map_ok(b) and all(FTX_MAP[0] <= a < FTX_MAP[1] for _, _, a in users)
+            if not airline and not world:
+                problems.append(f"{name}: names nothing, but isn't the airline table or the FTX world map (its place, header, size or CRC)")
             continue
         h = part_header(b)
         if h is None or h[1] != PART_FORMAT or h[3] + PART_HEADER != len(b):
@@ -693,7 +711,7 @@ def make_manifest2(radios, version, release):
         models_out.append(e)
     for k in order:
         s = seen[k]
-        names = "nothing" if airline_rows(s["bytes"]) is not None else "release" if len(s["users"]) > 1 else "build"
+        names = "nothing" if airline_rows(s["bytes"]) is not None or ftx_map_ok(s["bytes"]) else "release" if len(s["users"]) > 1 else "build"
         files.append({"file": path[k], "size": len(s["bytes"]), "sha256": k, "names": names})
         contents[path[k]] = s["bytes"]
     return {"format": FORMAT2, "version": version, "release": release, "models": models_out, "files": files}, contents

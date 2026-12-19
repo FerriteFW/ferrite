@@ -12,7 +12,7 @@
 //! refuses writes (a link's raw write there fails in the simulator).
 
 use crate::{Nor, NorError, Result, SECTOR};
-use ferrite_core::layout::{AIRLINES, EVENT_LOG, LANGUAGES, MAILBOX, SCRATCH_RING, SCREENS, SSTV, WRITABLE};
+use ferrite_core::layout::{AIRLINES, EVENT_LOG, FTX_MAP, FTX_QSO, LANGUAGES, MAILBOX, SCRATCH_RING, SCREENS, SSTV, WRITABLE};
 
 /// The low part: the chip from 0 to the end of the packet mailbox.
 pub const LOW: usize = MAILBOX.end as usize;
@@ -24,7 +24,11 @@ pub const PARTS: core::ops::Range<u32> = SCREENS.start..SCREENS.start + 0x1_0000
 const AIR_AT: usize = LOW + (HIGH.end - HIGH.start) as usize + (PARTS.end - PARTS.start) as usize;
 /// The language packs' region (UPD-35), after the airline table.
 const LANG_AT: usize = AIR_AT + (AIRLINES.end - AIRLINES.start) as usize;
-pub const SIZE: usize = LANG_AT + (LANGUAGES.end - LANGUAGES.start) as usize;
+/// The FTX QSO log, after the language packs. Kept in the live chip, not in the saved image.
+const FT8_AT: usize = LANG_AT + (LANGUAGES.end - LANGUAGES.start) as usize;
+/// The FTX world map, after the QSO log. Kept in the live chip, not in the saved image.
+const MAP_AT: usize = FT8_AT + (FTX_QSO.end - FTX_QSO.start) as usize;
+pub const SIZE: usize = MAP_AT + (FTX_MAP.end - FTX_MAP.start) as usize;
 /// What the simulator keeps between runs ([`SimFlash::image`]): the low part and the event log (not the scratch
 /// ring, empty whenever nothing is being written).
 pub const IMAGE_LEN: usize = LOW + (EVENT_LOG.end - EVENT_LOG.start) as usize;
@@ -62,6 +66,8 @@ impl SimFlash {
             a if PARTS.contains(&a) => Some(LOW + (HIGH.end - HIGH.start) as usize + (a - PARTS.start) as usize),
             a if AIRLINES.contains(&a) => Some(AIR_AT + (a - AIRLINES.start) as usize),
             a if LANGUAGES.contains(&a) => Some(LANG_AT + (a - LANGUAGES.start) as usize),
+            a if FTX_QSO.contains(&a) => Some(FT8_AT + (a - FTX_QSO.start) as usize),
+            a if FTX_MAP.contains(&a) => Some(MAP_AT + (a - FTX_MAP.start) as usize),
             _ => None,
         }
     }
@@ -277,8 +283,10 @@ mod tests {
         let (mut a, mut b) = ([0u8; 4], [0u8; 4]);
         assert!(f.read(LANGUAGES.start, &mut a).is_ok() && f.read(LANGUAGES.end - 4, &mut b).is_ok());
         assert_eq!((&a, b), (b"FLNG", [1, 2, 3, 4]));
-        assert_eq!(SimFlash::at(LANGUAGES.end - 1) + 1, SIZE, "the last region held");
+        assert_eq!(SimFlash::at(FTX_MAP.end - 1) + 1, SIZE, "the last region held");
         assert_eq!(SimFlash::at(LANGUAGES.start), SimFlash::at(AIRLINES.end - 1) + 1);
+        assert_eq!(SimFlash::at(FTX_QSO.start), SimFlash::at(LANGUAGES.end - 1) + 1);
+        assert_eq!(SimFlash::at(FTX_MAP.start), SimFlash::at(FTX_QSO.end - 1) + 1);
     }
 
     /// The power off: every call fails, nothing changes, until it is back on.

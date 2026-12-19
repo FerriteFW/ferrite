@@ -63,7 +63,8 @@ pub struct Needs {
     pub alarm: bool,
     /// (d) The clock from GPS (0 6 6): one fix after power-on ([`GpsAuto`] drops it once taken).
     pub clock: bool,
-    /// (e) The satellite screens open (or under their options) with no fixed position: passes need one.
+    /// (e) The satellite screens open (or under their options), or the FTX satellite item up,
+    /// with no fixed position: passes need one.
     pub sat: bool,
 }
 
@@ -83,7 +84,7 @@ pub fn needs(app: &crate::App, alarm: bool, phone_send: bool) -> Needs {
         screen: matches!(app.screen(), crate::Screen::Gps(_)),
         alarm,
         clock: set.clock_gps,
-        sat: app.sat_open() && !set.fixed_on,
+        sat: (app.sat_open() || crate::ftx::sat_link_open(app)) && !set.fixed_on,
     }
 }
 
@@ -284,8 +285,14 @@ impl GpsData {
     /// UTC seconds since 1970 now from GPS time (None until the module has sent a time and date): the report's
     /// time plus how long ago it came (the last fix's while the module sleeps).
     pub fn utc_now(&self) -> Option<u32> {
+        self.utc_now_ms().map(|(sec, _)| sec)
+    }
+
+    /// [`GpsData::utc_now`] plus the milliseconds within that second.
+    pub fn utc_now_ms(&self) -> Option<(u32, u16)> {
         let f = Some(self.fix.get()).filter(|f| f.unix != 0).or(self.good.get().filter(|g| g.unix != 0))?;
-        Some(f.unix.wrapping_add(self.now.get().wrapping_sub(f.at_ms) / 1000))
+        let elapsed = self.now.get().wrapping_sub(f.at_ms);
+        Some((f.unix.wrapping_add(elapsed / 1000), (elapsed % 1000) as u16))
     }
 
     /// The position users take (GPS-3): a recent fix, else the fixed position, else none.

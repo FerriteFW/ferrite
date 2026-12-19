@@ -16,6 +16,12 @@ pub struct RadioData {
     pub aprs: AprsLive,
     /// ACARS (chapter 27b): the messages heard since power-on.
     pub acars: crate::acars::AcarsLive,
+    /// FTX: decoded lines since power-on.
+    pub ftx: crate::ftx::FtxLive,
+    /// FTX map: recent fields, kept across leaving and entering the screen.
+    pub ftx_recent: crate::ftx_recent::RecentFields,
+    /// FTX map: the cells last drawn, so updates repaint only their boxes.
+    pub map_marks: crate::screens::ftx_map::MapMarks,
     cfg: Cell<AprsCfg>,
     callsign: Cell<Buf<10>>,
     /// The GPS as the screens read it: the UI task feeds it the GPS task's watches.
@@ -55,6 +61,9 @@ impl RadioData {
                 aprs => |q| AprsLive::init_at(q),
                 // All zero (`Log::new`, an unborrowed RefCell): a memset.
                 acars: (const { crate::acars::AcarsLive::new() }),
+                ftx: (const { crate::ftx::FtxLive::new() }),
+                ftx_recent: (const { crate::ftx_recent::RecentFields::new() }),
+                map_marks: (const { crate::screens::ftx_map::MapMarks::new() }),
                 cfg: Cell::new(AprsCfg::DEFAULT),
                 callsign: Cell::new(Buf::new()),
                 gps: GpsData::new(),
@@ -111,6 +120,22 @@ impl Data for RadioData {
 
     fn acars(&self) -> Option<&crate::acars::AcarsLive> {
         Some(&self.acars)
+    }
+
+    fn ftx(&self) -> Option<&crate::ftx::FtxLive> {
+        Some(&self.ftx)
+    }
+
+    fn ftx_recent(&self) -> Option<&crate::ftx_recent::RecentFields> {
+        Some(&self.ftx_recent)
+    }
+
+    fn map_marks(&self) -> Option<&crate::screens::ftx_map::MapMarks> {
+        Some(&self.map_marks)
+    }
+
+    fn gps(&self) -> Option<&crate::gpsdata::GpsData> {
+        Some(&self.gps)
     }
 
     fn stations(&self) -> u16 {

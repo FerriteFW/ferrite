@@ -26,6 +26,8 @@ pub enum Mode {
     Sat,
     /// ACARS (ACARS-11): the VHF chip on the chosen frequency, for the decoder.
     Acars,
+    /// FTX receive: one dial frequency, the other receivers paused.
+    Ftx,
 }
 
 /// One remembered hit: what (a frequency, or a tone word), when it was last heard and when that stop began
@@ -312,6 +314,12 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
+                // The capture runs the whole time the screen is up, as ACARS does (PWR-24.4).
+                Screen::Ftx(_) if self.low_power() => continue,
+                // The FTX satellite item is `Mode::Off` (no FtxRx): its link is driven by `ftx::slot_tick` over
+                // SatZif + SatRx + Lease.
+                Screen::Ftx(s) if crate::ftx::is_sat(&s) => Mode::Off,
+                Screen::Ftx(_) => Mode::Ftx,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });
@@ -334,9 +342,13 @@ impl App {
             Mode::Counter => Some("counter"),
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
+            Mode::Ftx => Some("FTX"),
             _ => None,
         };
-        name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
+        name(self.radio.mode)
+            .or_else(|| self.screen_mode().and_then(name))
+            .or_else(|| self.sat_open().then_some("satellites"))
+            .or_else(|| crate::ftx::sat_link_open(self).then_some("RS-44"))
     }
 
     /// MODE-1: the exclusive mode the radio should be in now, from the screen, what BACK returns to and the
@@ -469,6 +481,7 @@ impl App {
                     self.out.push(RadioCmd::AcarsRx(f));
                 }
             }
+            Mode::Ftx => super::ftx::send_rx(self),
             Mode::Xb => {
                 super::xb::send_start(self);
                 self.radio.xb_log = Some(super::xb::XbLog { on: true, by: self.radio.xb_by, why: 0 }); // XB-20.6
@@ -511,6 +524,7 @@ impl App {
                 self.radio.acars_own_f = 0; // ACARS-3.2: read again next time
                 self.out.push(RadioCmd::AcarsRx(0));
             }
+            Mode::Ftx => self.out.push(RadioCmd::FtxRx { freq: 0, lsb: false }),
             Mode::Xb => {
                 self.out.push(RadioCmd::Crossband(None));
                 if self.radio.xb_by & super::xb::LISTEN != 0 {
@@ -523,6 +537,9 @@ impl App {
             }
         }
     }
+
+    /// FTX log is the last commit. Until then this is a no-op so FTX mode can stop without the log crate.
+    pub(crate) fn finish_ftx_tx_log(&self, _data: &dyn crate::data::Data) {}
 
     /// PTT released: unkey whatever is keyed (TX-25), whichever screen is up.
     pub(crate) fn ptt_released(&mut self) {

@@ -359,6 +359,9 @@ pub static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The radio-wide settings the UI borrows for good (`App::new`): the defaults, then what the store holds
 /// ([`ferrite_store::FlashStore::load_settings`]). Once only.
+/// Out of line: `Settings::DEFAULT` is 508 bytes, and the UI task's poll frame keeps that temporary for the
+/// whole run if the singleton is built in the task (SBAR-23).
+#[inline(never)]
 pub fn settings() -> &'static mut ferrite_app::settings::Settings {
     cortex_m::singleton!(: ferrite_app::settings::Settings = ferrite_app::settings::Settings::DEFAULT).unwrap()
 }

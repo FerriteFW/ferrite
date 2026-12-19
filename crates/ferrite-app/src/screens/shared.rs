@@ -36,7 +36,9 @@ pub(crate) const R_NOTE: usize = 16;
 pub(crate) const R_LINE: usize = 17; // edit: the other two slots (17-18)
 pub(crate) const R_PAGE: usize = 19; // a screen's page: see App::new_page
 pub(crate) const R_SCROLL: usize = 20; // the scroll cue (DISP-24)
-pub(crate) const REGIONS: usize = 21;
+/// FTX map views: the last map or list state drawn.
+pub(crate) const R_MAP: usize = 21;
+pub(crate) const REGIONS: usize = 22;
 
 /// What a screen draws from besides the App: the Radio task's snapshot, the radio-wide state, the channels.
 pub struct Cx<'a, S: ChannelStore> {

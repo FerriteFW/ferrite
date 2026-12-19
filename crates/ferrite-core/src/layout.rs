@@ -66,8 +66,15 @@ pub const DICTIONARY: Range<u32> = 0x0B_0000..0x0C_0000;
 /// The airline table (ACARS-6, decision 495): IATA code to ICAO code and name ([`crate::airlines`]), an SPI part in
 /// every update file (`airlines.bin`), refreshed by Console from data.ferritefw.dev. The first 32 KB of what was free.
 pub const AIRLINES: Range<u32> = 0x0C_0000..0x0C_8000;
-/// Free (what goes here is for a later decision).
-pub const FREE: Range<u32> = 0x0C_8000..0x0E_0000;
+/// FTX QSO log: 4 sectors of 63 records × 64 B (252 records); each sector's last 64 bytes stay free for scratch.
+/// It stays at 0x0C8000, and the free region after it is where the log can grow.
+pub const FTX_QSO: Range<u32> = 0x0C_8000..0x0C_C000;
+/// Free, after the FTX QSO log: room for that log to grow, up to the map.
+pub const FREE: Range<u32> = 0x0C_C000..0x0D_6000;
+/// FTX world map (`ftx-map.bin`): the land masks and the Mercator row table, 39,811 bytes plus a 16-byte header,
+/// fixed at 10 sectors, at the end of this block just below the bootloader fonts. An SPI part in every update
+/// file, the same for every build.
+pub const FTX_MAP: Range<u32> = 0x0D_6000..0x0E_0000;
 /// The stock bootloader's fonts (decision 404): its update screen draws "UPDATE" and its messages with the GB2312
 /// glyphs from 0x0E0000 (75 bytes each, to 0x15BED0) and the ASCII ones at 0x15C000 (39 bytes each), read from here
 /// at every update (rt950pro_bootloader.bin 0x08002212, 0x08002232). Never written: not in [`WRITABLE`]. SSTV's
@@ -113,7 +120,7 @@ pub static WRITABLE: [Range<u32>; 3] =
 pub const DATA: Range<u32> = 0..UPDATE_AREA.start;
 
 /// Every region in address order, with its name as the developer page and the build report show it.
-pub const REGIONS: [(&str, Range<u32>); 31] = [
+pub const REGIONS: [(&str, Range<u32>); 33] = [
     ("Layout header", LAYOUT_HEADER),
     ("Settings and slots", SETTINGS),
     ("User trims", TRIMS),
@@ -136,7 +143,9 @@ pub const REGIONS: [(&str, Range<u32>); 31] = [
     ("Packet mailbox (held)", MAILBOX),
     ("Dictionary", DICTIONARY),
     ("Airline table (ACARS)", AIRLINES),
+    ("FTX QSO log", FTX_QSO),
     ("Free", FREE),
+    ("FTX world map", FTX_MAP),
     ("Stock bootloader's fonts (kept)", BOOT_FONTS),
     ("SSTV pictures", SSTV),
     ("Language packs", LANGUAGES),
@@ -207,8 +216,10 @@ mod tests {
         assert_eq!((sectors(&CONTACTS) * 127, sectors(&WAYPOINTS) * 127), (1016, 2032));
         assert_eq!((sectors(&HEARD) * 31, sectors(&MESSAGES) * 31, sectors(&EVENT_LOG) * 31), (496, 496, 992));
         assert_eq!(sectors(&SCRATCH_RING), 32);
-        assert_eq!((SSB_PATCH.len(), LANGUAGES.len(), FREE.len()), (16 << 10, 192 << 10, 96 << 10));
+        assert_eq!((SSB_PATCH.len(), LANGUAGES.len(), FTX_MAP.len(), FTX_QSO.len(), FREE.len()), (16 << 10, 192 << 10, 40 << 10, 16 << 10, 40 << 10));
         assert_eq!((AIRLINES.start, AIRLINES.len()), (0x0C_0000, 32 << 10), "ACARS-6: 32 KB at the start of what was free");
+        assert_eq!((FTX_QSO.start, FREE.start, FTX_MAP.start, FTX_MAP.end), (0x0C_8000, 0x0C_C000, 0x0D_6000, 0x0E_0000), "QSO log stays put, room to grow, map fixed at the end");
+        assert!(FTX_MAP.len() >= 39_811, "the map tables fit in the fixed map region");
         assert!(sectors(&SSTV) >= 4 * 41, "SSTV-4: four pictures of 41 sectors");
         assert!(!overlaps(&V2_HEADER, &LAYOUT_HEADER) && CHANNELS.contains(&V2_HEADER.start), "layout 2's header sits where channels go now");
         assert_eq!(DATA.end, UPDATE_AREA.start);

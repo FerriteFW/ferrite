@@ -13,7 +13,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use core::f32::consts::PI;
 use ferrite_core::ftx_qso::band_id;
-use ferrite_core::sat::fmath::{atan2, cos, floor, sin, sqrt};
+use ferrite_core::sat::fmath::{atan2, cos, floor, sin, sin_cos, sqrt};
 use ferrite_ui::gfx::*;
 use ferrite_ui::theme;
 
@@ -269,6 +269,8 @@ struct MapSrc<'a> {
     spi: bool,
     /// Recent SPI pages, so a map draw is not one flash read a byte.
     cache: RefCell<[(u32, [u8; 64]); 4]>,
+    /// Recent `LAND` rows. A great-circle row walks nearby latitudes, so one row read serves many pixels.
+    land_rows: RefCell<[(u16, [u8; 90]); 4]>,
 }
 
 /// 0: not checked yet, 1: the SPI map is good, 2: it is missing or damaged. Checked once per power-on.
@@ -289,7 +291,26 @@ fn map_on_spi(data: &dyn Data) -> bool {
 impl<'a> MapSrc<'a> {
     fn open(data: &'a dyn Data) -> Self {
         let spi = map_on_spi(data);
-        Self { data, spi, cache: RefCell::new([(u32::MAX, [0; 64]); 4]) }
+        Self { data, spi, cache: RefCell::new([(u32::MAX, [0; 64]); 4]), land_rows: RefCell::new([(u16::MAX, [0; 90]); 4]) }
+    }
+
+    /// Whether equirectangular cell `(u, v)` is land.
+    fn land_bit(&self, u: usize, v: usize) -> bool {
+        if self.spi {
+            let slot = v % 4;
+            let mut rows = self.land_rows.borrow_mut();
+            if rows[slot].0 != v as u16 {
+                let mut row = [0u8; 90];
+                if !self.land_row(v, &mut row) {
+                    return false;
+                }
+                rows[slot] = (v as u16, row);
+            }
+            let row = rows[slot].1;
+            return row[u / 8] & (0x80 >> (u % 8)) != 0;
+        }
+        let bit = self.byte(ferrite_core::ftx_map::LAND_OFF + (v * 90 + u / 8) as u32);
+        bit & (0x80 >> (u % 8)) != 0
     }
 
     /// One equirectangular land row, 90 bytes, in storage order.
@@ -451,7 +472,7 @@ fn land_uv(lat: f32, lon: f32) -> (usize, usize) {
 /// Whether the inverse sample of disc pixel `(x, y)` is land, from the tables built into a host build.
 #[cfg(test)]
 pub(crate) fn gc_sample_land(x: i32, y: i32, own_lat: f32, own_lon: f32) -> Option<bool> {
-    let (lat, lon) = gc_latlon(x, y, own_lat, own_lon)?;
+    let (lat, lon) = gc_latlon_at(x, y, GcOwn::new(own_lat, own_lon))?;
     let (u, v) = land_uv(lat, lon);
     let bit = crate::screens::ftx_map_data::LAND[v * 90 + u / 8];
     Some(bit & (0x80 >> (u % 8)) != 0)
@@ -459,12 +480,26 @@ pub(crate) fn gc_sample_land(x: i32, y: i32, own_lat: f32, own_lon: f32) -> Opti
 
 fn land_at(src: &MapSrc<'_>, lat: f32, lon: f32) -> bool {
     let (u, v) = land_uv(lat, lon);
-    let bit = src.byte(ferrite_core::ftx_map::LAND_OFF + (v * 90 + u / 8) as u32);
-    bit & (0x80 >> (u % 8)) != 0
+    src.land_bit(u, v)
+}
+
+/// The radio's position, with the sine and cosine the inverse projection reuses for every pixel.
+#[derive(Clone, Copy)]
+struct GcOwn {
+    lon: f32,
+    sin_p: f32,
+    cos_p: f32,
+}
+
+impl GcOwn {
+    fn new(own_lat: f32, own_lon: f32) -> Self {
+        let (sin_p, cos_p) = sin_cos(own_lat.to_radians());
+        Self { lon: own_lon.to_radians(), sin_p, cos_p }
+    }
 }
 
 /// The latitude and longitude a disc pixel samples. `None` outside the disc. Same inverse as the old per-pixel draw.
-fn gc_latlon(x: i32, y: i32, own_lat: f32, own_lon: f32) -> Option<(f32, f32)> {
+fn gc_latlon_at(x: i32, y: i32, own: GcOwn) -> Option<(f32, f32)> {
     let dx = x as f32 - GC_CX;
     let dy = GC_CY - y as f32;
     let r = sqrt(dx * dx + dy * dy);
@@ -474,64 +509,18 @@ fn gc_latlon(x: i32, y: i32, own_lat: f32, own_lon: f32) -> Option<(f32, f32)> {
     let c = r / GC_R * PI;
     // Forward: x = cx + r sin θ, y = cy - r cos θ, so dx = r sin θ and dy = cy - y = r cos θ.
     let th = atan2(dx, dy);
-    let p1 = own_lat.to_radians();
-    let l1 = own_lon.to_radians();
-    let v = (cos(c) * sin(p1) + sin(c) * cos(p1) * cos(th)).clamp(-1.0, 1.0);
+    let (sin_c, cos_c) = sin_cos(c);
+    let (sin_th, cos_th) = sin_cos(th);
+    let v = (cos_c * own.sin_p + sin_c * own.cos_p * cos_th).clamp(-1.0, 1.0);
     let phi = atan2(v, sqrt(1.0 - v * v));
-    let lam = l1 + atan2(sin(th) * sin(c) * cos(p1), cos(c) - sin(p1) * sin(phi));
+    let lam = own.lon + atan2(sin_th * sin_c * own.cos_p, cos_c - own.sin_p * sin(phi));
     Some((phi.to_degrees(), lam.to_degrees()))
 }
 
-fn gc_base(src: &MapSrc<'_>, x: i32, y: i32, own_lat: f32, own_lon: f32, pal: &Palette) -> u16 {
-    match gc_latlon(x, y, own_lat, own_lon) {
+fn gc_base(src: &MapSrc<'_>, x: i32, y: i32, own: GcOwn, pal: &Palette) -> u16 {
+    match gc_latlon_at(x, y, own) {
         Some((lat, lon)) if land_at(src, lat, lon) => pal.land,
         _ => pal.sea,
-    }
-}
-
-/// Pixels whose inverse sample falls in land cell `(u, v)`. The cell is half a degree, so the corner box plus a
-/// two-pixel margin holds them; each candidate is accepted only by the same inverse the old draw used.
-fn for_land_cell(u: usize, v: usize, own_lat: f32, own_lon: f32, mut f: impl FnMut(i32, i32)) {
-    let lon0 = -180.0 + u as f32 * 0.5;
-    let lat1 = 90.0 - v as f32 * 0.5;
-    let corners = [(lat1, lon0), (lat1, lon0 + 0.5), (lat1 - 0.5, lon0), (lat1 - 0.5, lon0 + 0.5), (lat1 - 0.25, lon0 + 0.25)];
-    let mut x0 = MAP_W;
-    let mut y0 = MAP_H;
-    let mut x1 = -1;
-    let mut y1 = -1;
-    let mut boxed = true;
-    for &(lat, lon) in &corners {
-        match gc_point(lat, lon, own_lat, own_lon) {
-            Some((x, y, _)) => {
-                let x = x as i32;
-                let y = y as i32;
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x);
-                y1 = y1.max(y);
-            }
-            None => boxed = false,
-        }
-    }
-    if !boxed {
-        x0 = 0;
-        y0 = 0;
-        x1 = MAP_W - 1;
-        y1 = MAP_H - 1;
-    } else {
-        x0 = (x0 - 2).max(0);
-        y0 = (y0 - 2).max(0);
-        x1 = (x1 + 2).min(MAP_W - 1);
-        y1 = (y1 + 2).min(MAP_H - 1);
-    }
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            if let Some((lat, lon)) = gc_latlon(x, y, own_lat, own_lon) {
-                if land_uv(lat, lon) == (u, v) {
-                    f(x, y);
-                }
-            }
-        }
     }
 }
 

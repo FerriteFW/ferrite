@@ -94,30 +94,19 @@ pub(super) fn draw_mercator_full(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &P
     }
 }
 
-/// The great-circle base (FT8MAP-14): sea first, then `LAND` read in storage order and each land cell projected
-/// onto the pixels whose inverse sample falls in it. Heard cells, the own marker and QSO dots go on afterwards.
+/// The great-circle base (FT8MAP-14): each disc pixel is inverse-sampled once. Projecting every land cell
+/// and then inverse-checking its box did the same test about fifty times per cell, long enough for the
+/// watchdog to reset the radio. Heard cells, the own marker and QSO dots go on afterwards.
 #[inline(never)]
 pub(super) fn draw_gc_full(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Palette, cells: &[Cell], own: Pos, dots: &[u32]) {
-    let own_lat = own.lat as f32 / 1e7;
-    let own_lon = own.lon as f32 / 1e7;
+    let own_gc = GcOwn::new(own.lat as f32 / 1e7, own.lon as f32 / 1e7);
     for y in 0..MAP_H {
+        let mut row = [pal.sea; MAP_W as usize];
+        for x in 0..MAP_W {
+            row[x as usize] = gc_base(src, x, y, own_gc, pal);
+        }
         lcd.window(0, MAP_Y + y, MAP_W - 1, MAP_Y + y);
-        lcd.push(pal.sea, MAP_W as u32);
-    }
-    let mut row = [0u8; 90];
-    for v in 0..360 {
-        if !src.land_row(v, &mut row) {
-            break;
-        }
-        for u in 0..720 {
-            if row[u / 8] & (0x80 >> (u % 8)) == 0 {
-                continue;
-            }
-            for_land_cell(u, v, own_lat, own_lon, |x, y| {
-                lcd.window(x, MAP_Y + y, x, MAP_Y + y);
-                lcd.push(pal.land, 1);
-            });
-        }
+        lcd.push_buf(&row);
     }
     draw_cells_gc(src, lcd, pal, cells, own);
     for &g in dots {
@@ -152,8 +141,7 @@ pub(super) fn repaint_box_merc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Pal
 #[inline(never)]
 pub(super) fn repaint_box_gc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Palette, own: Pos, b: (i32, i32, i32, i32)) {
     let (x0, y0, x1, y1) = b;
-    let own_lat = own.lat as f32 / 1e7;
-    let own_lon = own.lon as f32 / 1e7;
+    let own_gc = GcOwn::new(own.lat as f32 / 1e7, own.lon as f32 / 1e7);
     for y in y0..=y1 {
         for half in 0..2i32 {
             let hx = half * 120;
@@ -164,7 +152,7 @@ pub(super) fn repaint_box_gc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Palet
             }
             let mut row = [pal.sea; 120];
             for x in a..=e {
-                row[(x - hx) as usize] = gc_base(src, x, y, own_lat, own_lon, pal);
+                row[(x - hx) as usize] = gc_base(src, x, y, own_gc, pal);
             }
             lcd.window(a, MAP_Y + y, e, MAP_Y + y);
             lcd.push_buf(&row[(a - hx) as usize..=(e - hx) as usize]);
@@ -208,8 +196,7 @@ pub(super) fn draw_field_merc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Pale
 /// earlier field.
 #[inline(never)]
 pub(super) fn draw_cells_gc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Palette, cells: &[Cell], own: Pos) {
-    let own_lat = own.lat as f32 / 1e7;
-    let own_lon = own.lon as f32 / 1e7;
+    let own_gc = GcOwn::new(own.lat as f32 / 1e7, own.lon as f32 / 1e7);
     let mut b = Box2::default();
     for c in cells {
         for &(x, y) in &c.tri {
@@ -227,7 +214,7 @@ pub(super) fn draw_cells_gc(src: &MapSrc<'_>, lcd: &mut impl Panel, pal: &Palett
             }
             let mut row = [pal.sea; 120];
             for x in a..=e {
-                row[(x - hx) as usize] = gc_base(src, x, y, own_lat, own_lon, pal);
+                row[(x - hx) as usize] = gc_base(src, x, y, own_gc, pal);
             }
             for c in cells {
                 cell_row(&mut row, hx, c, y, pal.heard);
@@ -438,7 +425,7 @@ pub(crate) fn draw(s: Ftx, app: &mut crate::App, lcd: &mut impl Panel, data: &dy
             let x1 = (own_xy.0 + 4).min(MAP_W - 1);
             for y in (own_xy.1 - 4).max(0)..=(own_xy.1 + 4).min(MAP_H - 1) {
                 for x in x0..=x1 {
-                    row[x as usize] = gc_base(&src, x, y, own.lat as f32 / 1e7, own.lon as f32 / 1e7, &pal);
+                    row[x as usize] = gc_base(&src, x, y, GcOwn::new(own.lat as f32 / 1e7, own.lon as f32 / 1e7), &pal);
                 }
                 own_marker(&mut row, 0, y, own_xy, &pal);
                 lcd.window(x0, MAP_Y + y, x1, MAP_Y + y);

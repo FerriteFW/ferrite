@@ -189,8 +189,8 @@ impl Radio {
         let slot = match s {
             s if s < SLOTS as u8 => self.slots[s as usize],
             SCOPE_SLOT => {
-                let m = self.scope.as_ref().map_or(0, |sc| sc.mode);
-                SlotRx { freq: f, am: m == 2, narrow: m == 1, ..SlotRx::DEFAULT }
+                let (am, narrow) = ferrite_core::msg::scope_rx(self.scope.as_ref().map_or(0, |sc| sc.mode));
+                SlotRx { freq: f, am, narrow, ..SlotRx::DEFAULT }
             }
             // Satellite mode's downlink (SAT-8): wide FM, the default squelch.
             sat::SAT_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },

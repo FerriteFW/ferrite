@@ -674,7 +674,7 @@ pub async fn task() {
     }
     // Radio-wide state for the status bar and Status page; GPS, battery and the link fill it in later.
     let mut dev_slot = core::mem::MaybeUninit::<Device>::uninit();
-    init_in_place(&mut dev_slot, || Device { tx_built: cfg!(feature = "tx"), bench: cfg!(feature = "bench"), battery_pct: 100, ..Default::default() });
+    init_in_place(&mut dev_slot, || Device { tx_built: cfg!(feature = "tx"), bench: cfg!(feature = "bench"), battery_pct: 100, battery_settling: true, ..Default::default() });
     let dev = unsafe { dev_slot.assume_init_mut() };
     dev.ram_statics = crate::hal::sys::statics(); // SELF-9.2
     // SELF-9.1: the idle time counted by the thread executor's sleep, and when it was last read.
@@ -885,8 +885,8 @@ pub async fn task() {
             } else {
                 let mv = ferrite_core::txcal::battery_mv(raw) as i32 + dev.selftest.battery_trim as i32 * 10;
                 dev.battery_mv = mv.max(0) as u16;
-                (dev.battery_pct, dev.battery_low, dev.battery_cutoff) = (s.pct, s.low, s.cutoff);
-                app.battery(s.pct); // PWR-24.3: Low Power Mode's Auto
+                (dev.battery_pct, dev.battery_low, dev.battery_cutoff, dev.battery_settling) = (s.pct, s.low, s.cutoff, s.settling);
+                app.battery_shown(s.pct, s.settling); // PWR-24.3: Low Power Mode's Auto
             }
             // The cable log (TERM-28): the battery every 10 s (no charger-detect input is known on this board):
             // the reading now, the averaged one the % comes from, and the %.

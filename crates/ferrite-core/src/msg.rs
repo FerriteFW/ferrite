@@ -32,6 +32,12 @@ impl AudioFilters {
     pub const STOCK: Self = AudioFilters { tx_hpf: true, preemph: true, rx_hpf: true, deemph: true, rx_gate: true };
 }
 
+/// SCOPE-3.1: the band scope's mode (a slot mode, as [`RadioCmd::ScopeListen`]) as the chip receives it: (AM,
+/// narrow). NAM is AM through the narrow filter; anything else not listed is wide FM.
+pub const fn scope_rx(mode: u8) -> (bool, bool) {
+    (matches!(mode, 2 | 7), matches!(mode, 1 | 7))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioCmd {
     /// Receive on a frequency (the Radio task picks the chip and path from the band).
@@ -159,8 +165,8 @@ pub enum RadioCmd {
     /// A key or knob step while the scope or home's strip sweeps: the sweep waits and its pass starts again, so the
     /// UI handles the input first (SCOPE-14, `ferrite_core::sweephold`).
     SweepHold,
-    /// Band scope: listen on a frequency with the scope's mode (0 FM, 1 NFM, 2 AM), the path set first
-    /// (SCOPE-11); `freq` 0 goes back to sweeping.
+    /// Band scope: listen on a frequency with the scope's mode (a slot mode: 0 FM, 1 NFM, 2 AM, 7 NAM;
+    /// [`scope_rx`]), the path set first (SCOPE-11); `freq` 0 goes back to sweeping.
     ScopeListen { freq: Freq10, mode: u8 },
     /// Tone search on a slot (TSRCH-1).
     ToneSearch { slot: u8, on: bool },
@@ -1332,6 +1338,9 @@ pub struct Device {
     /// Battery in millivolts and percent.
     pub battery_mv: u16,
     pub battery_pct: u8,
+    /// SBAR-9.3 (#658): no settled reading yet (before the first, and PWR-22.3's window after it): -- in place of
+    /// `battery_pct`, which is still climbing from the low power-up reading.
+    pub battery_settling: bool,
     /// Below the warning level / at the transmit cut-off.
     pub battery_low: bool,
     pub battery_cutoff: bool,
@@ -1536,6 +1545,15 @@ pub struct GpsSky {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SCOPE-3.1: NAM reaches the chip as AM through the narrow filter (it was wide FM).
+    #[test]
+    fn scope_modes_as_the_chip_takes_them() {
+        assert_eq!(scope_rx(0), (false, false));
+        assert_eq!(scope_rx(1), (false, true));
+        assert_eq!(scope_rx(2), (true, false));
+        assert_eq!(scope_rx(7), (true, true));
+    }
 
     /// SQL-21: an exclusive mode reading only A leaves B and C closed, carrier-free and with empty meters, whatever
     /// they showed before (C mid-packet: open, a carrier); A's own reading stays.

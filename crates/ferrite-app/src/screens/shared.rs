@@ -580,11 +580,13 @@ impl App {
             // SBAR-9: stock's bars, at the thresholds; a fixed supply's volts in tenths (the RM-08)
             battery: if const { ferrite_core::model::FIXED_SUPPLY } { ferrite_core::model::decivolts(dev.battery_mv) } else { ferrite_core::battery::bars(dev.battery_pct) },
             battery_pct: dev.battery_pct, // SBAR-9.2: the number over the icon
+            battery_settling: dev.battery_settling, // SBAR-9.3: -- until the reading settles
             battery_low: dev.battery_low,
             battery_tier: if const { ferrite_core::model::FIXED_SUPPLY } {
                 ferrite_core::model::MODEL.supply.tier(dev.battery_mv)
             } else {
-                ferrite_core::battery::tier(dev.battery_pct, dev.battery_low || dev.battery_cutoff)
+                // SBAR-9.3: while settling only the warning and the cut-off colour it (the number is still climbing)
+                ferrite_core::battery::tier(if dev.battery_settling { 100 } else { dev.battery_pct }, dev.battery_low || dev.battery_cutoff)
             },
             battery_cutoff: dev.battery_cutoff,
             blink_off: dev.battery_cutoff && (self.now / 500) % 2 == 1,

@@ -37,17 +37,15 @@ pub struct DtmfPad {
     pub cur: u8,
     /// What the dialer holds.
     pub digits: Dtmf,
-    /// DTMF-14: the list's last key was 1, so 0-6 next picks memories 10-16.
-    pub one: bool,
 }
 
 impl DtmfPad {
     pub fn dialer() -> Self {
-        DtmfPad { list: false, cur: NONE, digits: Dtmf::default(), one: false }
+        DtmfPad { list: false, cur: NONE, digits: Dtmf::default() }
     }
 
     pub fn memories() -> Self {
-        DtmfPad { list: true, cur: 0, digits: Dtmf::default(), one: false }
+        DtmfPad { list: true, cur: 0, digits: Dtmf::default() }
     }
 }
 
@@ -98,13 +96,13 @@ impl View for DtmfPad {
         let mut s = self;
         if s.list {
             let data = store.data();
-            let one = core::mem::take(&mut s.one);
             match (e.key, e.press) {
-                // DTMF-14 (ferrite#486, MENU-5): a digit picks its memory, 0 the 10th; 1 then 0-6 picks 10-16
-                (Key::Digit(d), Short) if one && d <= 6 => s.cur = 9 + d,
+                // DTMF-14 (ferrite#486, #673; MENU-5): a digit opens its memory as OK does, 0 the 10th
                 (Key::Digit(d), Short) => {
-                    s.cur = if d == 0 { 9 } else { d - 1 };
-                    s.one = d == 1;
+                    let cur = if d == 0 { 9 } else { d - 1 };
+                    app.open(super::nav::Dest::DtmfDialer);
+                    app.screen = Screen::Dtmf(DtmfPad { list: false, cur, digits: data.dtmf(cur).unwrap_or_default() });
+                    return;
                 }
                 (Key::Up | Key::Down, Short | Repeat) => {
                     let d = if e.key == Key::Up { DTMF_MEMS - 1 } else { 1 };
@@ -112,7 +110,7 @@ impl View for DtmfPad {
                 }
                 (Key::Menu, Short) => {
                     app.open(super::nav::Dest::DtmfDialer);
-                    app.screen = Screen::Dtmf(DtmfPad { list: false, cur: s.cur, digits: data.dtmf(s.cur).unwrap_or_default(), one: false });
+                    app.screen = Screen::Dtmf(DtmfPad { list: false, cur: s.cur, digits: data.dtmf(s.cur).unwrap_or_default() });
                     return;
                 }
                 (Key::Star, Short) if data.dtmf(s.cur).is_some() => {

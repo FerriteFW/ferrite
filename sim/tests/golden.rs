@@ -547,6 +547,13 @@ fn acars_matches_its_goldens() {
     r.press(Key::Menu);
     r.wait(1000);
     failures.extend(check("acars-message", &r.sim.screen_rgb()));
+    // ACARS-7.2: Ferrite XL's second page, the text in 16 px (▼ from the rows); ◀ below starts the next at its rows
+    #[cfg(feature = "ui-rt950xl")]
+    {
+        r.press(Key::Down);
+        r.wait(1000);
+        failures.extend(check("acars-message-text", &r.sim.screen_rgb()));
+    }
     r.press(Key::Left);
     r.press(Key::Left);
     r.wait(1000);

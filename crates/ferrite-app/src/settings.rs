@@ -281,6 +281,8 @@ pub struct Settings {
     pub scope_trig: u8,
     pub scope_line: u8,
     pub scope_wf: bool,
+    /// Unused, kept so the record's length stays: the scope's saved listening mode until it took the active slot's
+    /// (SCOPE-3.1, Dec 18, 2026). Never read.
     pub scope_mode: u8,
     /// Unused, kept so the record's length stays: it held 0 9 9 3's Terminal colour until the VT100 pages went
     /// (Dec 10, 2026, decision 570). Never read; whatever an older record left there has no effect.

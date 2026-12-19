@@ -188,6 +188,9 @@ pub struct Watch {
     after_tx: Option<u32>,
     /// WATCH-17.5: each chip's squelch rising ([`Watch::rising`]).
     rising: [bool; 2],
+    /// WATCH-8.1 (#615): the slot each chip was on when its slots were turned off (Battery Save's sleep), plus one,
+    /// a nibble per chip (0: none): it has the chip back first when they return.
+    parked: u8,
 }
 
 fn after(now: u32, t: u32) -> bool {
@@ -196,7 +199,7 @@ fn after(now: u32, t: u32) -> bool {
 
 impl Watch {
     pub const fn new() -> Self {
-        Watch { on: [None; 2], since: [0; 2], open: 0, closed_at: [0; SLOTS], recent: 0, pause_until: 0, pause_keep: 0, listening: [false; 2], got: [0; 2], last: [0; 2], after_tx: None, rising: [false; 2] }
+        Watch { on: [None; 2], since: [0; 2], open: 0, closed_at: [0; SLOTS], recent: 0, pause_until: 0, pause_keep: 0, listening: [false; 2], got: [0; 2], last: [0; 2], after_tx: None, rising: [false; 2], parked: 0 }
     }
 
     /// Pause for `secs` (WATCH-6, WATCH-16); 0 resumes now.
@@ -380,8 +383,20 @@ impl Watch {
                         }
                     }
                 }
-                None => (0..SLOTS as u8).map(|i| (active + i) % SLOTS as u8).find(|&x| mine(x)),
+                // WATCH-8.1 (#615): back from Battery Save's sleep, the slot whose turn it was goes on; then the
+                // active slot first.
+                None => {
+                    let p = (self.parked >> (4 * n) & 0xF).checked_sub(1).filter(|&x| mine(x));
+                    p.or_else(|| (0..SLOTS as u8).map(|i| (active + i) % SLOTS as u8).find(|&x| mine(x)))
+                }
             };
+            // WATCH-8.1 (#615): a chip whose slots are turned off (Battery Save's sleep leaves only the kept ones)
+            // keeps its place in the round; starting again from the active slot at every wake, a watched slot
+            // sharing the chip never had a turn inside the short on-phases beside APRS mode's C.
+            let off = self.on[n as usize].filter(|&s| next.is_none() && (c.set | 1 << active) & c.off & 1 << s != 0);
+            if next.is_some() || off.is_some() {
+                self.parked = self.parked & !(0xF << (4 * n)) | off.map_or(0, |s| s + 1) << (4 * n);
+            }
             if next != self.on[n as usize] {
                 self.since[n as usize] = now;
                 self.got[n as usize] = now; // retuned to another slot: reacquiring
@@ -632,6 +647,33 @@ pub fn listened(watch_set: u8, active: u8, tuned: &[Option<u8>; 2]) -> u8 {
 mod tests {
     use super::*;
     use crate::freq::mhz;
+
+    /// WATCH-8.1, PWR-19 (#615): Battery Save on, watch A+B with A (438.600, active) and B (439.000) sharing the UHF
+    /// chip, APRS mode's C (144.800) kept on the VHF chip. Run as the Radio task does (10 ms ticks; asleep, only C is
+    /// listened to; the squelch read on the chip the path had): past the 10 s hold, in the 300/300 ms cycle, B still
+    /// has turns with the receive path. It had none: every wake gave the UHF chip back to A, and A's look plus C's
+    /// turn filled the on-phase.
+    #[test]
+    fn battery_save_keeps_the_watched_slot_turns() {
+        use crate::rxsleep::{Level, RxSleep};
+        let mut c = Cfg { set: 0b111, active: 0, freq: [mhz(438) + 60_000, mhz(439), mhz(144) + 80_000], prio: 0b100, aprs: 0b100, first: true, ..Cfg::default() };
+        let (mut w, mut h, mut save) = (Watch::new(), Hop::new(), RxSleep::new(Level::L1, 0));
+        let mut heard = [0u32; SLOTS];
+        for t in (0..60_000u32).step_by(10) {
+            save.tick(t as u64, false);
+            c.off = if save.asleep() { !0b100 } else { 0 };
+            let listened = [h.chip() == Some(0), h.chip() == Some(1)];
+            let out = w.turn(t, &c, [false; 2], listened, false);
+            let path = h.next(t, &out, c.active);
+            if let Some(s) = path.and_then(|n| out.chip[n as usize]) {
+                if t >= 11_000 && !save.asleep() {
+                    heard[s as usize] += 10;
+                }
+            }
+        }
+        assert!(heard[0] > 2_000 && heard[2] > 2_000, "{heard:?}");
+        assert!(heard[1] > 2_000, "B never listened to between Battery Save's sleeps: {heard:?}");
+    }
 
     /// SQL-21: C open when an exclusive mode starts (a packet under way) is closed by it, A (the mode's slot) kept;
     /// no hang time follows, and the watch's turns after the mode leave C closed until it is heard open again.

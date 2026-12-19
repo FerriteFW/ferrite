@@ -138,6 +138,7 @@ pub mod status;
 pub(crate) mod table;
 pub mod text;
 pub mod sstv;
+pub mod fox;
 pub mod tones;
 pub mod transmit;
 pub mod value;
@@ -232,6 +233,8 @@ pub enum Screen {
     Sstv(sstv::Sstv),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
+    /// Fox hunt (MENU 0 4 6): the active slot's signal level, big, with its peak and history.
+    Fox(fox::Fox),
 }
 
 /// Runs `$e` with `$s` bound to the screen's state: the one place that lists every variant.
@@ -297,6 +300,7 @@ macro_rules! each {
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,
+            Screen::Fox($s) => $e,
         }
     };
 }

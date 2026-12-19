@@ -258,6 +258,9 @@ const BUDGET: &[(&str, u64)] = &[
     // the list drawn whole on opening (72,000 px measured Nov 24, 2026); the rows only when a message comes
     ("B26 ACARS", 90000),
     ("B15 Frequency counter", 142000),
+    // fox hunt: a live meter, every reading (the fake radio's change each 50 ms poll) redraws the level's digits and
+    // the bar, and the graph scrolls a column every 10 s / 224: measured Dec 19, 2026 (2,175,010), a quarter on
+    ("B27 Fox hunt", 2720000),
     ("B17 Alert", 2541000),
     ("B18 Crossband repeater", 135000),
     ("B21 Squelch", 430000),

@@ -270,7 +270,8 @@ impl App {
         if live.slots.iter().any(|s| s.scanning) {
             r |= why::SCAN;
         }
-        if live.mode != ModeLive::Off {
+        // Fox hunt: its redraws (the big digits, the bar, the whole graph) at the build's speed
+        if live.mode != ModeLive::Off || matches!(self.screen, Screen::Fox(_)) {
             r |= why::MODE;
         }
         if live.tx.keyed || self.radio.keyed.is_some() || matches!(self.screen, Screen::Transmit(_) | Screen::Emergency(_)) {

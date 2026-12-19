@@ -841,6 +841,28 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 q(l, hits.as_bytes());
             }
         }
+        Screen::Fox(fx) => {
+            // fox hunt: the level and peak, the bar's and the graph's scales (bottom,top), the history's length
+            if let Some(l) = d.ln() {
+                use super::screens::fox::dbm;
+                let st = &app.fox;
+                let range = |s: Option<(u8, u8)>| {
+                    let mut b = Buf::<16>::new();
+                    if let Some((lo, hi)) = s {
+                        b.push(dbm(lo, false).as_bytes());
+                        b.push(b",");
+                        b.push(dbm(hi, false).as_bytes());
+                    }
+                    b
+                };
+                l.push(b"fox");
+                kq(l, "level", dbm(st.cur, false).as_bytes());
+                kq(l, "peak", dbm(st.peak, false).as_bytes());
+                kq(l, "bar", range(st.bar_scale()).as_bytes());
+                kq(l, "scale", range(st.scale()).as_bytes());
+                kn(l, "length", fx.secs() as u32);
+            }
+        }
         Screen::Counter(c) => {
             // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held
             if let Some(l) = d.ln() {
@@ -1550,6 +1572,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Tones(_) => "Tones",
         Screen::Sstv(_) => "Sstv",
         Screen::Acars(_) => "Acars",
+        Screen::Fox(_) => "Fox",
         Screen::Text(_) => "Text",
         Screen::Save(_) => "Save",
         Screen::Confirm(_) => "Confirm",

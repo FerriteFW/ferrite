@@ -763,6 +763,13 @@ impl Radio {
             let _ = self.si.rds_on(d); // BCR-2: station name and radio text
         }
         si_apply(&mut self.si, self.si_opts)?;
+        // BCR-6 (ferrite#679): the chip powers up unmuted (RX_HARD_MUTE 0), so it starts hard-muted, as stock mutes
+        // it whenever it isn't heard; `bcast_audio` unmutes it on its next tick if it plays. Without this a muted
+        // broadcast slot left it playing, and each time another slot or the key-up's end opened the speaker the
+        // broadcast came through with it.
+        self.si.mute(true, d)?;
+        self.si_heard = false;
+        self.live.bcast_heard = false;
     }
     if let Some(f) = freq {
         self.si.tune_start(f, Sideband::Usb, d)?;

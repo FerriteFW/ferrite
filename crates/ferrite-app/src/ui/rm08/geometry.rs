@@ -216,3 +216,21 @@ pub(crate) mod posentry {
     /// The help box (top, height): two lines above the hint bar.
     pub(crate) const HELP: (i32, i32) = (w::HINT_Y - 52, 48);
 }
+
+/// screens/fox.rs
+pub(crate) mod fox {
+    // 320 x 240, 16 px text: the short screen (the hint bar from row 216), the graph shorter for the level's 2x digits.
+    /// The header row (the slot, its frequency, the peak): top, bottom, baseline; a rule under it.
+    pub(crate) const HEAD: (i32, i32, i32) = (24, 46, 41);
+    /// Between the level's digits and its "dBm".
+    pub(crate) const UNIT_GAP: i32 = 6;
+    /// The level's band: top, height.
+    pub(crate) const NUM: (i32, i32) = (49, 74);
+    /// The bar's row (top, bottom, baseline: its range's ends beside it) and the bar's height.
+    pub(crate) const BAR: (i32, i32, i32) = (124, 146, 141);
+    pub(crate) const BAR_H: i32 = 12;
+    /// The history graph: its top and its base line.
+    pub(crate) const GRAPH: (i32, i32) = (152, 188);
+    /// The row under the graph (its scale, its length): top, bottom, baseline.
+    pub(crate) const FOOT: (i32, i32, i32) = (192, 214, 209);
+}

@@ -557,6 +557,8 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    /// Fox hunt (MENU 0 4 6): the level's history and its short window.
+    pub(crate) fox: screens::fox::FoxState,
 }
 
 /// Screens remembered for BACK: menu, group, item and one more.
@@ -690,6 +692,7 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            fox: screens::fox::FoxState::default(),
         };
         app.region_steps(); // VFO-18: the region's step on 2 m and 1.25 m (saved slots bring their own)
         for s in 0..SLOTS as u8 {

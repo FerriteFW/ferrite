@@ -443,6 +443,45 @@ pub trait Gfx: Panel {
         w
     }
 
+    /// [`Gfx::text4_rows`] at twice the font's size, each pixel a 2 x 2 block: bigger than any font built (the Fox
+    /// hunt screen's level). Writes its pixels itself, so a recorded region draws band by band. Returns the advance.
+    #[allow(clippy::too_many_arguments)]
+    fn text4_x2_rows(&mut self, x: i32, baseline: i32, s: &[u8], f: &'static Font4, fg: u16, bg: u16, y0: i32, y1: i32) -> i32 {
+        let n = text4_width(s, f).min(W / 2);
+        let top = baseline - 2 * f.ascent as i32;
+        let (x0, x1) = (x.max(0), (x + 2 * n).min(W));
+        let (r0, r1) = self.rows();
+        let (y0, y1) = (y0.max(top).max(r0), y1.min(top + 2 * f.line_h as i32).min(r1));
+        if x1 <= x0 || y1 <= y0 {
+            return 2 * n;
+        }
+        let bg = crate::theme::map_bg(bg);
+        let fg = crate::theme::ink_on(crate::theme::map(fg), bg);
+        let mut lut = [0u16; 16];
+        for (a, v) in lut.iter_mut().enumerate() {
+            *v = blend(bg, fg, a as u8);
+        }
+        let mut src = [0u16; W as usize / 2];
+        let mut line = [0u16; W as usize];
+        let mut at = RleAt::default();
+        self.window(x0, y0, x1 - 1, y1 - 1);
+        let mut last = i32::MIN;
+        for row in y0..y1 {
+            // the font's row (its baseline at 0) this panel row doubles
+            let sr = (row - top) / 2 - f.ascent as i32;
+            if sr != last {
+                text_row(&mut src[..n as usize], &lut, s, f, 0, 0, 0, sr, &mut at, None);
+                for (i, &c) in src[..n as usize].iter().enumerate() {
+                    line[2 * i] = c;
+                    line[2 * i + 1] = c;
+                }
+                last = sr;
+            }
+            self.push_buf(&line[(x0 - x) as usize..(x1 - x) as usize]);
+        }
+        2 * n
+    }
+
     /// Left draws from x, Right ends at x, Center centres the visible ink on x.
     fn text4_aligned(&mut self, x: i32, baseline: i32, align: Align, s: &[u8], f: &'static Font4, fg: u16, bg: u16) -> i32 {
         let w = text4_width(s, f);

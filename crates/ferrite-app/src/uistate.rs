@@ -1506,6 +1506,10 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
     let pl = screens::home::place_now(app, s, cx.live, cx.store);
     let fits = match app.home_layout() {
         2 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } => screens::layouts::place_fits(pl.as_bytes(), t.as_bytes(), crate::screens::transmit::power_name(app, s).as_bytes()),
+        // the watch layout's big card: after a split's TX frequency where it fits (ferrite#682)
+        0 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } && s == app.active => {
+            !name.is_empty() && screens::home::place_beside(app.label(s, app.shown_freq(s, cx.live)), screens::home::split_tx(&cfg, lv.scanning).as_bytes(), pl.as_bytes(), ferrite_ui::panel::W - 14)
+        }
         0..=2 => !name.is_empty(),
         _ => false,
     };

@@ -182,6 +182,39 @@ pub(crate) fn place_now(app: &App, s: u8, live: &LiveAll, store: &impl ChannelSt
     place_buf(place_get(app, s, live, store).and_then(|g| g.1), app.set.units)
 }
 
+/// The big card's line under a channel's name (HOME-4, HOME-19): the frequency small from x 15 (baseline
+/// `f_base`), a split's TX frequency beside it ("145.115 00  TX 144.510", as the compact cards show it: ferrite#682),
+/// and the channel's place right-aligned to `right` where it fits after both (the TX frequency wins).
+#[inline(never)]
+pub(crate) fn name_freq_line(lcd: &mut canvas::Band, right: i32, (y0, y1, base): (i32, i32, i32), f_base: i32, fl: Freq10, tx: &[u8], pl: &[u8]) {
+    let d17 = &ferrite_ui::assets::DIG_17;
+    let pl = if place_beside(fl, tx, pl, right) { pl } else { b"" };
+    let pw = place_field(lcd, right, y0, y1, base, pl, SURFACE);
+    let fe = w::freq(lcd, 15, (15 + w::freq_width(fl, d17, d17)).min(right - pw), f_base, fl, d17, d17, SUB, SUB, SURFACE);
+    // the rest of the row up to the place: the TX frequency 8 px after the digits (whole, or not at all), or cleared
+    let tx = if fe + 8 + text4_width(tx, &BODY) <= right - pw { tx } else { b"" };
+    lcd.fill(fe, y0, (right - pw - fe).clamp(0, 8), y1 - y0, SURFACE);
+    let tx_x = (fe + 8).min(right - pw);
+    w::field(lcd, tx_x, right - pw - tx_x, y0, y1, base, tx, const { &w::st(&BODY, SUB, SURFACE, Align::Left) });
+}
+
+/// Whether [`name_freq_line`] draws the place: always beside the frequency alone (as before), beside a split's TX
+/// only where both fit whole (the readback asks too).
+pub(crate) fn place_beside(fl: Freq10, tx: &[u8], pl: &[u8], right: i32) -> bool {
+    let d17 = &ferrite_ui::assets::DIG_17;
+    tx.is_empty() || 15 + w::freq_width(fl, d17, d17) + 8 + text4_width(tx, &BODY) + 8 + text4_width(pl, &BODY) <= right
+}
+
+/// The big card's "TX 144.510" beside the small frequency under a channel's name (ferrite#682): a split, not scanning.
+pub(crate) fn split_tx(cfg: &crate::slot::SlotCfg, scanning: bool) -> Buf<16> {
+    let mut t = Buf::new();
+    if cfg.split && !scanning {
+        t.set(b"TX ");
+        t.push(crate::slot::mhz3(cfg.offset.max(0) as Freq10).as_bytes());
+    }
+    t
+}
+
 /// HOME-19: the place right-aligned to `right` on rows `y0..y1`, 8 px clear left of it; the width taken (0: none).
 pub(crate) fn place_field(lcd: &mut impl Panel, right: i32, y0: i32, y1: i32, base: i32, t: &[u8], bg: u16) -> i32 {
     if t.is_empty() {

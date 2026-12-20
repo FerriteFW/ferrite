@@ -553,10 +553,13 @@ pub async fn task() {
 
     // Hand-off: the whole screen cleared, then the app draws everything once (HOME-2).
     lcd.0.fill(0, 0, W as u16, H as u16, BG);
-    let mut app = App::new(set, store::last_alert());
+    // SAFE-8.3: made in a frame of its own and kept in a static (`emplace`), not built in this task's frame.
+    let app = super::emplace(cortex_m::singleton!(: core::mem::MaybeUninit<App> = core::mem::MaybeUninit::uninit()).unwrap(), || {
+        App::new(set, store::last_alert())
+    });
     app.sat_attach(crate::sat::data(store)); // chapter 28a: the satellites (the store's, SAT-2) and their passes
     // The slots as they were saved (frequencies, VFO settings, the channel each is on, watch, Battery Save).
-    store.restore(&mut app);
+    store.restore(app);
     // After the self-test: setup on first boot (BOOT-12); MENU held: the settings reset (PIN-6, BOOT-14), which
     // asks before the PIN; else the PIN if one is set (BOOT-13), then the tool open at power off, unless a check
     // failed or this start follows a fault or a hang (BOOT-19: a tool that faults doesn't reopen in a loop).
@@ -659,7 +662,7 @@ pub async fn task() {
     // ... and over Bluetooth (roadmap 3d): one terminal, held by one port at a time, and a link session on each
     // port (LINK-28). The link protocol on the cable (chapter 29) is trusted as the cable is (LINK-7); TERM-2
     // routes the bytes.
-    let mut ports = Ports::new();
+    let ports = super::emplace(cortex_m::singleton!(: core::mem::MaybeUninit<Ports> = core::mem::MaybeUninit::uninit()).unwrap(), Ports::new); // SAFE-8.3, as `app`
     let fastest = ferrite_core::link::RATES.iter().copied().filter(|&r| crate::hal::uart::rate_ok(crate::report::UART_CPS, r)).max();
     ports.set_cable_max_baud(fastest.unwrap_or(115_200));
     // Bring-up: the receiver on the cable log once a second while it changes.
@@ -756,9 +759,9 @@ pub async fn task() {
             while !held && ports.ready_for(port) {
                 let Some(b) = ring.get() else { break };
                 fed = true;
-                match ports.route(&app, port, b, now_ms()) {
+                match ports.route(app, port, b, now_ms()) {
                     ferrite_app::ports::To::Kiss => aprs.kiss_in(b), // KISS has this port (chapter 26)
-                    to => ports.feed(&mut app, store, &dev, &live, to, b, now_ms()),
+                    to => ports.feed(app, store, &dev, &live, to, b, now_ms()),
                 }
                 while let Some(w) = app.pop_write() {
                     if !store.apply(w) && store.queue_full() {
@@ -775,7 +778,7 @@ pub async fn task() {
             let mut said = false;
             while let Some(b) = CAT_IN.get() {
                 fed = true;
-                ferrite_app::cat::feed(&mut cat, &mut app, store, &live, b, &mut |a| {
+                ferrite_app::cat::feed(&mut cat, app, store, &live, b, &mut |a| {
                     for &c in a {
                         CAT_OUT.put(c);
                     }
@@ -907,8 +910,8 @@ pub async fn task() {
             // Decisions 290, 331: the DSP task, which preempts this one, puts its audio frames into TERM_OUT only while
             // no frame of the session's is half written: `Out` holds the flag for each frame's copy, not the poll.
             // PWR-26.15: an idle link (no bytes, no session, nothing waiting) once a second
-            if fed || house || ports.busy() || ports.live(&app, now_ms()) {
-                ports.poll(&mut app, store, &dev, &live, now_ms(), &mut Out(&TERM_OUT, cable_free), &mut Out(&BT_OUT, true));
+            if fed || house || ports.busy() || ports.live(app, now_ms()) {
+                ports.poll(app, store, &dev, &live, now_ms(), &mut Out(&TERM_OUT, cable_free), &mut Out(&BT_OUT, true));
             }
             if cable_free {
                 crate::hal::uart::tx_ring(crate::report::UART_CPS, &TERM_OUT); // decision 290: the interrupt sends it
@@ -947,21 +950,21 @@ pub async fn task() {
             }
             // BACKUP-7 (decision 261): the way back to stock has the cable from here until it resets.
             if let Some(seq) = ports.take_restore() {
-                send_shutdown(&mut app, &mut held).await;
+                send_shutdown(app, &mut held).await;
                 super::restore::run(store, &mut lcd, seq, app.settings().leds != 0).await; // DISP-30: LEDs per 0 7 6
             }
             if ports.take_reboot() {
                 // LINK-24: the radio quiet, everything written (at most 3 s; 15 s after raw writes, whose queue
                 // can hold 8 erases and the stamp: LINK-62, decision 339), the answer out, then a system reset: the
                 // stock bootloader listens for the updater first, as after hwtest's `reboot`.
-                send_shutdown(&mut app, &mut held).await;
-                store.flush(&app);
+                send_shutdown(app, &mut held).await;
+                store.flush(app);
                 let t = Instant::now();
                 let most = Duration::from_secs(if store.raw() { 15 } else { 3 });
                 // PWR-17.1: a save already under way made the flush wait: flushed again once it is done
-                while (!store.idle() || store.unsaved(&app)) && t.elapsed() < most {
-                    if store.unsaved(&app) {
-                        store.flush(&app);
+                while (!store.idle() || store.unsaved(app)) && t.elapsed() < most {
+                    if store.unsaved(app) {
+                        store.flush(app);
                     }
                     Timer::after_millis(10).await;
                 }
@@ -971,15 +974,15 @@ pub async fn task() {
             LINK_HELLOS.store(ports.hellos(), Relaxed);
             crate::chan::BT_HELLOS.store(ports.bt_hellos(), Relaxed);
             // KISS-6.2: no XON/XOFF into a link's frames or KISS
-            LINK_ON.store(ports.binary(&app, Port::Cable, now_ms()), Relaxed);
-            BT_LINK_ON.store(ports.binary(&app, Port::Bt, now_ms()), Relaxed);
-            dev.bt = ports.bt_connected(&app, now_ms());
+            LINK_ON.store(ports.binary(app, Port::Cable, now_ms()), Relaxed);
+            BT_LINK_ON.store(ports.binary(app, Port::Bt, now_ms()), Relaxed);
+            dev.bt = ports.bt_connected(app, now_ms());
             // The RM-08's module: where it is, and its audio connected (the status bar's Bluetooth connected).
             #[cfg(feature = "bt-audio")]
             {
                 let s = super::bt08::status();
                 (dev.bt08, dev.bt) = (s.phase, s.audio);
-                super::bt08::ui_turn(&mut app);
+                super::bt08::ui_turn(app);
             }
             dev.link = ferrite_core::msg::LinkLive {
                 cable: ports.link_on(Port::Cable, now_ms()),
@@ -1099,18 +1102,18 @@ pub async fn task() {
         if !(cfg!(feature = "bringup") && bringup::ON.load(Relaxed)) {
             // PWR-26.15: once a second, or at once when a frame or a page waits
             if house || aprs.due() {
-                aprs.poll(&mut app, store, &live, &dev, now_ms());
+                aprs.poll(app, store, &live, &dev, now_ms());
             }
             if house || !super::dsp::PAGES.is_empty() {
-                decode.poll(&mut app, store, &live);
+                decode.poll(app, store, &live);
             }
             // SSTV (chapter 27a): every turn while its screen is open or a picture goes out
-            if house || sstv.due(&app) {
-                sstv.poll(&mut app, store, &live, now_ms());
+            if house || sstv.due(app) {
+                sstv.poll(app, store, &live, now_ms());
             }
             // ACARS-11: every turn while it decodes, or a frame waits
-            if house || acars.due(&app, &live) {
-                acars.poll(&app, store, &live);
+            if house || acars.due(app, &live) {
+                acars.poll(app, store, &live);
             }
         }
         sec!(2); // aprs, decode
@@ -1128,7 +1131,7 @@ pub async fn task() {
         }
         // MODE-6: never waiting on the Radio task: what its channel has no room for waits in the App's queue (and
         // `held`), in order, and goes on the next turn (every 10 ms meanwhile).
-        to_radio(&mut app, &mut held);
+        to_radio(app, &mut held);
         // Channel writes (save as channel, the channel editor, the browser) and the settings and slots (2 s after
         // their last change) queue for the store writer.
         while let Some(w) = app.pop_write() {
@@ -1138,7 +1141,7 @@ pub async fn task() {
             }
         }
         if house {
-            store.autosave(now_ms(), &app); // PWR-26.15: its 2 s delay doesn't need more
+            store.autosave(now_ms(), app); // PWR-26.15: its 2 s delay doesn't need more
         }
         // PWR-17: the power switch off (PE0 high, twice 50 ms apart): "Saving...", the radio off, the pending
         // writes, then the power hold released; if the switch is back on by then, a reset, as stock does.
@@ -1154,7 +1157,7 @@ pub async fn task() {
                 power_log(if auto_off { "auto off" } else { "switch off" });
                 app.power_off();
                 app.render(&mut lcd, &live, &dev, store);
-                send_shutdown(&mut app, &mut held).await;
+                send_shutdown(app, &mut held).await;
                 power_log("radio told");
                 // TX-33: power is released only after the safe state; the Radio task clears its keyed flag when
                 // its unkey is done (at most 1 s: the unkey wait is far shorter).
@@ -1166,18 +1169,18 @@ pub async fn task() {
                     power_log("radio unkeyed");
                 }
                 // Everything queued, then the settings, written before the power goes (at most 3 s).
-                store.flush(&app);
+                store.flush(app);
                 power_log("saving");
                 let t = Instant::now();
                 // PWR-17.1: a save already under way refused the flush (the settings changed since, in the last
                 // seconds before the switch went off): flushed again once it is done, within the same 3 s
-                while (!store.idle() || store.unsaved(&app)) && t.elapsed() < Duration::from_secs(3) {
-                    if store.unsaved(&app) {
-                        store.flush(&app);
+                while (!store.idle() || store.unsaved(app)) && t.elapsed() < Duration::from_secs(3) {
+                    if store.unsaved(app) {
+                        store.flush(app);
                     }
                     Timer::after_millis(10).await;
                 }
-                power_log(if store.idle() && !store.unsaved(&app) { "saved" } else { "save cut at 3 s" });
+                power_log(if store.idle() && !store.unsaved(app) { "saved" } else { "save cut at 3 s" });
                 power_log("off");
                 if bringup::ON.load(Relaxed) {
                     Timer::after_millis(20).await; // the last lines out on the cable before the power goes
@@ -1198,7 +1201,7 @@ pub async fn task() {
         }
         sec!(3); // radio cmds, store
         if house {
-            gps.step(&mut app, store, &mut dev); // PWR-26.15: fixes come once a second
+            gps.step(app, store, &mut dev); // PWR-26.15: fixes come once a second
         }
         sec!(4); // gps
         ui_mark(ferrite_core::hangmark::ui::DRAW_PANEL); // SAFE-8.4 (#559): the draw section by part
@@ -1260,7 +1263,7 @@ pub async fn task() {
         let fixed = app.settings().mcu_fixed;
         let audio = crate::hal::audio::busy();
         let mut why = app.clock_reasons(&live, now);
-        if ports.live(&app, now) {
+        if ports.live(app, now) {
             why |= ferrite_core::clocktree::why::LINK;
         }
         if audio || crate::hal::clock::AUDIO_WAITING.load(Relaxed) != 0 {
@@ -1525,7 +1528,7 @@ pub async fn task() {
             // WX-4: a decoded SAME header opens the alert over any screen.
             Either4::Fourth(()) => {
                 urgent = true;
-                super::decode::Decode::take_alert(&mut app, store)
+                super::decode::Decode::take_alert(app, store)
             }
             Either4::First(Input::Key(keypad::Event::Press(code))) => {
                 urgent = true;
@@ -1577,14 +1580,14 @@ pub async fn task() {
             let busy = app.sat_work(&mut || crate::hal::time::cycles().wrapping_sub(c0) < SAT_SLICE_US * mhz);
             at.1 += (crate::hal::time::cycles().wrapping_sub(c0) / mhz) as u64;
             if !busy {
-                sat_log(&app, now_ms().wrapping_sub(at.0), at.1);
+                sat_log(app, now_ms().wrapping_sub(at.0), at.1);
                 predict_at = None;
                 // The finished list drawn now: a last slice within FRAME_MIN_MS of a draw had no draw of its own, and
                 // with nothing else to wake it the screen kept the half-filled list until a key (black, Nov 3, 2026).
                 urgent = true;
             }
         } else if let Some(at) = predict_at.take() {
-            sat_log(&app, now_ms().wrapping_sub(at.0), at.1);
+            sat_log(app, now_ms().wrapping_sub(at.0), at.1);
         }
         if let Some(e) = app.take_xb_log() {
             // XB-20.6: every crossband start and stop, with who and why, in the cable log

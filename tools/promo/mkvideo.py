@@ -33,6 +33,8 @@ HOLD = 1.5
 SCREEN_AT = {"center": ((1920 - SW) // 2, 190), "right": (330, 190), "left": (1920 - 330 - SW, 190)}
 # The frame: 1920 x 1080, or 1080 x 1920 for a story with `format: short` (a YouTube Short, set_format).
 VW, VH = 1920, 1080
+# The clips' pixel format: 4:2:0 for landscape (sent out as is), 4:4:4 for a Short (scaled up at the end).
+PIXFMT = "yuv420p"
 SHORT = False
 CHIP_K = 1.0  # the key chips' size
 # A Short's card: the captions centred above the screen, bigger type for a phone (added to card.html's style).
@@ -52,10 +54,10 @@ p { font-size: 42px; line-height: 1.3; color: #c3cad3; }
 def set_format(short):
     """`format: short`: a vertical 1080 x 1920 video, the screen at 4x (even: crisp edges) near the top, the
     captions above it and the keys under it. Landscape stories keep the module's defaults untouched."""
-    global VW, VH, SHORT, SCALE, SW, SH, SCREEN_AT, CHIP_K
+    global VW, VH, SHORT, SCALE, SW, SH, SCREEN_AT, CHIP_K, PIXFMT
     if not short:
         return
-    VW, VH, SHORT, SCALE, CHIP_K = 1080, 1920, True, 4, 1.5
+    VW, VH, SHORT, SCALE, CHIP_K, PIXFMT = 1080, 1920, True, 4, 1.5, "yuv444p"
     SW, SH = 240 * SCALE, 320 * SCALE
     at = ((VW - SW) // 2, 420)
     SCREEN_AT = {"center": at, "right": at, "left": at}
@@ -339,7 +341,7 @@ def main():
                 inputs += ["-loop", "1", "-framerate", str(FPS), "-i", str(pp)]
                 chain += f";[{last}][{len(chips) + 2}]overlay={col}:{y + SH - ph}:shortest=1:enable='gte(t,{float(b.get('packet_at', 0)):.2f})'[vp]"
                 last = "vp"
-            chain += f";[{last}]fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format=yuv420p"
+            chain += f";[{last}]fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format={PIXFMT}"
             ffmpeg("-loop", "1", "-framerate", str(FPS), "-i", str(png),
                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "240x320", "-framerate", str(FPS), "-i", str(raw),
                    *inputs, "-filter_complex", chain,
@@ -347,7 +349,7 @@ def main():
         else:
             secs = float(b.get("seconds", "3"))
             ffmpeg("-loop", "1", "-framerate", str(FPS), "-i", str(png), "-t", str(secs),
-                   "-vf", f"fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format=yuv420p",
+                   "-vf", f"fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format={PIXFMT}",
                    "-r", str(FPS), "-c:v", "libx264", "-crf", "12", "-tune", "animation", "-preset", "slow", str(clip))
         clips.append(clip)
         print(f"block {i}: {b.get('title', '')} ({secs:.1f} s)")
@@ -357,6 +359,14 @@ def main():
     out = Path(a.out) if a.only is None else WORK / f"block{a.only:02}.mp4"
     silent = WORK / "silent.mp4"
     ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(silent))
+    if SHORT:
+        # A Short is drawn at 1080 x 1920 in 4:4:4 (no colour bleed on the screen's pixels), then doubled to
+        # 2160 x 3840 pixel for pixel and sent out as 4:2:0: the colour keeps full 1080 resolution, and YouTube gives
+        # a 4K upload a far higher bit rate than a 1080p one, so the radio's pixels stay crisp after its re-encode.
+        big = WORK / "silent-4k.mp4"
+        ffmpeg("-i", str(silent), "-vf", "scale=iw*2:ih*2:flags=neighbor,format=yuv420p", "-c:v", "libx264", "-crf", "14",
+               "-tune", "animation", "-preset", "slow", str(big))
+        silent = big
     # Music: a `music:` file from the storyboard (relative to it), licensed for this use; none: a silent video.
     length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(silent)],
                                   capture_output=True, text=True, check=True).stdout)

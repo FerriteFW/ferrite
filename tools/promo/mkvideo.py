@@ -58,9 +58,36 @@ def set_format(short):
     if not short:
         return
     VW, VH, SHORT, SCALE, CHIP_K, PIXFMT = 1080, 1920, True, 4, 1.5, "yuv444p"
-    SW, SH = 240 * SCALE, 320 * SCALE
+    SW, SH = SCR[0] * SCALE, SCR[1] * SCALE
     at = ((VW - SW) // 2, 420)
     SCREEN_AT = {"center": at, "right": at, "left": at}
+
+# The radio a story shows (`radio:` on any block): its screen (the simulator's frames), where the screen goes, and
+# the simulator built for it. The RT-950 Pro is the default; the RM-08's landscape screen sits lower and further out,
+# so its text columns keep their width.
+SCR = (240, 320)
+# An `images` block (`kind: images`, `images: a.png; b.png`, `seconds:` each): screenshots of another screen (Ferrite
+# Touch's 1024 x 600) shown 1:1, never scaled, at the right, with the captions at the left and `footer:` under them.
+IMG_W, IMG_H = 1024, 600
+IMG_AT = (1920 - 110 - IMG_W, 230)
+LABEL = "RT-950 PRO"
+RADIOS = {
+    "rt950": {"label": "RT-950 PRO", "screen": (240, 320), "at": None, "features": [], "target": "target"},
+    "rm08": {"label": "RM-08", "screen": (320, 240), "at": {"center": (640, 250), "right": (250, 250), "left": (1030, 250)},
+             "features": ["--features", "radio-rm08"], "target": "target/rm08"},
+}
+
+
+def use_radio(name):
+    """Sets the screen size and places for the story's radio (the RT-950 Pro's are the module's defaults)."""
+    global SCR, SW, SH, SCREEN_AT, LABEL
+    r = RADIOS[name]
+    LABEL = r["label"]
+    SCR = r["screen"]
+    SW, SH = SCR[0] * SCALE, SCR[1] * SCALE
+    if r["at"]:
+        SCREEN_AT = r["at"]
+    return r
 
 
 def parse(path):
@@ -89,7 +116,13 @@ def paras(text):
 def card(b, n, total, out):
     logo = (HERE / "logo.svg").read_text()
     kind = b.get("kind", "")
-    if kind in ("intro", "outro"):
+    if kind == "images":
+        x, y = IMG_AT
+        bezel = f'<div class="bezel" style="left:{x - PAD}px;top:{y - PAD}px;width:{IMG_W + 2 * PAD}px;height:{IMG_H + 2 * PAD}px"></div>'
+        w = x - PAD - 80 - 120
+        cols = f'<div class="col al" style="left:120px;width:{w}px"><h1>{html.escape(b.get("title", ""))}</h1>{paras(b.get("left", ""))}{paras(b.get("right", ""))}</div>'
+        body = bezel + cols + f'<div class="n">{html.escape(b.get("footer", ""))}</div>'
+    elif kind in ("intro", "outro"):
         body = f'<div class="center">{logo.replace("<svg", "<svg class=\"logo\"", 1)}<h1>{html.escape(b.get("title", ""))}</h1>{paras(b.get("left", ""))}</div>'
     else:
         lay = b.get("layout", "center")
@@ -111,7 +144,7 @@ def card(b, n, total, out):
             w = x - PAD - 120 - 160
             low = f"bottom:{1080 - (y + SH - 240)}px;" if b.get("packet") else ""
             cols = f'<div class="col al" style="{low}left:160px;width:{w}px">{title}{paras(b.get("left", ""))}{paras(b.get("right", ""))}</div>'
-        body = bezel + cols + '<div class="n">RT-950 PRO · SIMULATOR, THE FIRMWARE\'S OWN SCREENS</div>'
+        body = bezel + cols + f'<div class="n">{LABEL} · SIMULATOR, THE FIRMWARE\'S OWN SCREENS</div>'
     page = (HERE / "card.html").read_text().replace("{{FONTS}}", "file://" + str(ROOT / "fonts")).replace("{{BODY}}", body)
     if SHORT:
         page = page.replace("</style>", SHORT_CSS + "</style>", 1)
@@ -295,10 +328,11 @@ def main():
     if not shutil.which("ffmpeg") or not os.path.exists(CHROME):
         sys.exit("needs ffmpeg and Google Chrome")
     blocks = parse(Path(a.story))
+    radio = use_radio(next((b["radio"] for b in blocks if b.get("radio")), "rt950"))
     # `format: short` (any block): a vertical YouTube Short.
     set_format(any(b.get("format") == "short" for b in blocks))
     WORK.mkdir(parents=True, exist_ok=True)
-    shows = [i for i, b in enumerate(blocks) if b.get("kind") not in ("intro", "outro")]
+    shows = [i for i, b in enumerate(blocks) if b.get("kind") not in ("intro", "outro", "images")]
     picked = [a.only] if a.only is not None else list(range(len(blocks)))
 
     # `key_gap:` (ms; any block sets the story's, a block can set its own): a pause between key presses.
@@ -307,7 +341,8 @@ def main():
     # The recorder: one radio, every picked radio block's setup and script in turn.
     rec = [i for i in picked if i in shows]
     if rec:
-        subprocess.run(["cargo", "build", "-q", "--release", "-p", "ferrite-sim", "--bin", "ferrite-sim-record"], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "build", "-q", "--release", "-p", "ferrite-sim", "--bin", "ferrite-sim-record", *radio["features"],
+                        "--target-dir", str(ROOT / radio["target"])], cwd=ROOT, check=True)
         args = [str(WORK / "frames")]
         for i in rec:
             for part in ("setup", "script"):
@@ -316,7 +351,7 @@ def main():
                 gap = blocks[i].get("key_gap", story_gap)
                 f.write_text(paced(text, int(gap)) if part == "script" and gap else text)
                 args.append(str(f))
-        subprocess.run([str(ROOT / "target" / "release" / "ferrite-sim-record"), *args], cwd=ROOT, check=True)
+        subprocess.run([str(ROOT / radio["target"] / "release" / "ferrite-sim-record"), *args], cwd=ROOT, check=True)
 
     clips = []
     for i in picked:
@@ -329,10 +364,10 @@ def main():
             raw = WORK / "frames" / f"{rec.index(i):02}.rgb"
             x, y = SCREEN_AT[b.get("layout", "center")]
             hold = float(b.get("hold", HOLD))
-            secs = raw.stat().st_size / (240 * 320 * 3) / FPS + hold
+            secs = raw.stat().st_size / (SCR[0] * SCR[1] * 3) / FPS + hold
             # The keys pressed, as chips under the screen (`keys: off` hides them).
             chips = [] if b.get("keys", "on") == "off" else key_events(WORK / "frames" / f"{rec.index(i):02}.keys")
-            inputs, chain = [], f"[1]tpad=stop_mode=clone:stop_duration={hold},scale={240 * SCALE}:{320 * SCALE}:flags=neighbor[s];[0][s]overlay={x}:{y}:shortest=1[v0]"
+            inputs, chain = [], f"[1]tpad=stop_mode=clone:stop_duration={hold},scale={SW}:{SH}:flags=neighbor[s];[0][s]overlay={x}:{y}:shortest=1[v0]"
             for c, (t0, t1, toks) in enumerate(chips):
                 cp = WORK / f"chip{i:02}_{c:02}.png"
                 cw, _ = chip_png(toks, cp)
@@ -350,8 +385,20 @@ def main():
                 last = "vp"
             chain += f";[{last}]fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format={PIXFMT}"
             ffmpeg("-loop", "1", "-framerate", str(FPS), "-i", str(png),
-                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "240x320", "-framerate", str(FPS), "-i", str(raw),
+                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SCR[0]}x{SCR[1]}", "-framerate", str(FPS), "-i", str(raw),
                    *inputs, "-filter_complex", chain,
+                   "-r", str(FPS), "-c:v", "libx264", "-crf", "12", "-tune", "animation", "-preset", "slow", str(clip))
+        elif b.get("kind") == "images":
+            per = float(b.get("seconds", "3"))
+            imgs = [str(Path(a.story).resolve().parent / f.strip()) for f in b["images"].split(";") if f.strip()]
+            secs = per * len(imgs)
+            ins, chain, last = [], "", "0"
+            for k, f in enumerate(imgs):
+                ins += ["-loop", "1", "-framerate", str(FPS), "-i", f]
+                chain += f"[{last}][{k + 1}]overlay={IMG_AT[0]}:{IMG_AT[1]}:enable='between(t,{k * per:.2f},{(k + 1) * per:.2f})'[i{k}];"
+                last = f"i{k}"
+            chain += f"[{last}]fade=t=in:st=0:d={FADE},fade=t=out:st={secs - FADE:.2f}:d={FADE},format=yuv420p"
+            ffmpeg("-loop", "1", "-framerate", str(FPS), "-i", str(png), *ins, "-t", f"{secs:.2f}", "-filter_complex", chain,
                    "-r", str(FPS), "-c:v", "libx264", "-crf", "12", "-tune", "animation", "-preset", "slow", str(clip))
         else:
             secs = float(b.get("seconds", "3"))

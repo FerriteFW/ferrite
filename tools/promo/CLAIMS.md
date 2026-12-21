@@ -72,6 +72,25 @@ The blocks it shares with preview.story have the same sources (its squelch block
 | Still a radio / Out | tune, edit, transmit at any power; hold SIDE1 + SIDE2 | PWR-24.4 |
 | About 107 hours at rest | dynamic clocking, 18.6 mA idle | PWR-26.7; `docs/showcase/dynamic-clocking.md` |
 
+## rm08.story (the RM-08, recorded from the simulator built with `radio-rm08`)
+
+The manual has no RM-08 chapter yet; the RM-08's own rules are in `UI-RULES.md` and the code's model constants
+(`crates/ferrite-core/src/model.rs`). The radio isn't released (0.9.17 notes: "Improvements for the RM-08, ahead of
+its release"), so the video says "coming".
+
+| Block | Claim | Source |
+| --- | --- | --- |
+| Intro / outro | the RT-950 Pro's firmware coming to the RM-08; its landscape screen | 0.9.16 notes (Console: "the RM-08 coming soon"), 0.9.17 notes; `model.rs` (320 x 240) |
+| Home, drawn for a mobile | two slots as large rows, the third along the bottom; larger text; the supply in the battery's place, volts only when low | `ui/rm08/home/land.rs`; UI-LAYERS.md (16/18/20 px); SBAR-9.4 |
+| Drive view | MENU 0 7 3 5; one big card, green while receiving; Auto while the GPS says moving; MENU + EXIT hides it for a passenger | UI-RULES rule 5's RM-08 exception; `drive.rs`, `ui/rm08/home/drive.rs`, `z_drive.rs` |
+| Menus you can read | large rows, help line and number; the same numbers on both radios | UI-RULES rule 2 and its "A feature one radio lacks" bullet |
+| Band scope | hold 1; marker, strongest named, OK tunes | ch 21 (as preview.story) |
+| Shortwave and SSB | the same SI4732; AM LW/MW/SW; USB, LSB, CW with the patch imported from the radio's own stock firmware | `firmware/src/board/rm08.rs` (SI4732 at 0x11); the stock RM-08 analysis (the same patch in its firmware); ch 20a HF-17, HF-18 |
+| APRS | APRS mode on C, along the bottom; heard list with symbols, distance, direction | APRS-15, APRS-3, APRS-3.3 |
+| A message to you | card on home; Push replies (Push is OK on the RM-08) | APRS-6.6; UI-RULES rule 1's RM-08 bullet |
+| Bluetooth audio | MENU 0 3 9: search, connect, volume; a number the RT-950 Pro shows greyed | `ui/rm08/z_bluetooth.rs`; the stock RM-08 analysis (a dual-mode audio module); UI-RULES rule 2 bullets |
+| Sneak peek: Ferrite Touch | 7" panel as a remote head on one USB cable; slot cards, keypad, the radio's screen, audio, web page; theme follows the radio's. Screenshots `img/touch-*.png` are the site's own ("drawn by the firmware's own code at the panel's 1024×600"), shown 1:1 | touch.ferritefw.dev; FerriteFW/touch README |
+
 ## compare.story: against stock
 
 | Block | Claim | Source |

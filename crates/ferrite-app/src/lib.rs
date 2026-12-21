@@ -159,6 +159,10 @@ pub struct Slot {
     /// [`MODE_UNSET`] on a band not left yet, which comes up in its region default. Nibbles keep the settings record
     /// at six to a flash sector (decision 377).
     pub modes: u32,
+    /// The step last used on each band (VFO-1.2, ferrite#650), a nibble each like [`Slot::modes`], [`MODE_UNSET`]
+    /// on a band not left yet. Kept while the radio is on, not saved (the settings record has no room for it):
+    /// after a power cycle the other bands come up on their region default step.
+    pub steps: u32,
     pub zone: ZoneId,
     /// Position in the zone.
     pub pos: u16,
@@ -179,7 +183,7 @@ impl Slot {
         let b = &BANDS[band_near(f)];
         cfg.mode = b.mode;
         cfg.step = b.step;
-        Slot { vfo_mode: true, vfo: f, cfg, mem, modes: MODES_UNSET, zone: 0, pos: 0, ch: None, clar: 0 }
+        Slot { vfo_mode: true, vfo: f, cfg, mem, modes: MODES_UNSET, steps: MODES_UNSET, zone: 0, pos: 0, ch: None, clar: 0 }
     }
 
     /// The mode kept for band `b` (VFO-1.1): an index into [`crate::slot::MODES`], or [`MODE_UNSET`].
@@ -192,14 +196,28 @@ impl Slot {
         self.modes = self.modes & !(15 << sh) | (m as u32 & 15) << sh;
     }
 
-    /// The VFO goes from band `old` to band `new` (VFO-1.1): the mode it had on `old` is kept for it, and the one
-    /// last used on `new` comes back, its region default on a first visit; the filter follows the mode (VFO-20).
+    /// The step kept for band `b` (VFO-1.2): an index into [`crate::slot::STEPS`], or [`MODE_UNSET`].
+    pub fn kept_step(&self, b: usize) -> u8 {
+        (self.steps >> (4 * (b % BANDS.len()))) as u8 & 15
+    }
+
+    pub(crate) fn keep_step(&mut self, b: usize, st: u8) {
+        let sh = 4 * (b % BANDS.len());
+        self.steps = self.steps & !(15 << sh) | (st as u32 & 15) << sh;
+    }
+
+    /// The VFO goes from band `old` to band `new` (VFO-1.1, VFO-1.2): the mode and step it had on `old` are kept for
+    /// it, and the ones last used on `new` come back, its region defaults on a first visit; the filter follows the
+    /// mode (VFO-20).
     #[inline(never)]
     pub(crate) fn band_mode_change(&mut self, old: usize, new: usize, region: Option<ferrite_core::txplan::Region>) {
         self.keep_mode(old, self.cfg.mode);
+        self.keep_step(old, self.cfg.step);
         let m = self.kept_mode(new);
         self.cfg.mode = if (m as usize) < crate::slot::MODES.len() { m } else { crate::slot::band_mode(new, region) };
         self.cfg.narrow = crate::slot::mode_narrow(self.cfg.mode);
+        let st = self.kept_step(new);
+        self.cfg.step = if (st as usize) < crate::slot::STEPS.len() { st } else { crate::slot::band_step(new, region) };
     }
 
     pub fn on_channel(&self) -> bool {

@@ -41,12 +41,15 @@ setup starts from where the last one left it.
 
 ## Rules
 
+- The feature videos are silent: no `music:` line (Alex, Dec 20, 2026), and paced to be read: `key_gap: 900`
+  where menu paths are typed, holds of 2.5 s or more.
+
 - Captions describe only what's built (check the manual's status before claiming a feature).
 - Music: only tracks whose licence allows this use, listed with their source and licence in `music/README.md`.
   Never generated music.
 
 ## How it works
 
-`ferrite-sim-record` (`sim/src/bin/record.rs`) runs the scripts through the test harness, with a frame hook, and
-writes raw 240 x 320 frames. `mkvideo.py` draws the cards (`card.html`) with Chrome, lays the screen on them at 2x
+`ferrite-sim-record` (`sim/src/bin/record.rs`) runs the scripts through the test harness, with a frame hook and the SPI
+parts loaded as on an updated radio (the APRS icons need theirs), and writes raw 240 x 320 frames. `mkvideo.py` draws the cards (`card.html`) with Chrome, lays the screen on them at 2x
 (an even scale keeps pixel edges crisp in the video), fades, joins and adds the music.

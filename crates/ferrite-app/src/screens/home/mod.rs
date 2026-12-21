@@ -186,8 +186,8 @@ pub(crate) fn place_now(app: &App, s: u8, live: &LiveAll, store: &impl ChannelSt
 /// `f_base`), a split's TX frequency beside it ("145.115 00  TX 144.510", as the compact cards show it: ferrite#682),
 /// and the channel's place right-aligned to `right` where it fits after both (the TX frequency wins).
 #[inline(never)]
-#[cfg_attr(ui = "rm08", allow(dead_code))] // the RT-950 and XL home cards' (ui/rt950*/home.rs)
-pub(crate) fn name_freq_line(lcd: &mut canvas::Band, right: i32, (y0, y1, base): (i32, i32, i32), f_base: i32, fl: Freq10, tx: &[u8], pl: &[u8]) {
+// pub: the RT-950 and XL home cards draw it (ui/rt950*/home.rs), the RM-08's doesn't, and its build mustn't call it unused
+pub fn name_freq_line(lcd: &mut canvas::Band, right: i32, (y0, y1, base): (i32, i32, i32), f_base: i32, fl: Freq10, tx: &[u8], pl: &[u8]) {
     let d17 = &ferrite_ui::assets::DIG_17;
     let pl = if place_beside(fl, tx, pl, right) { pl } else { b"" };
     let pw = place_field(lcd, right, y0, y1, base, pl, SURFACE);

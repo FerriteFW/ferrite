@@ -98,6 +98,7 @@ script:
 hold: 2.5
 ---
 title: * * : turn a slot off
+key_gap: 300
 layout: right
 left: Two taps within a second turn the slot off: no chip listens to it, and its watch turns go to the other slots.
 right: * turns it back on. While it is off, transmit on it is refused, with a note saying why.

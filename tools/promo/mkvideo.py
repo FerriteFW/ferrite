@@ -121,9 +121,16 @@ def card(b, n, total, out):
     for attempt in range(3):
         try:
             subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                            "--run-all-compositor-stages-before-draw",
                             f"--user-data-dir={WORK / 'chrome'}", f"--window-size={VW},{VH}",
                             f"--screenshot={out}", f"file://{src}"], check=True, capture_output=True, timeout=60)
-            return
+            # Chrome sometimes takes the shot before the page's bottom rows are drawn (white there, Dec 20, 2026):
+            # every card is dark at its corners, so a white corner means draw it again.
+            from PIL import Image
+            if Image.open(out).convert("RGB").getpixel((4, 1075)) != (255, 255, 255):
+                return
+            print(f"  card {out.name}: drawn part white, trying again ({attempt + 1})")
+            continue
         except subprocess.TimeoutExpired:
             print(f"  card {out.name}: Chrome timed out, trying again ({attempt + 1})")
     sys.exit(f"Chrome couldn't draw {out.name}")

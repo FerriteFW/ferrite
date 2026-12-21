@@ -9,7 +9,6 @@ left: with your RT-950 Pro.
 seconds: 4.5
 format: short
 key_gap: 900
-music: music/arplands.ogg
 ---
 title: MENU 0 4 7
 left: Fox hunt: the signal level, big.

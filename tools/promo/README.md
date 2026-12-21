@@ -30,9 +30,13 @@ Blocks separated by `---` lines; the format is described at the top of `preview.
   `type` steps are played key by key. Set in any block it is the story's; a block can set its own.
 - `kind: intro` / `kind: outro`: title cards, `seconds` long.
 - `music`: an audio file, looped and faded to the video's length.
+- `format: short` (any block): a vertical 1080 x 1920 video (a YouTube Short): the screen at 4x near the top, the
+  captions centred above it, the keys under it, bigger type; intro and outro cards in the same frame. Without it,
+  the 1920 x 1080 landscape video as before. `foxhunt.story` is one.
 
 Scripts use the simulator harness's steps (`sim/tests/common/mod.rs`): `press K`, `hold K`, `knob N`,
-`type 123`, `wait 2s`, `menu 0 5 1`, `home`, `event NAME`. One radio plays all the blocks in turn, so a block's
+`type 123`, `wait 2s`, `menu 0 5 1`, `home`, `event NAME` (`event fox`: a hidden transmitter on the active slot
+whose level rises and falls as a turned antenna reads it, for the fox hunt screen). One radio plays all the blocks in turn, so a block's
 setup starts from where the last one left it.
 
 ## Rules

@@ -1,6 +1,6 @@
 # Promo video claims and their sources
 
-Every claim in `preview.story`, `compare.story` and `unique.story` (Oct 25, 2026), with where it comes from, so a block can be cut or defended. Stock claims come from our own analysis of V0.27/V0.29. nicFW claims come only from nicFW's public wiki, as recorded in `docs/research/nicfw-feature-comparison.md` (Oct 7, 2026), never from anything about nicFW's firmware itself.
+Every claim in `preview.story`, `compare.story` and `unique.story` (Oct 25, 2026) and `foxhunt.story` (Dec 20, 2026), with where it comes from, so a block can be cut or defended. Stock claims come from our own analysis of V0.27/V0.29. nicFW claims come only from nicFW's public wiki, as recorded in `docs/research/nicfw-feature-comparison.md` (Oct 7, 2026), never from anything about nicFW's firmware itself.
 
 ## preview.story
 
@@ -56,6 +56,22 @@ Every claim in `preview.story`, `compare.story` and `unique.story` (Oct 25, 2026
 | Built not to brick | calibration never written; full backup before install; back to stock from the same page | decision 261 (BACKUP-7, BACKUP-9.3); CLAUDE.md rules | |
 | Squelch you can see | live signal against the opening level | SQL-12 | nicFW: "noise floor on the squelch screen" is Ferrite's own row; not a firm unique |
 | Low Power Mode | one setting; on at 20 % by default, off on the charger at 80 %; status bar shows it | PWR-24 (Auto), user guide ch 8 | |
+
+## foxhunt.story (a YouTube Short, Dec 20, 2026)
+
+The screen was contributed by Olgierd (ferrite#693). The hunted signal is the simulator's `event fox`, a made-up
+level sweep: the video shows how the screen reacts, not a real hunt.
+
+| Block | Claim | Source |
+| --- | --- | --- |
+| Intro | Find a hidden transmitter with your RT-950 Pro | FOX-1 (the screen is for finding a transmitter) |
+| MENU 0 4 7 | Fox hunt at MENU 0 4 7; the signal level big, in dBm; ▲▼ set the history, 5 to 60 s | FOX-1, FOX-2 (decision 600) |
+| Turn the antenna | the number green while the squelch is open; the peak holds the strongest | FOX-1 |
+| Keep hunting | 2 clears the peak; 1 starts over; the screen stays lit all hunt | FOX-2, FOX-3 |
+| Outro | Ferrite, free firmware for the Radtel RT-950 Pro; ferritefw.dev | licence decision 228 |
+
+Not claimed: anything about range, accuracy or a real directional antenna (no on-air hunt recorded), and Battery
+Save held off (FOX-3, true but not shown).
 
 ## Left out (no source, or not true today)
 

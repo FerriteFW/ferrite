@@ -31,6 +31,34 @@ FADE = 0.4
 HOLD = 1.5
 # Where the screen goes, by the block's layout: captions on both sides (center), all on the right, or all on the left.
 SCREEN_AT = {"center": ((1920 - SW) // 2, 190), "right": (330, 190), "left": (1920 - 330 - SW, 190)}
+# The frame: 1920 x 1080, or 1080 x 1920 for a story with `format: short` (a YouTube Short, set_format).
+VW, VH = 1920, 1080
+SHORT = False
+CHIP_K = 1.0  # the key chips' size
+# A Short's card: the captions centred above the screen, bigger type for a phone (added to card.html's style).
+SHORT_CSS = """
+html, body { width: 1080px; height: 1920px; }
+.col { text-align: center; align-items: center; gap: 22px; }
+h1 { font-size: 84px; }
+p { font-size: 42px; line-height: 1.3; color: #c3cad3; }
+.n { font-size: 20px; bottom: auto; top: 44px; }
+.center { padding: 0 70px; gap: 40px; }
+.center h1 { font-size: 112px; line-height: 1.05; }
+.center p { max-width: 920px; font-size: 48px; }
+.logo { width: 220px; height: 220px; }
+"""
+
+
+def set_format(short):
+    """`format: short`: a vertical 1080 x 1920 video, the screen at 4x (even: crisp edges) near the top, the
+    captions above it and the keys under it. Landscape stories keep the module's defaults untouched."""
+    global VW, VH, SHORT, SCALE, SW, SH, SCREEN_AT, CHIP_K
+    if not short:
+        return
+    VW, VH, SHORT, SCALE, CHIP_K = 1080, 1920, True, 4, 1.5
+    SW, SH = 240 * SCALE, 320 * SCALE
+    at = ((VW - SW) // 2, 420)
+    SCREEN_AT = {"center": at, "right": at, "left": at}
 
 
 def parse(path):
@@ -66,7 +94,10 @@ def card(b, n, total, out):
         x, y = SCREEN_AT[lay]
         title = f'<h1>{html.escape(b.get("title", ""))}</h1>'
         bezel = f'<div class="bezel" style="left:{x - PAD}px;top:{y - PAD}px;width:{SW + 2 * PAD}px;height:{SH + 2 * PAD}px"></div>'
-        if lay == "center":
+        if SHORT:
+            # All the captions centred above the screen (a Short's top, under the phone's own buttons).
+            cols = f'<div class="col" style="top:110px;bottom:{VH - (y - PAD - 30)}px;left:60px;width:{VW - 120}px">{title}{paras(b.get("left", ""))}{paras(b.get("right", ""))}</div>'
+        elif lay == "center":
             cols = (f'<div class="col al" style="left:110px;width:{x - PAD - 190}px">{title}{paras(b.get("left", ""))}</div>'
                     f'<div class="col" style="left:{x + SW + PAD + 80}px;width:{1920 - x - SW - PAD - 190}px">{paras(b.get("right", ""))}</div>')
         elif lay == "right":
@@ -80,13 +111,15 @@ def card(b, n, total, out):
             cols = f'<div class="col al" style="{low}left:160px;width:{w}px">{title}{paras(b.get("left", ""))}{paras(b.get("right", ""))}</div>'
         body = bezel + cols + '<div class="n">RT-950 PRO · SIMULATOR, THE FIRMWARE\'S OWN SCREENS</div>'
     page = (HERE / "card.html").read_text().replace("{{FONTS}}", "file://" + str(ROOT / "fonts")).replace("{{BODY}}", body)
+    if SHORT:
+        page = page.replace("</style>", SHORT_CSS + "</style>", 1)
     src = out.with_suffix(".html")
     src.write_text(page)
     # Its own throwaway profile (a running Chrome's can hang a headless one), and a timeout with retries.
     for attempt in range(3):
         try:
             subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                            f"--user-data-dir={WORK / 'chrome'}", "--window-size=1920,1080",
+                            f"--user-data-dir={WORK / 'chrome'}", f"--window-size={VW},{VH}",
                             f"--screenshot={out}", f"file://{src}"], check=True, capture_output=True, timeout=60)
             return
         except subprocess.TimeoutExpired:
@@ -165,18 +198,19 @@ def key_events(path):
 def chip_png(tokens, out):
     """A row of keycaps (dark text on light caps) and words, on a dark rounded bar."""
     from PIL import Image, ImageDraw, ImageFont
-    f = ImageFont.truetype(str(ROOT / "fonts" / "JetBrainsMono-Bold.ttf"), 30)
-    pad, cap_pad, h = 18, 10, 64
+    k = CHIP_K
+    f = ImageFont.truetype(str(ROOT / "fonts" / "JetBrainsMono-Bold.ttf"), round(30 * k))
+    pad, cap_pad, h = round(18 * k), round(10 * k), round(64 * k)
     draw0 = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
     widths = [draw0.textlength(t, font=f) + (2 * cap_pad if k else 0) for t, k in tokens]
     w = int(sum(widths) + 2 * pad)
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 0, w - 1, h - 1), 14, fill=(22, 26, 32, 235), outline=(70, 78, 90, 255), width=2)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), round(14 * k), fill=(22, 26, 32, 235), outline=(70, 78, 90, 255), width=2)
     x = pad
     for (t, k), wd in zip(tokens, widths):
         if k:
-            d.rounded_rectangle((x, 12, x + wd, h - 12), 7, fill=(236, 233, 225, 255))
+            d.rounded_rectangle((x, round(12 * k), x + wd, h - round(12 * k)), round(7 * k), fill=(236, 233, 225, 255))
             d.text((x + cap_pad, h / 2), t, font=f, fill=(20, 22, 26, 255), anchor="lm")
         else:
             d.text((x, h / 2), t, font=f, fill=(201, 205, 211, 255), anchor="lm")
@@ -252,6 +286,8 @@ def main():
     if not shutil.which("ffmpeg") or not os.path.exists(CHROME):
         sys.exit("needs ffmpeg and Google Chrome")
     blocks = parse(Path(a.story))
+    # `format: short` (any block): a vertical YouTube Short.
+    set_format(any(b.get("format") == "short" for b in blocks))
     WORK.mkdir(parents=True, exist_ok=True)
     shows = [i for i, b in enumerate(blocks) if b.get("kind") not in ("intro", "outro")]
     picked = [a.only] if a.only is not None else list(range(len(blocks)))

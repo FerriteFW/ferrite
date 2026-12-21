@@ -464,6 +464,10 @@ pub struct Settings {
     /// default.
     pub rx_gate: bool,
     // ---- end of 0.9.15's block ----
+    // ---- 0.9.17: at the record's end; an older record reads the default ----
+    /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
+    /// from Popups (0 4 4), which is the decoders' toasts.
+    pub msg_card: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -756,6 +760,7 @@ impl Settings {
         spk_gain: ferrite_core::vox::SPK_DEFAULT,
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
+        msg_card: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

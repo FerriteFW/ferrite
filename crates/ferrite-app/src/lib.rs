@@ -1182,10 +1182,11 @@ impl App {
     }
 
     /// A message to us arrived (APRS-32): the mail badge's count (INBOX-3.1) and its log entry's, with a toast.
-    /// APRS-6.6: with Popups on (0 4 4), the message card in place of the toast, on home now or once home is back.
+    /// APRS-6.6, APRS-6.7: with Message card on (0 4 8), the card in place of the toast, on home now or once home is
+    /// back; Popups (0 4 4) doesn't change it.
     pub fn notify_message(&mut self, head: &[u8], body: &[u8]) {
         self.inbox = self.inbox.saturating_add(1);
-        if self.set.popups {
+        if self.set.msg_card {
             self.log_unread = self.log_unread.saturating_add(1);
             self.card.from.set(head);
             self.card.text.set(body);

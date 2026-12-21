@@ -678,6 +678,7 @@
   | set 0 4 3 On                      # DTMF decode
   | set 0 4 4 On                      # Popups
   | set 0 4 6 Off                     # CW decode
+  | set 0 4 8 On                      # Message card
   | set 0 5 3 Off                     # APRS mode
   | set 0 5 4 144.390                 # Frequency
   | set 0 5 5 1 7 Handheld            # SSID
@@ -952,6 +953,7 @@
   | set 0 4 3 On                      # DTMF decode
   | set 0 4 4 On                      # Popups
   | set 0 4 6 Off                     # CW decode
+  | set 0 4 8 On                      # Message card
   | set 0 5 3 Off                     # APRS mode
   | set 0 5 4 144.390                 # Frequency
   | set 0 5 5 1 7 Handheld            # SSID

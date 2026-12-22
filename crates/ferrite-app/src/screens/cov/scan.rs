@@ -308,3 +308,31 @@ fn back_on_home_returns_to_the_running_scan() {
     t.tap(Key::Exit);
     assert!(matches!(t.screen(), Screen::Scan(Scan { slot, .. }) if slot == a), "from another slot: the scan running");
 }
+
+/// SCAN-4.1 (ferrite#735): SIDE2 on a VFO on the airband at 8.33 kHz scans the band at 8.33 kHz (its range and step
+/// sent before the start, as a range preset's are); at the band's own 25 kHz nothing extra is sent.
+#[test]
+fn vfo_band_scan_at_the_slots_step() {
+    use ferrite_core::msg::{RANGE_HI, RANGE_LO, RANGE_STEP};
+    fn sent(step: u8) -> Vec<RadioCmd> {
+        let mut t = T::ready();
+        let a = t.app.active;
+        if t.app.slot(a).on_channel() {
+            t.tap(Key::VfoMem);
+        }
+        t.app.set_vfo(a, mhz(121) + 50_000);
+        let mut c = t.app.slot(a).cfg;
+        c.step = step;
+        t.app.set_vfo_cfg(a, c);
+        t.cmds();
+        t.tap(Key::Side(2));
+        t.cmds()
+    }
+    let c = sent(crate::slot::STEP_833);
+    let range: Vec<_> = c.iter().filter_map(|c| if let RadioCmd::ScanRangeSet { what, f, .. } = *c { Some((what, f)) } else { None }).collect();
+    assert_eq!(range, [(RANGE_LO, mhz(108)), (RANGE_HI, mhz(137) - 1), (RANGE_STEP, 833)], "the airband at 8.33 kHz");
+    let at = |p: fn(&RadioCmd) -> bool| c.iter().position(p).unwrap();
+    assert!(at(|c| matches!(c, RadioCmd::ScanRangeSet { .. })) < at(|c| matches!(c, RadioCmd::Scan { on: true, .. })), "set before the start");
+    let step25 = crate::slot::STEPS.iter().position(|s| s.0 == 2_500).unwrap() as u8;
+    assert!(!sent(step25).iter().any(|c| matches!(c, RadioCmd::ScanRangeSet { .. })), "25 kHz: the band's own scan");
+}

@@ -76,12 +76,29 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
         }
     } else {
         app.out.push(RadioCmd::ScanResume { slot: a, code: crate::chanscan::preset_resume(app, 0) });
+        band_at_step(app, a);
         app.out.push(RadioCmd::Scan { slot: a, on: true });
     }
     if app.set.scan_down {
         app.out.push(RadioCmd::ScanDir { slot: a, up: false, resume: false }); // SCAN-26: 0 1 6 2
     }
     app.screen = crate::Screen::Scan(Scan { slot: a, list: false, sel: 0 });
+}
+
+/// SCAN-4.1 (ferrite#735): a VFO's band scan at the slot's step (8.33 kHz on the airband, say), sent as the range
+/// presets send theirs; nothing when it is the band's own step (the Radio task scans the band at that).
+fn band_at_step(app: &mut App, a: u8) {
+    use ferrite_core::msg::{RANGE_HI, RANGE_LO, RANGE_STEP};
+    use ferrite_core::scan::{band_range, band_range_at};
+    let f = app.slot(a).freq();
+    let step = crate::slot::STEPS[app.slot(a).cfg.step as usize % crate::slot::STEPS.len()].0;
+    let r = band_range_at(f, step);
+    if r.step == band_range(f).step {
+        return;
+    }
+    app.out.push(RadioCmd::ScanRangeSet { slot: a, what: RANGE_LO, f: r.lo });
+    app.out.push(RadioCmd::ScanRangeSet { slot: a, what: RANGE_HI, f: r.hi });
+    app.out.push(RadioCmd::ScanRangeSet { slot: a, what: RANGE_STEP, f: r.step });
 }
 
 /// SCAN-3 (ferrite#632): the zone index a digit key adds or removes during a scan: 1-9 for zones 1-9 (indexes

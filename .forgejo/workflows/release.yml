@@ -19,28 +19,21 @@ jobs:
   release:
     runs-on: docker
     container:
-      image: node:20-bookworm # checkout needs node; the rest is installed below
+      # Every tool baked in (.forgejo/ci-image/Dockerfile, built by tools/ci-image.sh, loaded on the runner host):
+      # the tag is the hash of the Dockerfile and rust-toolchain.toml, so a toolchain bump needs a new image and tag.
+      image: ferrite-ci:5540759a6f6b
     timeout-minutes: 240
     env:
       CARGO_TERM_COLOR: never
     steps:
       - uses: https://code.forgejo.org/actions/checkout@v4
 
-      - name: Packages
+      - name: Tools
         run: |
-          apt-get update -q
-          # python3: the tools (stdlib only); binutils-arm-none-eabi: slowcheck and the build report;
-          # the X11/Wayland headers: the simulator's window library (minifb) builds against them, even headless.
-          apt-get install -y -q --no-install-recommends python3 binutils-arm-none-eabi pkg-config \
-            libx11-dev libxkbcommon-dev libwayland-dev libxcursor-dev libxrandr-dev libxi-dev
-      - name: Rust (the nightly pinned in rust-toolchain.toml)
-        run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" toolchain install # reads rust-toolchain.toml
-          "$HOME/.cargo/bin/cargo" install -q --locked cargo-llvm-cov # the build report's coverage
-          # nextest runs the test binaries in parallel: the covered host tests 233 -> 29 s on the Mac (Nov 11, 2026)
-          curl -LsSf https://get.nexte.st/0.9.151/linux | tar zxf - -C "$HOME/.cargo/bin"
+          # The image has them; this only shows what the run uses.
+          rustup show active-toolchain
+          cargo llvm-cov --version
+          cargo nextest --version
 
       - name: Host tests
         run: |
@@ -111,7 +104,6 @@ jobs:
           MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          apt-get install -y -q --no-install-recommends minisign # also the build report's check
           if [ -z "$MINISIGN_KEY" ]; then
             echo "no MINISIGN_KEY secret: not signed"
             (cd target/out && sha256sum *.ffw *.btf > SHA256SUMS)

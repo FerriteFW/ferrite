@@ -843,6 +843,19 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 q(l, hits.as_bytes());
             }
         }
+        Screen::Fox(fx) => {
+            // fox hunt: the level and peak, the bar's and the graph's scales (bottom,top), the history's length
+            if let Some(l) = d.ln() {
+                use super::screens::fox::{dbm, range};
+                let st = &app.fox;
+                l.push(b"fox");
+                kq(l, "level", dbm(st.cur).as_bytes());
+                kq(l, "peak", dbm(st.peak).as_bytes());
+                kq(l, "bar", range(st.bar_scale(fx.col_ms()), b",").as_bytes());
+                kq(l, "scale", range(st.scale(), b",").as_bytes());
+                kn(l, "length", fx.secs() as u32);
+            }
+        }
         Screen::Counter(c) => {
             // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held
             if let Some(l) = d.ln() {
@@ -1065,7 +1078,7 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     }
 }
 
-/// FTX (MENU 0 4 6): `ftx n=0 sel=0 freq=14.074 band=20m sb=USB proto=FT8 mode=STRM center=1200 seq=1 radio=1`, then one
+/// FTX (MENU 0 4 9): `ftx n=0 sel=0 freq=14.074 band=20m sb=USB proto=FT8 mode=STRM center=1200 seq=1 radio=1`, then one
 /// `row` per list line. A title is `row 0 "" "14:23:00 20m RX" grey`; a decode is `"+0.5 +05 1482"` and its text,
 /// with `sel` on the cursor.
 fn ftx_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::ftx::Ftx, d: &mut Desc) {
@@ -1272,6 +1285,10 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
         kn(l, "hd", pr.hd as u32);
         let _ = uwrite!(l, " trim={}", pr.trim as i32 * 10);
         kns(l, "tp power uhf_only up_now max", &[pr.tp as u32 + 1, pr.power as u32, pr.uhf_only as u32, p.up(now) as u32, p.max_el as u32]);
+        // SAT-14.1: the downlink decoder running, if any
+        if let Some(dc) = app.sat_decoder() {
+            l.push(if dc == ferrite_core::sat::Decoder::Sstv { b" dec=\"SSTV\"" } else { b" dec=\"APRS\"" });
+        }
     }
 }
 
@@ -1541,7 +1558,7 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
         // the stations heard; C's own VFO (AM, say) is put aside meanwhile, so its chips would mislead.
         let data = cx.store.data();
         let mut last = Buf::<80>::new();
-        match app.aprs_card(data).filter(|k| matches!(k.holder, crate::aprs::Holder::Mode | crate::aprs::Holder::Pager)) {
+        match app.aprs_card(data).filter(|k| matches!(k.holder, crate::aprs::Holder::Mode | crate::aprs::Holder::Frames | crate::aprs::Holder::Pager)) {
             // LINK-19.4: APRS mode's bottom line as drawn (the last heard since power-on, APRS-17.2)
             Some(k) => last.push(k.line.as_bytes()),
             None => crate::aprs::last_text(data, &mut last),
@@ -1582,7 +1599,7 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
                 crate::aprs::Holder::Beacon => kq(l, "line", k.line.as_bytes()),
                 crate::aprs::Holder::Pager => kn(l, "pages", app.pages_boot as u32), // DEC-20.2
                 // LINK-19.4: which count the small card shows now (APRS-17.2: "14 heard", 1 "3 /hr")
-                crate::aprs::Holder::Mode => kn(l, "turn", 0), // APRS-17.2.1: the small card no longer flips
+                crate::aprs::Holder::Mode | crate::aprs::Holder::Frames => kn(l, "turn", 0), // LINK-83: APRS mode's card // APRS-17.2.1: the small card no longer flips
             }
             if app.aprs_shared().is_some() {
                 // 1 APRS first, 2 A·B first (APRS-21, WATCH-17.3; the header says which, `aprs_card priority=`)
@@ -1606,6 +1623,10 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
     let pl = screens::home::place_now(app, s, cx.live, cx.store);
     let fits = match app.home_layout() {
         2 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } => screens::layouts::place_fits(pl.as_bytes(), t.as_bytes(), crate::screens::transmit::power_name(app, s).as_bytes()),
+        // the watch layout's big card: after a split's TX frequency where it fits (ferrite#682)
+        0 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } && s == app.active => {
+            !name.is_empty() && screens::home::place_beside(app.label(s, app.shown_freq(s, cx.live)), screens::home::split_tx(&cfg, lv.scanning).as_bytes(), pl.as_bytes(), ferrite_ui::panel::W - 14)
+        }
         0..=2 => !name.is_empty(),
         _ => false,
     };
@@ -1656,6 +1677,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Acars(_) => "Acars",
         Screen::Ftx(_) => "Ftx",
         Screen::FtxRecords(_) => "FtxRecords",
+        Screen::Fox(_) => "Fox",
         Screen::Text(_) => "Text",
         Screen::Save(_) => "Save",
         Screen::Confirm(_) => "Confirm",
@@ -1679,6 +1701,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Link(_) => "Link",
         Screen::Hf(_) => "Hf",
         Screen::Alert(_) => "Alert",
+        Screen::MsgCard(_) => "MsgCard",
         Screen::Coming(_) => "Coming",
         Screen::Log(_) => "Log",
         Screen::Options(_) => "Options",
@@ -1853,4 +1876,22 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrite_ui::panel::Panel;
+
+    /// SAFE-8.3: the readback's text listener is off the screen, so the regions drawn for it go straight through and
+    /// no band buffer (3.75 KB) is made under `App::render_texts`. `tools/stackcheck.py` leaves the bands out of that
+    /// path on this account (its `NOT_UNDER`): were the listener on the screen, the readback would stack a band on
+    /// the link's frames.
+    #[test]
+    fn readback_panel_is_offscreen() {
+        let mut out = Line::new();
+        let mut d = Desc { want: 0, n: 0, out: &mut out, got: false, bare: true };
+        let l = Listener { d: &mut d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: 0 };
+        assert!(l.offscreen());
+    }
 }

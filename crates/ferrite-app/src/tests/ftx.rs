@@ -1,4 +1,4 @@
-//! FT8 pure receive (MENU 0 4 6): the fixed dial, the decoder switch, and the RAM list.
+//! FT8 pure receive (MENU 0 4 9): the fixed dial, the decoder switch, and the RAM list.
 
 use super::{store, T};
 use crate::chan::ChannelStore;
@@ -134,12 +134,12 @@ fn slot_now(app: &crate::App, s: &Sample) -> u32 {
     ftx::utc_clock(app, s).0 / 15
 }
 
-/// MENU 0 4 6 opens on 14.074 MHz USB, streaming, and claims the decoder.
+/// MENU 0 4 9 opens on 14.074 MHz USB, streaming, and claims the decoder.
 #[test]
 fn menu_opens_on_20m_usb_stream() {
     let mut t = T::new();
     let slot = t.freq();
-    for k in [Key::Menu, Key::Digit(0), Key::Digit(4), Key::Digit(6)] {
+    for k in [Key::Menu, Key::Digit(0), Key::Digit(4), Key::Digit(9)] {
         t.tap(k);
     }
     assert!(matches!(t.app.screen(), Screen::Ftx(_)));
@@ -688,7 +688,8 @@ fn the_list_is_not_in_the_app() {
         core::mem::size_of::<FtxLive>()
     );
     assert_eq!(core::mem::size_of::<Screen>(), 20, "Screen stays 20 B");
-    assert!(n <= 2544, "App is {n} bytes");
+    let most = 2664 + 680 + 240 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 8 } else { 0 };
+    assert!(n <= most, "App is {n} bytes");
     assert!(core::mem::size_of::<Ftx>() <= 24, "the screen state is {} bytes", core::mem::size_of::<Ftx>());
     // Stage-5 ceiling (1856): the ELF statics end net dropped 1064 B against bac2df3a when `Rs44Live` was removed.
     assert!(core::mem::size_of::<FtxLive>() <= 1856, "FtxLive is {} bytes", core::mem::size_of::<FtxLive>());

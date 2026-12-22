@@ -91,6 +91,11 @@ impl View for DtmfPad {
         !self.list
     }
 
+    /// KEY-24: on the memory list the knob moves as ▲▼ do; the dialer has no ▲▼, so nothing there.
+    fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
+        super::knob_rows(app, d, store);
+    }
+
     fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         use Press::*;
         let mut s = self;

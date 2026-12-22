@@ -168,6 +168,8 @@ pub struct AcarsFrame {
 pub static ACARS_RX: Channel<M, AcarsFrame, 2> = Channel::new();
 /// Pages heard, to the UI task (DEC-7): two deep, 144 B.
 pub static PAGES: Channel<M, Page, 2> = Channel::new();
+/// DEC-25: the CW decoder's characters, to the Radio task, which puts them on the slot it named ([`DspCmd::Cw`]).
+pub static CW_RX: Channel<M, u8, 16> = Channel::new();
 /// LINK-13.4: blocks made; dropped (the queue below full: the cable's ring had no room for 128 ms); and the times
 /// a block waited (the ring full, or a thread-mode writer mid-frame). The readback's `audio` line.
 pub static AUDIO_MADE: AtomicU32 = AtomicU32::new(0);
@@ -194,6 +196,8 @@ const KEEPALIVE_BLOCKS: u8 = (ferrite_core::rxaudio::RATE_HZ as usize / ferrite_
 /// output ring (its transmit interrupt sends them), never waiting for the UI task, whose redraws took longer than
 /// the old six-block hand-off held. A block waits here only while the ring is full or a thread-mode writer is
 /// mid-frame ([`crate::chan::TERM_OUT_LOCK`]).
+/// Zero bytes are its starting state (an empty queue, sequence 0): [`Stream::set_listen`] makes it by zeroing it
+/// where it lives (SAFE-8.3), so every field stays an integer.
 struct AudioOut {
     q: [(ferrite_core::rxaudio::Block, u16); AUDIO_QUEUE],
     head: u8,
@@ -203,10 +207,6 @@ struct AudioOut {
 }
 
 impl AudioOut {
-    fn new() -> Self {
-        AudioOut { q: [([0; ferrite_core::rxaudio::BLOCK], 0); AUDIO_QUEUE], head: 0, n: 0, seq: 0, quiet: 0 }
-    }
-
     /// One whole frame into `TERM_OUT`, or nothing (`false`).
     fn put(&mut self, src: u16, blk: Option<&ferrite_core::rxaudio::Block>) -> bool {
         let (slot, flags) = ferrite_core::rxaudio::unpack_source(src);
@@ -337,29 +337,65 @@ impl RawOut {
 /// queue sit where the listening stream's do. Boxing a variant isn't an option here: the room is the task's static
 /// future, held whichever runs.
 #[allow(clippy::large_enum_variant)]
+/// `repr(u8)` (SAFE-8.3, as `ferrite_core::decoders::Decoder`): each variant is laid out as a `repr(C)` struct of the
+/// tag and its fields, so [`Stream::set_listen`] can write the listener where it lives.
+#[repr(u8)]
 enum Stream {
-    Off,
-    Listen { pack: ferrite_core::rxaudio::Packer, sender: AudioOut, agc: ferrite_core::rxlevel::Agc },
+    Off = 0,
+    #[allow(dead_code)] // never built by value: `set_listen` writes it in place
+    Listen { pack: ferrite_core::rxaudio::Packer, sender: AudioOut, agc: ferrite_core::rxlevel::Agc } = 1,
     #[cfg(feature = "bench")]
-    Raw(RawOut),
+    Raw(RawOut) = 2,
+}
+
+/// [`Stream::Listen`] as the language lays it out under `repr(u8)`: the tag, then its fields in order.
+#[repr(C)]
+struct ListenSlot {
+    tag: u8,
+    pack: ferrite_core::rxaudio::Packer,
+    sender: core::mem::MaybeUninit<AudioOut>,
+    agc: ferrite_core::rxlevel::Agc,
 }
 
 impl Stream {
     /// Changed in place, in a frame of its own (ferrite#73, as `Decoder::set`): built by value in the task's poll,
     /// the stream's queue (about 1.6 KB) sat in that frame on every block of audio.
+    /// SAFE-8.3: and each kind in its own frame, as large as that stream alone (one frame for both held the
+    /// listener's and the bench's raw stream together, 3.6 KB in tx-bench, Dec 21, 2026).
     #[inline(never)]
     fn set(&mut self, mode: u8) {
         *self = Stream::Off;
-        *self = Stream::new(mode);
+        match mode {
+            0 => {}
+            #[cfg(feature = "bench")]
+            m if ferrite_core::rawaudio::rate(m).is_some() => self.set_raw(m),
+            _ => self.set_listen(),
+        }
     }
 
-    fn new(mode: u8) -> Self {
-        match mode {
-            0 => Stream::Off,
-            #[cfg(feature = "bench")]
-            m if ferrite_core::rawaudio::rate(m).is_some() => Stream::Raw(RawOut::new(m)),
-            _ => Stream::Listen { pack: ferrite_core::rxaudio::Packer::new(), sender: AudioOut::new(), agc: ferrite_core::rxlevel::Agc::new() },
+    /// SAFE-8.3: the listener written in place, its queue (1.6 KB) zeroed where it lives: built by value, it was put
+    /// together on the stack and copied over (3.1 KB of frame on the DSP task's deepest path, Dec 21, 2026).
+    #[inline(never)]
+    fn set_listen(&mut self) {
+        use core::ptr::addr_of_mut;
+        *self = Stream::Off; // Off is the tag alone: nothing to drop until the tag below
+        let p = (self as *mut Stream).cast::<ListenSlot>();
+        // SAFETY: under `repr(u8)` the variant `Listen { pack, sender, agc } = 1` is laid out as `ListenSlot` (the
+        // Reference, "Primitive representation of enums with fields"), `MaybeUninit<AudioOut>` as `AudioOut`; every
+        // field is written before the tag makes the slot that variant; `AudioOut` is integers alone, so zero bytes
+        // are a valid one, its starting state.
+        unsafe {
+            addr_of_mut!((*p).pack).write(ferrite_core::rxaudio::Packer::new());
+            addr_of_mut!((*p).sender).cast::<u8>().write_bytes(0, core::mem::size_of::<AudioOut>());
+            addr_of_mut!((*p).agc).write(ferrite_core::rxlevel::Agc::new());
+            addr_of_mut!((*p).tag).write(1);
         }
+    }
+
+    #[cfg(feature = "bench")]
+    #[inline(never)]
+    fn set_raw(&mut self, m: u8) {
+        *self = Stream::Raw(RawOut::new(m));
     }
 }
 
@@ -480,6 +516,7 @@ fn feed(x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
                 Found::Call(_) => {} // DSC: roadmap 6c
                 Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
                 Found::Acars(b) => acars_found(b),
+                Found::Cw(c) => cw_found(c),
             },
             ftx_cand_found,
         );
@@ -511,9 +548,14 @@ fn ftx_cand_found(cand: &ferrite_core::esftx::Candidate) {
     }
 }
 
+/// DEC-25: a CW character to the Radio task (dropped if 16 wait: it reads them every tick).
+fn cw_found(c: u8) {
+    let _ = CW_RX.try_send(c);
+}
+
 /// Syncs [`SLOT`] with the requested decoders once the UI task is not borrowing the waterfall.
 #[inline]
-fn sync_slot(sstv: bool, acars: bool, ftx: Option<FtxDspCfg>, ftx_dirty: &mut bool, aprs: DecoderKind, running: &mut DecoderKind) -> bool {
+fn sync_slot(sstv: bool, acars: bool, ftx: Option<FtxDspCfg>, ftx_dirty: &mut bool, kind: DecoderKind, running: &mut DecoderKind) -> bool {
     let Some(slot) = slot_if_owned() else { return false };
     if !sstv && !acars {
         if let Some(cfg) = ftx {
@@ -531,9 +573,9 @@ fn sync_slot(sstv: bool, acars: bool, ftx: Option<FtxDspCfg>, ftx_dirty: &mut bo
         slot.set(claim, DecoderKind::Off);
         *running = DecoderKind::Off;
     }
-    if claim == Claim::None && aprs != *running {
-        *running = aprs;
-        slot.set(Claim::None, aprs);
+    if claim == Claim::None && kind != *running {
+        *running = kind;
+        slot.set(Claim::None, kind);
     }
     true
 }
@@ -612,6 +654,8 @@ pub async fn task() {
     let (mut sstv, mut acars) = (false, false);
     let mut ftx: Option<FtxDspCfg> = None;
     let (mut ftx_dirty, mut slot_dirty) = (false, false);
+    // DEC-25: the slot heard for the CW decoder (CW_NONE: none, or 0 4 6 off), and the one it decodes now
+    let (mut cw, mut cw_on) = (ferrite_core::msg::CW_NONE, ferrite_core::msg::CW_NONE);
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
     // µ-law, 2 or 3 the bench's raw stream, LINK-13.9). LINK-13.8: the listening stream's gain is its own, ahead of its
     // coder only (the decoders take the samples as they are).
@@ -631,7 +675,7 @@ pub async fn task() {
     let mut heard = false; // APRS-56.4: the demodulator's carrier detect at the last block
     let mut since_cap: Option<u32> = None; // APRS-56.4: decoder samples since the capture began, until data is heard
     loop {
-        if slot_dirty && sync_slot(sstv, acars, ftx, &mut ftx_dirty, aprs, &mut running) {
+        if slot_dirty && sync_slot(sstv, acars, ftx, &mut ftx_dirty, ferrite_core::decoders::wanted(aprs, cw), &mut running) {
             slot_dirty = false;
         }
         // TERM-33's signal only in a `tx` bench build: the others never wait on it, nor carry its generators.
@@ -655,10 +699,11 @@ pub async fn task() {
                     slot.sstv_force(vis, sstv_found);
                 }
             }
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Ftx(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_) | DspCmd::Ftx(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
+                    DspCmd::Cw(s) => cw = s,
                     DspCmd::Ftx(cfg) => {
                         ftx = cfg;
                         ftx_dirty = cfg.is_some();
@@ -692,7 +737,19 @@ pub async fn task() {
                     }
                     _ => {}
                 }
-                let kind = aprs; // DEC-18: AFSK or nothing (DEC-23: the pager is the Radio task's, on the chip's modem)
+                // DEC-18: AFSK or nothing (DEC-23: the pager is the Radio task's, on the chip's modem); DEC-25.4: CW
+                // only when APRS doesn't want the slot
+                let kind = ferrite_core::decoders::wanted(aprs, cw);
+                // DEC-25: the character in progress out when CW stops or moves to another slot (decoded afresh there)
+                if running == DecoderKind::Cw && (kind != DecoderKind::Cw || cw != cw_on) {
+                    if let Some(slot) = slot_if_owned() {
+                        slot.finish(|f| if let Found::Cw(c) = f { cw_found(c) });
+                    }
+                    if kind == DecoderKind::Cw {
+                        running = DecoderKind::Off;
+                    }
+                }
+                cw_on = cw;
                 slot_dirty = !sync_slot(sstv, acars, ftx, &mut ftx_dirty, kind, &mut running);
                 let claimed = sstv || acars || ftx.is_some();
                 // PWR-26.9: AFSK only while the APRS slot's squelch is open, and its tail; the screen decoders always

@@ -1,6 +1,7 @@
 //! SSTV's side of the UI task (chapter 27a), beside the APRS and decode tasks:
 //!
-//! - **Receive:** while the SSTV screen is open the DSP task's decoder slot is SSTV's ([`DspCmd::Sstv`]); a mode
+//! - **Receive:** while the SSTV screen is open, or a satellite's SSTV transponder's pass page (SAT-14.1), the DSP
+//!   task's decoder slot is SSTV's ([`DspCmd::Sstv`]); a mode
 //!   started by hand goes as [`DspCmd::SstvForce`]. Each line it decodes comes back through `SSTV_EV` (the row in
 //!   `SSTV_ROWS`) and goes to the App, which writes it to the picture's slot and draws it.
 //! - **Send:** the App's picture to send keys the active slot as a data transmission ([`transmit::sstv_key`]);
@@ -44,18 +45,20 @@ impl Sstv {
 
     /// Whether the next turn has anything to do (the screen open, a picture going out, news waiting).
     pub fn due(&self, app: &App) -> bool {
-        app.sstv.open || !matches!(self.tx, Tx::Idle) || app.sstv.send.is_some() || !SSTV_EV.is_empty()
+        // SAT-14.1: a satellite's SSTV transponder starting or stopping counts too
+        app.sstv.open || app.sstv.sat != (app.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv)) || app.sstv.sat || !matches!(self.tx, Tx::Idle) || app.sstv.send.is_some() || !SSTV_EV.is_empty()
     }
 
     /// One turn of the UI task's loop.
-    #[inline(never)] // its 640-byte row in its own stack frame, not the UI task's (SBAR-23)
+    #[inline(never)] // its buffers (an SSTV line is 640 B) in its own stack frame, not the UI task's (SAFE-8.3)
     pub fn poll(&mut self, app: &mut App, store: &Store, live: &LiveAll, now_ms: u32) {
         // SSTV-1: the screen gone (BACK, or something took its place) and nothing going out: the decoders back
         if app.sstv.open && !matches!(app.screen(), Screen::Sstv(_)) && matches!(self.tx, Tx::Idle) && app.sstv.send.is_none() {
             app.sstv_close(store);
         }
+        app.sstv_sat_tick(store); // SAT-14.1: a satellite's SSTV transponder during its pass
         app.sstv_prepare(store); // SSTV-1: the slots read once the screen opened
-        let want = app.sstv.open;
+        let want = app.sstv_wanted();
         if self.on != Some(want) && DSP.try_send(DspCmd::Sstv(want)).is_ok() {
             self.on = Some(want);
         }

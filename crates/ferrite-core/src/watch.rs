@@ -355,8 +355,9 @@ impl Watch {
                 }
                 // Open: it keeps the chip (a muted slot only for its dwell, HOME-15).
                 Some(s) if open & !c.muted & 1 << s != 0 => Some(s),
-                // WATCH-17.5: its squelch rising: the turn waits for the count
-                Some(s) if self.rising[n as usize] && listened[n as usize] && c.muted & 1 << s == 0 => Some(s),
+                // WATCH-17.5: its squelch rising: the turn waits for the count; the priority slot's muted or not
+                // (APRS-21.1: its decoder; ferrite#573: a muted Pager C lost each page's start)
+                Some(s) if self.rising[n as usize] && listened[n as usize] && (c.muted & 1 << s == 0 || p == Some(s)) => Some(s),
                 Some(s) => {
                     if now.wrapping_sub(self.since[n as usize]) < dwell(Some(s), active, prio, p.is_none() && prio & listen != 0, c.first) {
                         Some(s)
@@ -1001,6 +1002,23 @@ mod tests {
             w.rising([false; 2]);
             assert_eq!(w.turn(t + WATCHED_DWELL_MS + 30, &c, [false; 2], [true; 2], false).chip[0], Some(0), "cleared");
         }
+    }
+
+    /// WATCH-17.5 with APRS-21.1 (ferrite#573): the priority slot (APRS, KISS, Pager mode on C) whose squelch is
+    /// rising keeps its chip muted or not, as an open one does: a muted Pager C lost each page's start to A's turn.
+    #[test]
+    fn a_muted_priority_slot_waits_for_its_rising_squelch() {
+        let c = Cfg { set: 0b101, prio: 0b100, muted: 0b100, ..cfg() }; // A and C on chip 0, C muted
+        let mut w = Watch::new();
+        let mut t = 0;
+        while w.turn(t, &c, [false; 2], [true; 2], false).chip[0] != Some(2) {
+            t += 10;
+            assert!(t < 1_000);
+        }
+        w.rising([true, false]);
+        assert_eq!(w.turn(t + 400, &c, [false; 2], [true; 2], false).chip[0], Some(2), "past its turn, still rising");
+        w.rising([false; 2]);
+        assert_eq!(w.turn(t + 410, &c, [false; 2], [true; 2], false).chip[0], Some(0), "cleared: A's turn");
     }
 
     /// PWR-21.2: the chip the hop turns to by the next tick is named a tick early, never while a chip is heard or

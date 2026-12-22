@@ -191,6 +191,14 @@ pub mod msg {
     /// newest) and a text offset (u16), the header, that message and its text from the offset, as much as fits.
     /// An index past the list `not found`; an offset past its text or any other length `bad argument`.
     pub const ACARS: u8 = 0x39;
+    /// Hybrid mode (LINK-83): one AX.25 frame for the radio to send, as KISS data has it (no FCS): total length
+    /// (u16, 15 to 328), offset (u16), then the bytes; parts in order, of one frame, so a full one takes two
+    /// (`MAX_PAYLOAD` is 240). The answer is how much of it the radio has; the last part queues it. Only from the
+    /// session subscribed to [`super::event::SUB_FRAMES`], on a transmit build, with KISS off and not in Low Power
+    /// Mode (`invalid` with the reason); `busy` while the frame before it still waits for the APRS task: the same
+    /// part again later. A queued frame can still fail to go out, with no event, as a KISS frame can (KISS-13): a
+    /// channel busy for 5 s, or the subscription ended first. A frame sent whole twice goes out twice.
+    pub const FRAME: u8 = 0x3B;
     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
     /// version, the next UI sequence number.
@@ -369,6 +377,10 @@ pub mod event {
     pub const SUB_LISTS: u8 = 32;
     /// ACARS (LINK-77): [`ACARS`] events.
     pub const SUB_ACARS: u8 = 64;
+    /// Hybrid mode (LINK-83): a [`FRAME`] event for each AX.25 frame the radio hears, and `msg::FRAME` to send
+    /// one. Subscribing means the app is the APRS engine, so the radio's own engine goes quiet (KISS-10). One
+    /// session at a time; refused while KISS is on.
+    pub const SUB_FRAMES: u8 = 128;
     /// `SUBSCRIBE`'s flags bit: keep the Live View stream as it is (a keepalive); without it a UI subscription starts
     /// over with the whole state.
     pub const RENEW: u8 = 1;
@@ -398,6 +410,11 @@ pub mod event {
     /// LINK-77: ACARS's header changed (a message heard or repeated, the list cleared, listening started or ended,
     /// the frequency moved): the header as `ACARS` answers it ([`super::acars::HEAD`] bytes).
     pub const ACARS: u8 = 8;
+    /// An AX.25 frame (LINK-83): total length (u16), offset (u16), then the bytes, the same segmentation both
+    /// ways. A frame longer than `MAX_PAYLOAD` - 5 comes in parts, in order, and the app joins them by offset. An
+    /// offset of 0 starts a frame: one joined so far is dropped, because the radio holds one heard frame and a new
+    /// one can cut the last short.
+    pub const FRAME: u8 = 9;
     /// The UI's least gap by default: Bluetooth 500 ms, the cable 200 ms; at least 100 ms.
     pub const UI_GAP_BT_MS: u32 = 500;
     pub const UI_GAP_CABLE_MS: u32 = 200;

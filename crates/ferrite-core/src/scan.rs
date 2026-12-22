@@ -116,6 +116,17 @@ impl List for Range<'_> {
     }
 }
 
+/// SCAN-4.1 (ferrite#735): a VFO's band scan at the slot's own step: the band `f` is in ([`band_range`]'s edges)
+/// walked at `step` (10 Hz units; [`STEP_833`] on the 8.33 kHz grid), its last position the last one inside the band.
+/// A step under 2.5 kHz keeps the band's usual step: 2 m at 10 Hz would take hours a pass.
+pub fn band_range_at(f: Freq10, step: Freq10) -> Range<'static> {
+    let b = band_range(f);
+    if step < 250 || step == b.step {
+        return b;
+    }
+    Range { lo: b.lo, hi: b.hi + b.step - 1, step, skipped: &[] }
+}
+
 /// The band a range scan walks when it isn't given a preset: the band `f` is in, at its usual step (the Radio
 /// task's band scan, as the simulators' fake radio scans). Outside these, a window of 1 MHz each side at 12.5 kHz.
 pub fn band_range(f: Freq10) -> Range<'static> {
@@ -569,6 +580,17 @@ pub fn tick_wake(started: u64, ticked: u64, period: u64, due: Option<u64>) -> u6
         Some(d) if d > started => next.min(d.max(ticked + MIN_GAP_MS)),
         _ => next,
     }
+}
+
+/// Whether the Radio task ticks at its fast 10 ms rather than its 50 ms poll. `wanted`: what asks for it outside
+/// satellite mode (a watch of more than one slot, the APRS slot, a scan, the counter, the scope, a seek,
+/// the crossband repeater). SAT-14, SAT-14.1: satellite mode runs none of those, so there only a key-up (the
+/// sequencer's checks): the downlink is polled as one slot listening alone, as on the SSTV screen, which pauses the
+/// watch (SSTV-1). With the watch set's A+B kept, satellite mode ticked every 10 ms, each tick's downlink level
+/// woke a pass of the UI task (KEY-25), and the pass page's redraws took the main loop's time from the store: an
+/// SSTV picture from the pass page lost a row pair about once a second, and its end (black, Dec 20, 2026).
+pub fn fast_tick(sat: bool, keyed: bool, wanted: bool) -> bool {
+    keyed || wanted && !sat
 }
 
 /// Channel numbers 0-3999 (shown 1-4000; CHAN-1, decision 333).
@@ -1373,6 +1395,18 @@ mod tests {
         assert_eq!(tick_wake(0, 2, 10, None), 12, "no scan: the 10 ms tick");
     }
 
+    /// SAT-14.1: the pass page's decoder gets the SSTV screen's receive tick (one slot listening, the 50 ms poll),
+    /// whatever the watch set asks for outside satellite mode; a key-up keeps the fast tick everywhere.
+    #[test]
+    fn satellite_mode_polls_as_one_slot() {
+        assert!(fast_tick(false, false, true), "watch A+B, the APRS slot or a scan: 10 ms");
+        assert!(!fast_tick(false, false, false), "one slot listening: the poll");
+        assert!(!fast_tick(true, false, true), "satellite mode with the watch set's A+B: the poll");
+        assert!(!fast_tick(true, false, false));
+        assert!(fast_tick(true, true, true) && fast_tick(true, true, false), "the uplink keyed: 10 ms");
+        assert!(fast_tick(false, true, false));
+    }
+
     /// SCAN-21, decision 165: whatever the tick does, the loop never runs it more often than its period, plus once per
     /// fast step the tick takes; a due time the tick didn't move is never woken on twice. The 1 ms loop this
     /// replaced (a due time in the past, `min`ed into every wait) is checked to spin in the same model.
@@ -1527,6 +1561,24 @@ mod tests {
         }
         s.tick(&Chans, t, true);
         assert_eq!((s.pos(), s.hits), (7, 2));
+    }
+
+    /// SCAN-4.1 (ferrite#735): the airband at 8.33 kHz walks its grid to the band's top (118.00833, not 118.00830;
+    /// the last 136.99167); at 25 kHz it is the band's own range; a 10 Hz step keeps the band's.
+    #[test]
+    fn band_scan_at_the_slots_step() {
+        let r = band_range_at(mhz(121) + 50_000, STEP_833);
+        assert_eq!((r.lo, r.step), (mhz(108), STEP_833));
+        assert_eq!((r.at(1), r.at(2), r.at(3)), (Some(mhz(108) + 833), Some(mhz(108) + 1_667), Some(mhz(108) + 2_500)));
+        assert_eq!(r.len(), 29 * 120, "three channels in each 25 kHz, 108 to 137 MHz");
+        assert_eq!(r.at(r.len() - 1), Some(mhz(137) - 833), "the last inside the band");
+        assert_eq!(r.at(range_pos(&r, mhz(121) + 50_833)), Some(mhz(121) + 50_833), "starts where the VFO is");
+        let own = band_range_at(mhz(121), 2_500);
+        assert_eq!((own.lo, own.hi, own.step), (mhz(108), mhz(137) - 2_500, 2_500), "the band's own step: its range");
+        let fine = band_range_at(mhz(146), 1);
+        assert_eq!(fine.step, 500, "under 2.5 kHz: the band's step");
+        let r = band_range_at(mhz(446), 625);
+        assert_eq!((r.lo, r.step, r.at(r.len() - 1)), (mhz(400), 625, Some(mhz(520) - 625)), "6.25 kHz on UHF");
     }
 
     #[test]

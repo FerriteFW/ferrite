@@ -182,6 +182,8 @@ pub enum RadioCmd {
     Pager(u16),
     /// DEC-6: the BK4829's DTMF detector on (0 4 3).
     DtmfRx(bool),
+    /// DEC-25: CW decode wanted (0 4 6 on, and nothing that needs the audio capture: DEC-25.4).
+    CwRx(bool),
     /// HF mode: enter on a frequency and mode (as [`Param::Mode`]), retune, or leave (HF-3, HF-4). Entering
     /// powers the SI4732 up with the SSB patch and pauses watch, scan, decoders, jobs and beacons; leaving undoes
     /// all of it (HF-8). The receiver follows from frequency and mode (HF-10), and the relay from the receiver:
@@ -560,6 +562,14 @@ impl FtxDspCfg {
         }
     }
 }
+/// DEC-25.3: a slot's CW text once finished, 5 s after its last character (the Radio task to the UI task, for the
+/// event log).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CwDone {
+    pub slot: u8,
+    pub freq: Freq10,
+    pub text: crate::cwrx::Heard,
+}
 
 /// To the DSP task: which decoder runs in the shared slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -587,7 +597,13 @@ pub enum DspCmd {
     /// FT8 in the shared slot. `None` leaves it. A new `seq` forces [`crate::decoders::DecoderPool::set_ftx`]
     /// to reset the receiver in place.
     Ftx(Option<FtxDspCfg>),
+    /// DEC-25: the slot whose squelch is open, for the CW decoder ([`DecoderKind::Cw`]: the capture runs while
+    /// it is set), or [`CW_NONE`]. The Radio task sends it while 0 4 6 is on.
+    Cw(u8),
 }
+
+/// [`DspCmd::Cw`]: no slot to decode.
+pub const CW_NONE: u8 = 0xFF;
 
 /// PWR-26.9: how long the AFSK capture runs on after the APRS slot's squelch closes (the frame's last flags).
 pub const SQ_TAIL_MS: u32 = 300;
@@ -600,6 +616,8 @@ pub enum DecoderKind {
     Off,
     Afsk,
     Dsc,
+    /// DEC-25: keyed-tone Morse on the slot heard ([`DspCmd::Cw`]); never while APRS wants the slot (DEC-18).
+    Cw,
 }
 
 /// The receiver's state now, published by the Radio task, drawn by the UI.
@@ -654,6 +672,8 @@ pub struct SlotLive {
     pub heard_tone: u16,
     /// DTMF heard on the slot (DEC-6.1): the digits its card shows for a while.
     pub dtmf: crate::dtmfrx::Heard,
+    /// CW heard on the slot (DEC-25.1): the Morse its card shows for a while.
+    pub cw: crate::cwrx::Heard,
 }
 
 /// All three slots, published by the Radio task as one snapshot; [`Live`] stays the single-receiver view.
@@ -1585,8 +1605,8 @@ mod tests {
         // channel numbers (SCAN-19.1, HOME-4.1: 5 bytes a slot, 4 more with the padding, 22 in 24) to 340; the
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
         // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
-        // byte, 4 with alignment) to 376.
-        assert!(core::mem::size_of::<LiveAll>() <= 376, "{}", core::mem::size_of::<LiveAll>());
+        // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400.
+        assert!(core::mem::size_of::<LiveAll>() <= 400, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);

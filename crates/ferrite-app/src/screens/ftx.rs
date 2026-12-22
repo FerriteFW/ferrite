@@ -1,4 +1,4 @@
-//! FT8 monitor, `ft8d`-aligned QSO control, and settings page (MENU 0 4 6).
+//! FT8 monitor, `ft8d`-aligned QSO control, and settings page (MENU 0 4 9).
 //!
 //! - `PTT1` (`PTT_A`): toggle CQ Even/Odd matching the current slot's parity (Auto → RES, 12 repeats).
 //! - `PTT2` (`PTT_B`): cycle Auto level (`OFF → RES → FULL → PRE → OFF`).

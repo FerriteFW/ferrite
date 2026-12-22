@@ -300,15 +300,20 @@ pub fn freq_centred(
     fg_small: u16,
     bg: u16,
 ) -> i32 {
-    let mut b = [0u8; 16];
-    let n = freq::format(f & !freq::NAMED, &mut b);
-    let split = n.saturating_sub(3);
-    let tail = if f & freq::NAMED == 0 { &b[split + 1..n] } else { &[] };
-    let w = text4_width(&b[..split], big) + 4 + text4_width(tail, small);
+    let w = freq_width(f, big, small);
     let sx = (x + (x_end - x - w) / 2).max(x);
     let (y0, y1) = (baseline - digit_h(big), baseline + 1);
     lcd.fill(x, y0, sx - x, y1 - y0, bg);
     self::freq(lcd, sx, x_end, baseline, f, big, small, fg, fg_small, bg)
+}
+
+/// How wide [`freq`] draws `f` when its small digits fit: "146.520", 4 px, "00".
+pub fn freq_width(f: Freq10, big: &'static Font4, small: &'static Font4) -> i32 {
+    let mut b = [0u8; 16];
+    let n = freq::format(f & !freq::NAMED, &mut b);
+    let split = n.saturating_sub(3);
+    let tail = if f & freq::NAMED == 0 { &b[split + 1..n] } else { &[] };
+    text4_width(&b[..split], big) + 4 + text4_width(tail, small)
 }
 
 /// Height of a digit above the baseline.
@@ -596,12 +601,19 @@ pub fn hint_bar(lcd: &mut impl Panel, items: &[(&str, &str)]) {
 
 fn hint_bar_now(lcd: &mut impl Panel, items: &[(&str, &str)]) {
     let base = HINT_Y + HINT_BASE; // text rows HINT_Y + 2 .. HINT_Y + HINT_H - 1
-    lcd.fill(0, HINT_Y, W, 1, RULE);
     lcd.fill(0, HINT_Y + 1, W, 1, BG);
     lcd.fill(0, HINT_Y + HINT_H - 1, W, 1, BG);
     if crate::fonts::LARGE {
-        return hint_bar_large(lcd, items);
+        hint_bar_large(lcd, items);
+    } else {
+        hint_bar_std(lcd, base, items);
     }
+    // KEY-9.2: the rule last: Ferrite Large's labels reach up to HINT_Y (their baseline 14 rows down, the bezel's
+    // margin below), and drawn after it they broke it above each label.
+    lcd.fill(0, HINT_Y, W, 1, RULE);
+}
+
+fn hint_bar_std(lcd: &mut impl Panel, base: i32, items: &[(&str, &str)]) {
     let n = items.len().min(HINT_MAX);
     let mut w = [0i32; HINT_MAX];
     for i in 0..n {
@@ -2250,6 +2262,16 @@ mod tests {
             }
         }
         crate::theme::set(crate::theme::DARK);
+    }
+
+    /// KEY-9.2: the hint bar's rule is whole above its labels, in every UI (Ferrite Large's broke it above each).
+    #[test]
+    fn hint_rule_is_unbroken() {
+        let mut fb = FrameBuffer::new();
+        hint_bar(&mut fb, &[("Hold ABC", "Edit"), ("OK", "Quick"), (LEFT, "Band")]);
+        // RULE is LINE's colour, marked apart for the themes (the frame buffer holds LINE)
+        let gaps = (0..W).filter(|&x| fb.at(x, HINT_Y) != LINE).count();
+        assert_eq!(gaps, 0, "the rule broken at {gaps} px");
     }
 
     #[test]

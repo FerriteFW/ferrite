@@ -400,6 +400,9 @@ pub struct Settings {
     pub aprs_mute: bool,
     /// 0 4 3 DTMF decode (DEC-6): the digits heard on a slot's card.
     pub dtmf_rx: bool,
+    /// 0 4 6 CW decode (DEC-25): a repeater's Morse ID on the slot's card; off by default (the audio capture runs
+    /// whenever a slot is heard).
+    pub cw_rx: bool,
     /// 0 5 9 7 (WATCH-17.3, decision 295): [`APRS_SHARE`]: 0 APRS first (APRS mode's C takes long turns on a chip
     /// it shares, the other slots short looks), 1 A·B first (WATCH-17.2's turns; decision 313 renamed Voice first).
     pub aprs_share: u8,
@@ -433,7 +436,8 @@ pub struct Settings {
     /// Stored at the record's end: an older record reads the defaults.
     pub permit_hz: [u16; ferrite_core::permit::SLOTS],
     pub permit_ms: [u16; ferrite_core::permit::SLOTS],
-    /// 0 9 1 4 (KEY-7.7, ferrite#450): what PTT B does, [`PTT_B_MODES`]: 0 keys slot B (as before), 1 nothing. Stored
+    /// 0 9 1 4 (KEY-7.7, ferrite#450): what PTT B does, [`PTT_B_MODES`]: 0 keys slot B (as before), 1 nothing, 2 keys
+    /// the active slot with the tone burst for as long as it is held ([`PTT_B_BURST`]). Stored
     /// at the record's end, as the six below: an older record reads the defaults, which are the behaviour before.
     pub ptt_b: u8,
     /// 0 7 4 6 (DISP-15.8, ferrite#346): the backlight time dims the screen ([`crate::lights::DIM_DUTY`]) instead of
@@ -476,6 +480,10 @@ pub struct Settings {
     /// RS-44 uplink incremental tuning, in steps of 0.1 kHz (`-100..=100`). Positive raises the uplink
     /// carrier; the downlink dial is unchanged. Default 0.
     pub ftx_rs44_xit: i16,
+    // ---- 0.9.17: at the record's end; an older record reads the default ----
+    /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
+    /// from Popups (0 4 4), which is the decoders' toasts.
+    pub msg_card: bool,
 }
 
 /// How the FTX screen answers a QSO, stored as [`Settings::ftx_qso_mode`]. Stateless builds each reply
@@ -510,8 +518,13 @@ pub const PERMIT_VOL_ZERO: u8 = (-ferrite_core::permit::VOL_MIN) as u8;
 /// TONE-21.5: [`Settings::permit_vol`]'s highest stored value.
 pub const PERMIT_VOL_TOP: u8 = PERMIT_VOL_ZERO + ferrite_core::permit::VOL_MAX as u8;
 
-/// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
-pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0");
+/// 0 9 1 4 (KEY-7.7): what PTT B does. New choices go at the end: the stored index stays what it was.
+pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0Tone burst\0");
+/// [`PTT_B_MODES`]'s Off.
+pub const PTT_B_OFF: u8 = 1;
+/// [`PTT_B_MODES`]'s Tone burst: PTT B keys the active slot, as PTT A, and sends the 1750 Hz tone burst for as long
+/// as it is held (TONE-13 without SIDE2: a repeater's tone call with one key).
+pub const PTT_B_BURST: u8 = 2;
 
 /// 0 7 4 7 (DISP-15.9): how long a dimmed screen stays dimmed before it goes dark, minutes (0 never).
 pub const DIM_OFF_TIMES: [u8; 6] = [0, 1, 5, 15, 30, 60];
@@ -766,6 +779,7 @@ impl Settings {
         sq_chip_old: false,
         aprs_mute: true,
         dtmf_rx: true,
+        cw_rx: false,
         aprs_share: 0,
         local: crate::local::DEFAULT_RANGE,
         sat_min_el: SAT_MIN_EL_START,
@@ -796,6 +810,7 @@ impl Settings {
         ftx_proto: 0,
         ftx_qso_mode: QsoMode::State as u8,
         ftx_rs44_xit: 0,
+        msg_card: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

@@ -92,6 +92,7 @@ mod same;
 mod pager;
 pub use beep::DECODER_GAP_MS;
 mod dtmf;
+mod cw;
 mod bcast;
 mod hf;
 mod acars;
@@ -398,6 +399,12 @@ struct Radio {
     /// DEC-7.2: when the chip decoders last had their turn (ms), while SAME or the pager has a chip.
     decoders_at: Option<u32>,
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
+    /// DEC-25: CW decode wanted (0 4 6), the slot the DSP task was last told ([`ferrite_core::msg::CW_NONE`]: none)
+    /// and the last slot it decoded, and each slot's text.
+    cw_on: bool,
+    cw_sent: u8,
+    cw_last: u8,
+    cw: [ferrite_core::cwrx::Track; SLOTS],
     same: SameRx,
     /// DEC-23: POCSAG on slot C's chip.
     pager: pager::PagerState,
@@ -788,6 +795,18 @@ impl Radio {
             let _ = self.si.rds_on(d); // BCR-2: station name and radio text
         }
         si_apply(&mut self.si, self.si_opts)?;
+        // BCR-6 (ferrite#679): the chip powers up unmuted (RX_HARD_MUTE 0), so it starts hard-muted, as stock mutes
+        // it whenever it isn't heard; `bcast_audio` unmutes it on its next tick if it plays. Without this a muted
+        // broadcast slot left it playing, and each time another slot or the key-up's end opened the speaker the
+        // broadcast came through with it.
+        self.si.mute(true, d)?;
+        self.si_heard = false;
+        self.live.bcast_heard = false;
+    }
+    // HF-19: HF mode's AM starts here too (from power-up, or on a chip the broadcast already had in AM, muted or not),
+    // and no tick unmutes it in HF mode, so it plays at once (it was silent in 0.9.17)
+    if !radio_chip::si_starts_muted(self.hf.is_some()) {
+        self.si.mute(false, d)?;
     }
     if let Some(f) = freq {
         self.si.tune_start(f, Sideband::Usb, d)?;
@@ -961,7 +980,10 @@ pub async fn task() {
     }
     let bus = I2c { scl: SI_SCL, sda: SI_SDA, half_us: 5 }; // about 50 kHz
     bus.init();
-    let mut r = Radio {
+    // SAFE-8.3: made in a frame of its own and kept in a static (`emplace`), not built in this task's frame and
+    // moved into the task (as the UI task's App; Hiram's finding, Dec 2026).
+    let slot = cortex_m::singleton!(: core::mem::MaybeUninit<Radio> = core::mem::MaybeUninit::uninit()).unwrap();
+    let r = super::emplace(slot, || Radio {
         si: Si4732::new(SiBus(bus), SI4732_ADDR),
         wire: ThreeWire::new(Out(BK_SCK), Io(BK_SDA), BusyDelay),
         cs: [Out(BK_CS[0]), Out(BK_CS[1])],
@@ -1062,6 +1084,10 @@ pub async fn task() {
         dtmf_on: false,
         decoders_at: None,
         dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
+        cw_on: false,
+        cw_sent: ferrite_core::msg::CW_NONE,
+        cw_last: 0,
+        cw: [ferrite_core::cwrx::Track::NEW; SLOTS],
         same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
         pager: pager::PagerState::new(),
         own: Owners::new(),
@@ -1132,12 +1158,12 @@ pub async fn task() {
         },
         #[cfg(feature = "tx")]
         xb: None,
-    };
+    });
     // Start from the safe state: every path low, the relay released (board start-up set them low already).
     let mut s = Steps::default();
     r.path.safe(now_ms() as u32, &mut s);
     r.run(&s).await;
-    start_chips(&mut r);
+    start_chips(r);
     r.live.chips = r.chips;
     for (i, sl) in r.live.slots.iter_mut().enumerate() {
         (sl.freq, sl.rssi) = (r.slots[i].freq, -121);

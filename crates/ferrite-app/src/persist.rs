@@ -182,7 +182,7 @@ macro_rules! settings_fields {
             scope_mode, spare_colour, aprs_mode, predictive, lpm, lpm_below, spare_tokens, backlight,
             keypad_light, leds, auto_off, auto_lock, dtmf_sidetone, arrival_tone,
         } bits {
-            show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named,
+            show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named, cw_rx,
         } then {
             pon, pon_text, tone_level, scan_resume, scan_prio, tail_mode, tail_phase, end_tone, dtmf_ms,
             dtmf_delay, cw_id, gps, gps_rxtx, arrival, kiss_port, pocsag_on, pocsag_freq, pocsag_cap,
@@ -195,6 +195,8 @@ macro_rules! settings_fields {
             tx_hpf, preemph, rx_hpf, deemph, spk_gain,
             // 0.9.15's block (TONE-21.5's 0 7 5 8, SND-16's 0 7 5 9): new bytes go after it
             permit_vol, rx_gate,
+            // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
+            msg_card,
             ftx_grid, ftx_tx_hz, ftx_hold_tx, ftx_power, ftx_proto, ftx_qso_mode, ftx_rs44_xit,
         } }
     };
@@ -422,7 +424,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + FTX_SETTINGS_TAIL;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + FTX_SETTINGS_TAIL;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -433,7 +435,11 @@ pub(crate) const SPK_GAIN_BYTES: usize = 1;
 #[cfg(test)]
 pub(crate) const BYTES_0915: usize = 2;
 
-/// Settings bytes after `rx_gate`: `ftx_grid` (6), `ftx_tx_hz` (2), `ftx_hold_tx` (1), `ftx_power` (1),
+/// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
+#[cfg(test)]
+pub(crate) const BYTES_0917: usize = 1;
+
+/// Settings bytes after `msg_card`: `ftx_grid` (6), `ftx_tx_hz` (2), `ftx_hold_tx` (1), `ftx_power` (1),
 /// `ftx_proto` (1), `ftx_qso_mode` (1) and `ftx_rs44_xit` (2). An older record ends before them and keeps the defaults.
 #[cfg(test)]
 pub(crate) const FTX_SETTINGS_TAIL: usize = 6 + 2 + 1 + 1 + 1 + 1 + 2;
@@ -445,7 +451,7 @@ pub const STATE_VERSION: u8 = 2;
 
 impl App {
     /// The App's part of what survives a power cycle: the active slot, watch, Battery Save and each slot (VFO or
-    /// channel mode, its VFO, the VFO's settings and band memories, its zone and position, the channel it is
+    /// channel mode, its VFO, the VFO's settings and band memories (frequency and mode, VFO-1), its zone and position, the channel it is
     /// on). The radio-wide [`Settings`] are saved apart, as the boot screen needs them before the App exists.
     pub fn save_state(&self, s: &mut dyn Sink) {
         STATE_VERSION.save(s);
@@ -461,6 +467,11 @@ impl App {
             sl.zone.save(s);
             sl.pos.save(s);
             sl.ch.map(|c| c.num).save(s);
+        }
+        // VFO-1.1: each VFO's mode per band, after the slots, so a record from before (and a reader from before,
+        // which stops at the slots) still works: bands with no byte come up in their region default
+        for sl in &self.slots {
+            sl.modes.save(s);
         }
     }
 
@@ -511,6 +522,9 @@ impl App {
             } else {
                 sl.vfo_mode = true;
             }
+        }
+        for sl in &mut self.slots {
+            sl.modes.load(r); // VFO-1.1: a record from before 0.9.17 has none (MODE_UNSET stays)
         }
         for s in 0..SLOTS as u8 {
             self.send_slot(s);

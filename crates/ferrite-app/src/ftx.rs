@@ -1,4 +1,4 @@
-//! FT8 monitor, `ft8d`-aligned QSO engine, and pure-carrier Vernier TX (MENU 0 4 6).
+//! FT8 monitor, `ft8d`-aligned QSO engine, and pure-carrier Vernier TX (MENU 0 4 9).
 //!
 //! Decoded and transmitted lines, the 22-bit callsign hash ring, and the [`ferrite_core::ftx_qso::StatelessEngine`]
 //! live in [`FtxLive`] beside the ACARS list (the store's `extra`), never in `App` and never in flash.

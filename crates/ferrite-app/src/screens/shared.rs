@@ -708,6 +708,7 @@ impl App {
             b.push(match h {
                 crate::aprs::Holder::Mode => b"APRS Mode".as_slice(),
                 crate::aprs::Holder::Kiss => b"APRS KISS",
+                crate::aprs::Holder::Frames => b"APRS Hybrid", // LINK-83: the app sends over the link
                 crate::aprs::Holder::Beacon => b"APRS Tracker",
                 crate::aprs::Holder::Pager => b"Pager", // DEC-20.1
             });
@@ -858,6 +859,8 @@ impl App {
             ("off", DIM)
         } else if !lv.dtmf.is_empty() {
             ("DTMF", GREEN) // DEC-6.1: the card shows "DTMF 101#" ([`wide_state`])
+        } else if !lv.cw.is_empty() {
+            ("CW", GREEN) // DEC-25.1: the card shows "CW PI3UTR" ([`wide_state`])
         } else if lv.heard_tone != 0 {
             ("heard", AMBER) // TSRCH-13: the card shows "Heard 88.5" ([`heard_text`])
         } else if lv.squelch_open {
@@ -876,8 +879,8 @@ impl App {
 /// polarity's code that sends the same bits (TONE-20.5: D023I is D047N), so both show, the one with the slot's
 /// own code number (`own`, its receive tone) first, else the normal one: "Heard D023I/D047N" on a D023N slot. At
 /// most 17 characters (120 px at BODY), so a card's state field widens to fit it ([`HEARD_W`] at least).
-/// A state shown as text in a wider field: the tone hint (TSRCH-13) and the DTMF heard (DEC-6.1, "DTMF 101#"); false
-/// for the plain state words.
+/// A state shown as text in a wider field: the tone hint (TSRCH-13), the DTMF heard (DEC-6.1, "DTMF 101#") and the
+/// CW heard (DEC-25.1, "CW PI3UTR"); false for the plain state words.
 pub(crate) fn wide_state(state: &str, lv: &ferrite_core::msg::SlotLive, own: u16, b: &mut Buf<24>) -> bool {
     match state {
         "heard" => heard_text(lv.heard_tone, own, b),
@@ -886,6 +889,10 @@ pub(crate) fn wide_state(state: &str, lv: &ferrite_core::msg::SlotLive, own: u16
             for i in 0..lv.dtmf.len() {
                 b.push(&[lv.dtmf.char(i)]);
             }
+        }
+        "CW" => {
+            b.set(b"CW ");
+            b.push(lv.cw.text().as_bytes());
         }
         _ => return false,
     }

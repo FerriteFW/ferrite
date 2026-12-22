@@ -61,6 +61,9 @@ pub struct Aprs {
     kiss: kiss::Decoder,
     params: kiss::Params,
     kiss_q: KissQueue,
+    /// The engine `kiss_q` belongs to, last pass: KISS on, or the link's app subscribed (App::frames_on). One at a
+    /// time (LINK-83), and when it changes the last one's frames are dropped (KISS-13).
+    was: (bool, bool),
     /// KISS-13: since when the front frame has waited for a clear moment (its 5 s), once it is the one being tried.
     kiss_at: Option<u32>,
     access: kiss::Access,
@@ -71,7 +74,7 @@ pub struct Aprs {
 impl Aprs {
     pub fn new() -> Self {
         let params = kiss::Params { tx_delay: TXDELAY_10MS, ..kiss::Params::default() };
-        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, frame: Frame { len: 0, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] }, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
+        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, frame: Frame { len: 0, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] }, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), was: (false, false), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
     }
 
     /// A byte from the KISS port, the cable or Bluetooth (KISS-6; TERM-2's route on the cable).
@@ -135,12 +138,32 @@ impl Aprs {
         // KISS-6: the cable (0 9 2 3 on KISS, or 0 5 8 on Cable) or Bluetooth (0 5 8, with Bluetooth on).
         let kiss_cable = app.settings().kiss_on_cable();
         let kiss_on = app.kiss_on(); // PWR-24: none in Low Power Mode. KISS-9: C is the APRS slot meanwhile (`App::aprs_c`)
+        // LINK-83: an app subscribed to frames over the link sends through the same queue, with the same access.
+        let app_q = app.frames_on();
         let send = app.aprs_sending();
         let paused = app.auto_tx_paused(); // TX-51: HF mode, the scope, the counter, tone search, the satellite screen
-        let decode = app.aprs_decoding(); // APRS-22; HF-6.1: off in HF mode
-        // KISS-13: a client's frame doesn't outlive KISS (nor wait in Low Power Mode, PWR-24).
-        if !kiss_on {
+        let decode = app.aprs_decoding(); // APRS-22; HF-6.1: off in HF mode (LINK-83: the app's frames decode too)
+        // KISS-13, LINK-83: the queue belongs to one engine at a time (the app's `frames_on` is false while KISS is
+        // on), and a frame doesn't outlive the engine that queued it. When the engine changes — KISS off while the
+        // app is subscribed, the app gone, Low Power Mode (PWR-24) — what the last one left waiting is dropped.
+        if (kiss_on, app_q) != self.was {
             self.kiss_q.clear();
+            self.was = (kiss_on, app_q);
+        }
+        if app_q {
+            // LINK-83: a frame the app asked for, behind any KISS has yet to send, at the same TX delay floor; taken
+            // straight from the App (no copy on this task's stack).
+            if let Some(f) = app.frame_to_send() {
+                let txdelay = ferrite_app::aprs_live::kiss_txdelay(self.params.tx_delay);
+                let queued = self.kiss_q.push(f, txdelay);
+                app.frame_sent();
+                if !queued {
+                    // A full queue (KISS-14's frames still ahead): the radio's log says so, as KISS's own drop.
+                    store.log(&log_event(app.aprs_freq(), b"Hybrid", b"not sent: queue full"));
+                }
+            }
+        } else {
+            app.drop_frame(); // LINK-83: and one the app queued, which would otherwise go out on waking
         }
         // KISS-13, KISS-14: the front frame's 5 s start once it is the one being tried (the frames ahead have gone).
         self.kiss_at = match (self.kiss_q.is_empty(), self.kiss_at, &self.tx) {
@@ -189,7 +212,8 @@ impl Aprs {
                     (d.frame, Some(d.corrected))
                 }
             };
-            if kiss_on {
+            if app.kiss_hears() {
+                // KISS-4; SAT-14.3: never a frame heard through a satellite
                 extra.kiss_heard(); // APRS-17.2: the KISS card's count
                 let out = if kiss_cable { &crate::chan::TERM_OUT } else { &crate::chan::BT_OUT };
                 // decision 290: held against the DSP task's audio frames, as every thread-mode writer of TERM_OUT
@@ -203,7 +227,15 @@ impl Aprs {
                 }
                 crate::chan::TERM_WAKE.signal(());
             }
-            let rx = extra.aprs.receive(f, now_s, me.as_bytes(), &extra.cfg());
+            // LINK-83: the app hears every frame the radio does (SAT-14.3: none through a satellite), for its
+            // session to pass on. The UI task polls the link after this: wake it now, as the KISS branch does, or
+            // the first part waits a pass.
+            if app_q && app.frame_heard(f) {
+                crate::chan::TERM_WAKE.signal(());
+            }
+            // SAT-14.3: heard through a satellite, as with no callsign set (APRS-8): heard and in Traffic, never acked,
+            // answered, digipeated or replied to (nothing heard there keys the radio later on the APRS frequency)
+            let rx = extra.aprs.receive(f, now_s, app.aprs_rx_call().as_bytes(), &extra.cfg());
             if let Some(n) = fx {
                 extra.aprs.note_fx25(f, n);
             }
@@ -269,7 +301,7 @@ impl Aprs {
                     }
                     Clear::GiveUp => {
                         let w = what.as_bytes();
-                        transmit::not_sent(app, w, b"channel busy");
+                        transmit::not_sent(app, name(what, app_q, kiss_on), b"channel busy");
                         store.log(&log_event(app.aprs_freq(), w, b"not sent: channel busy"));
                         self.tx = Tx::Idle;
                     }
@@ -312,7 +344,7 @@ impl Aprs {
                     // and our own frames logged, as a frame the channel kept busy is; never counted as sent
                     transmit::data_unkey(app, SLOT_C);
                     let why = transmit::short(why).as_bytes();
-                    transmit::not_sent(app, what.as_bytes(), why);
+                    transmit::not_sent(app, name(what, app_q, kiss_on), why);
                     if what == "KISS" {
                         self.kiss_q.drop_front(); // as a frame refused always was: the client resends as it sees fit
                         kiss_log(|b| {
@@ -352,16 +384,16 @@ impl Aprs {
             // sees fit), so it neither waits for ever nor holds back the frames after it.
             // TX-51.3 (HF-7): one that waited out a paused mode is refused with the reason.
             // KISS-14: the next frame then has its own 5 s.
-            Tx::Idle if kiss_on && self.kiss_at.is_some_and(|t| now_ms.wrapping_sub(t) >= CLEAR_WAIT_MS) => {
+            Tx::Idle if (kiss_on || app_q) && self.kiss_at.is_some_and(|t| now_ms.wrapping_sub(t) >= CLEAR_WAIT_MS) => {
                 self.kiss_q.drop_front();
                 self.kiss_at = None;
                 kiss_log(|b| b.push(b"kiss: not sent: no clear moment in 5 s"));
                 if let Some(why) = app.auto_tx_pause() {
-                    transmit::not_sent(app, b"KISS", why.as_bytes());
+                    transmit::not_sent(app, name("KISS", app_q, kiss_on), why.as_bytes());
                 }
             }
             // TX-51.3: and while automatic transmissions are paused it just waits (within KISS-13's 5 s).
-            Tx::Idle if kiss_on && !self.kiss_q.is_empty() && !app.tx_busy() && !paused => {
+            Tx::Idle if (kiss_on || app_q) && !self.kiss_q.is_empty() && !app.tx_busy() && !paused => {
                 let busy = live.slots[SLOT_C as usize].carrier; // SQL-13.1
                 let r = self.random();
                 // KISS-14: the frames stay queued until the key-up: those that come meanwhile go with them. KISS
@@ -419,6 +451,16 @@ impl Aprs {
 /// became of it.
 fn kiss_log(f: impl FnOnce(&mut Buf<96>)) {
     crate::bringup::linef(f);
+}
+
+/// LINK-83: what the screens call the frame that failed — KISS's client, or the app over the link, whose frames ride
+/// the same queue.
+fn name(what: &'static str, app_q: bool, kiss_on: bool) -> &'static [u8] {
+    if what == "KISS" && app_q && !kiss_on {
+        b"Hybrid"
+    } else {
+        what.as_bytes()
+    }
 }
 
 fn log_event(freq: ferrite_core::freq::Freq10, name: &[u8], text: &[u8]) -> Event {

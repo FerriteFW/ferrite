@@ -183,10 +183,17 @@ fn ram_is_small() {
     // (APRS-15.4: 2 bytes) and smart beaconing's preset and values (APRS-24.2: 8 bytes), 16 with padding, to 2528;
     // 0 7 3 5's Auto (the RM-08's drive view: moving or not, and since when, 4 bytes) and Speaker mic gain in the
     // settings (VOX-15.4: 1 byte), 8 with padding, to 2536; the help card's page in a split help (HELP-3: Ferrite
-    // XL's 16 px help over pages, 1 byte), 8 with padding, to 2544
+    // XL's 16 px help over pages, 1 byte), 8 with padding, to 2544; the message card's message and its wait for
+    // home (APRS-6.6: the sender, 10 bytes, the text, 67, and a flag), 80 with padding, to 2624; each VFO's mode per
+    // band (VFO-1.1: 4 bytes a slot), 16 with padding, to 2640; Hybrid mode's AX.25 frames (LINK-83: one frame each
+    // way, 328 bytes each, with its length and which frame it is), 680, to 3320; the callsign last logged from CW and
+    // when (DEC-25.3: a hash and a time, 8), to 3328; each VFO's step per band, kept until power off (VFO-1.2: 4 bytes
+    // a slot), 16 with padding, to 3344
     // The RM-08's Bluetooth group (`bt-audio`): the module's state and the ten devices a search found (352 bytes).
     // The RM-08's keys: when home was last left, for short EXIT's A/B on a settled home (4 bytes), 8 with padding.
-    let most = 2544 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 8 } else { 0 };
+    // Fox hunt (MENU 0 4 7): its history (one byte a graph column, 224) and the rest (the column filling, the peak,
+    // the level now, two times: 13): 240 with padding.
+    let most = 2664 + 680 + 240 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 8 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -752,7 +759,7 @@ fn every_destination_draws() {
         }
     }
     let ids: std::collections::BTreeSet<_> = ALL.iter().map(|d| d.info().2).collect();
-    assert_eq!(ids.len(), 71, "one inventory ID per destination (B27 FTX; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
+    assert_eq!(ids.len(), 72, "one inventory ID per destination (FTX B28: MENU 0 4 9; B27 fox hunt: MENU 0 4 7; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
 }
 
 mod group_a;
@@ -998,6 +1005,10 @@ fn fonts_have_every_character_the_ui_draws() {
         ("screens/alert.rs", include_str!("screens/alert.rs")),
         ("ui/rt950/alert.rs", include_str!("ui/rt950/alert.rs")),
         ("ui/rm08/alert.rs", include_str!("ui/rm08/alert.rs")),
+        ("screens/msgcard.rs", include_str!("screens/msgcard.rs")),
+        ("ui/rt950/msgcard.rs", include_str!("ui/rt950/msgcard.rs")),
+        ("ui/rm08/msgcard.rs", include_str!("ui/rm08/msgcard.rs")),
+        ("ui/rt950xl/msgcard.rs", include_str!("ui/rt950xl/msgcard.rs")),
         ("settings.rs", include_str!("settings.rs")),
         ("slot.rs", include_str!("slot.rs")),
         ("chan.rs", include_str!("chan.rs")),
@@ -1138,6 +1149,8 @@ mod lights;
 mod wired;
 /// Low Power Mode (PWR-24).
 mod lpm;
+/// A VFO's mode per band (VFO-1.1).
+mod vfo_band_mode;
 mod aprs;
 mod aprs_card;
 /// Narrow AM and the 8.33 kHz grid (VFO-4.2, VFO-18.1).
@@ -1171,7 +1184,7 @@ mod aprs_text;
 mod sat;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
-/// FTX receive (MENU 0 4 6).
+/// FTX receive (MENU 0 4 9).
 mod ftx;
 /// The satellite link's pure frequency and Doppler math.
 mod ftx_sat;

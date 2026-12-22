@@ -163,7 +163,7 @@ impl Radio {
         {
             // RS-44's FT4 key-up waits for its frame start in the shared `Armed` state (its due time already wakes
             // the main loop), then this takes it before `ftx_tx_step` would run FT8's own half-duplex begin. That
-            // step's Sending branch ticks the sequencer itself, so only a non-FT4 key-up ticks it here (never twice).
+            // step's Gfsk branch ticks the sequencer itself, so only a non-FT4 key-up ticks it here (never twice).
             if let Some(FtxTxRun::Armed { slot_t0_us, due_us, tx_f, audio_hz, pa, power, region, extend, proto, duplex }) = self.ftx_tx {
                 // Only a satellite (full-duplex) key-up is ours: a ground half-duplex `Armed` left in the
                 // shared slot must not be keyed through `sat_ft4_begin` (ftx.rs's own guard is the backstop).
@@ -230,7 +230,7 @@ impl Radio {
         let Some(r) = self.sat.as_mut() else { return };
         r.up = f;
         #[cfg(feature = "tx")]
-        if matches!(self.ftx_tx, Some(FtxTxRun::Sending { .. } | FtxTxRun::Carrier { .. })) {
+        if matches!(self.ftx_tx, Some(FtxTxRun::Gfsk { .. } | FtxTxRun::Carrier { .. })) {
             // RS-44's per-symbol loop or the fixed-frequency carrier window owns REG_38/39 now; a raw retune here
             // would overwrite it. RS-44's uplink frequency comes from `TxPlan.tx` (`sat_ftx_tx`), not from `r.up`,
             // so skipping the retune loses nothing the frame needs.
@@ -526,7 +526,7 @@ impl Radio {
         };
         let now_us = Instant::now().as_micros();
         let elapsed_us = now_us.saturating_sub(slot_t0_us);
-        let Some((k0, next_edge_us)) = proto.start(elapsed_us) else {
+        let Some((k0, _)) = proto.start(elapsed_us) else {
             self.ftx_tx = None;
             self.sat_miss(SatTxMiss::Late);
             return;
@@ -541,24 +541,27 @@ impl Radio {
             return self.sat_refuse(Refusal::Locked);
         }
         // The same dial model as FT8: the calibrated dial word times 10 kHz plus the audio base in Hz times 1 kHz.
-        // `TxPlan.tx` is the uplink (SAT-8's coarse Doppler included) and `audio_hz` is the audio offset inside it,
-        // so one symbol's carrier is `symbol_mhz(base_mhz, tone, offset)`.
+        // `TxPlan.tx` is the uplink (SAT-8's coarse Doppler included) and `audio_hz` is the audio offset inside it:
+        // the carrier is that base, and the tones are an offset from it.
         let dial = self.tx.cal.map_or(tx_f, |c| c.tx_word(tx_f));
         let base_mhz = u64::from(dial) * 10_000 + u64::from(audio_hz) * 1_000;
         let base_3b = self.tx.reg3b[n as usize];
         self.tx.vernier.clear();
-        let (d_start, d_rate, d_accel) = self.tx.ftx_doppler;
-        let tone0 = proto.unpack_tone(&self.tx.ftx_tones, k0 as usize);
-        let offset0 = proto.offset_mhz(k0 as usize, slot_t0_us, d_start, d_rate, d_accel);
-        let first_tune = self.tx.vernier.get(ferrite_core::ftx_ft4::symbol_mhz(base_mhz, tone0, offset0), base_3b);
+        let Some(gm) = self.ftx_gfsk_start(proto, k0 as usize, base_mhz, base_3b, slot_t0_us) else {
+            log(b"sat gfsk span too wide", 0);
+            self.ftx_tx = None;
+            self.sat_miss(SatTxMiss::NotSent);
+            return;
+        };
+        let first_tune = gm.carriers[0].tune;
 
         crate::chan::RF_STATE.fetch_or(crate::chan::RF_BUSY_KEYED, core::sync::atomic::Ordering::Relaxed);
         crate::tasks::gps::pb10_low_now();
         self.ldo_on(n);
         self.tuned[n as usize] = Some((SAT_SLOT, tx_f));
-        self.tx.narrow = true;
+        self.tx.narrow = false; // GFSK keys wide (the sub-tone step is a wide-channel figure)
         self.tx_take(n); // TX-49.2: DTMF detection, SAME or the pager on the uplink's chip off
-        radio_chip::tx_vernier_setup(&mut self.chip(n), first_tune);
+        let saved = radio_chip::tx_cdcss_setup(&mut self.chip(n), first_tune, gm.last_m);
         self.rx_set[n as usize] = None; // SQL-18.10: the next receive tune is the full one
         self.tx.data = Some(power);
         self.tx.pa = pa;
@@ -569,6 +572,7 @@ impl Radio {
         let req = self.sat_ft4_req(tx_f, r.down, region, extend, power);
         let mut st = Steps::default();
         if let Err(why) = self.tx.seq.key_fd(&req, &mut self.path, now_ms() as u32, &mut st) {
+            self.ftx_sub_tone_end(n, saved);
             self.unkeyed();
             return self.sat_refuse(why);
         }
@@ -577,22 +581,32 @@ impl Radio {
             let mut st = Steps::default();
             self.tx.seq.safe(&mut self.path, now_ms() as u32, &mut st);
             self.run(&st).await;
+            self.ftx_sub_tone_end(n, saved);
+            self.unkeyed();
+            return self.sat_refuse(Refusal::Locked);
+        }
+        if !self.ftx_sub_tone_ok(n, gm.last_m) {
+            log(b"sat gfsk read-back wrong", 0);
+            let mut st = Steps::default();
+            self.tx.seq.safe(&mut self.path, now_ms() as u32, &mut st);
+            self.run(&st).await;
+            self.ftx_sub_tone_end(n, saved);
             self.unkeyed();
             return self.sat_refuse(Refusal::Locked);
         }
         self.tx.chip = Some(n);
         self.live.tx.keyed = true;
-        self.ftx_tx = Some(FtxTxRun::Sending {
+        let mut g = gm;
+        g.saved = Some(saved);
+        self.ftx_tx = Some(FtxTxRun::Gfsk {
             slot_t0_us,
             base_mhz,
             frame_start_us,
-            due_us: slot_t0_us + next_edge_us,
+            due_us: slot_t0_us + frame_start_us + (g.step as u64 + 1) * ferrite_core::ftx_gfsk::UPD_US,
             chip: n,
-            next_sym: k0 + 1,
             proto,
             duplex: true,
-            sw: None,
-            relock: None,
+            g,
         });
         log(b"sat ft4 key sym ", k0 as u32);
     }

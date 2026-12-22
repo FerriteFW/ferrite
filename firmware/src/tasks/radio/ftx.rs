@@ -1,9 +1,9 @@
-//! FT8 receive and minimal pure-carrier Vernier 8-FSK transmit (MENU 0 4 6).
+//! FT8 receive and GFSK transmit on the BK4829's sub-tone path (MENU 0 4 6).
 //!
 //! Receive: below 24 MHz the SI4732 in SSB with a 3 kHz audio bandwidth, from 24 MHz the BK4829 in zero-IF.
-//! Transmit (`tx` build): pure carrier (`Source::Tones` with tone generators and mic off) stepped across 79
-//! FT8 symbols via `Bk4829::tx_set_freq_mhz`, starting within `0..5.0 s` of the UTC slot and ending at `13.14 s`,
-//! then restoring `REG_3B` and returning to the dial receive path.
+//! Transmit (`tx` build): one fixed carrier, the tones a sub-Hz offset from it ([`ferrite_core::ftx_gfsk`]),
+//! starting within `0..5.0 s` of the UTC slot and ending at `13.14 s`, then restoring `REG_3B` and returning to
+//! the dial receive path.
 
 use super::*;
 #[cfg(feature = "tx")]
@@ -26,42 +26,43 @@ pub(super) struct FtxOn {
     si: bool,
 }
 
-/// The worst-case number of crystal-trim candidates in one Vernier search ([`bk4829::MAX_XTAL_TRIM`] + 1).
-#[cfg(feature = "tx")]
-const FTX_SOLVE_MAX: u16 = bk4829::vernier::MAX_XTAL_TRIM + 1;
-/// With PA lag, the actual VCO relock is deferred this far beyond the nominal relock point. The PA ramps are
-/// untouched: the ramp may already be rising/up when the registers are written and bit 15 is pulsed.
-#[cfg(feature = "tx")]
-const FTX_RELOCK_DELAY_US: u64 = 6_000;
-
+/// One carrier of a GFSK frame: the update it starts at, its solved registers, and the symbols it sends.
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy)]
-pub(super) struct FtxSwitch {
-    mhz: u64,
-    base_3b: u16,
-    job: Option<bk4829::VernierJob>,
-    tune: Option<bk4829::VernierTune>,
-    /// Ramp step, `0..=FTX_FADE_STEPS` (`FTX_FADE_STEPS` = the end of the ramp).
-    step: u8,
-    /// False: falling from the keyed PA level to 0; true: rising back to it.
-    up: bool,
-    /// Start of the current ramp (0.5 ms per step).
-    t0_us: u64,
-    base_pa: u8,
+pub(super) struct FtxCarrier {
+    /// The first update on this carrier, counted from the frame's start.
+    pub(super) first_step: u16,
+    /// The PLL word and crystal trim for [`ferrite_core::ftx_gfsk::Slice::carrier_mhz`].
+    pub(super) tune: bk4829::VernierTune,
+    /// The carrier's share of the frame.
+    pub(super) slice: ferrite_core::ftx_gfsk::Slice,
 }
 
-/// A deferred symbol-switch relock: the PA ramp runs untouched, while `set_vernier` and the bit-15 pulse happen
-/// `FTX_RELOCK_DELAY_US` after the nominal relock point.
+/// A GFSK frame on the air: the update last written, the carriers it is cut into, and what the sub-tone set-up
+/// has to put back at the unkey.
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy)]
-pub(super) struct FtxRelock {
-    chip: u8,
-    tune: bk4829::VernierTune,
-    due_us: u64,
+pub(super) struct FtxGm {
+    /// The last update written, and its mantissa: an update that leaves the mantissa alone writes nothing.
+    pub(super) step: u16,
+    pub(super) last_m: u8,
+    /// The carriers in order, and the one on air.
+    pub(super) carriers: [FtxCarrier; ferrite_core::ftx_gfsk::MAX_SLICES],
+    pub(super) len: u8,
+    pub(super) cur: u8,
+    /// What [`radio_chip::tx_cdcss_setup`] saved, once the set-up has run.
+    pub(super) saved: Option<radio_chip::SubToneSaved>,
+    /// The last `tx_tick` (ms): the 10 ms housekeeping runs between the 2 ms updates, not at each one.
+    pub(super) tick_ms: u32,
+    /// Mantissa writes so far, for the log.
+    pub(super) writes: u32,
 }
 
+// The GFSK variant carries the frame's solved carriers, so a re-lock at a symbol boundary is two register writes
+// and no search; the enum is one field of the Radio task's state.
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum FtxTxRun {
     /// Waiting until `slot_t0_us + 500_000` (`+0.5 s`) before keying the PA.
     Armed {
@@ -85,39 +86,27 @@ pub(super) enum FtxTxRun {
         /// Power level 2 (High): `key_chip` sets REG_36 to its High bias (0x7F).
         high: bool,
     },
-    /// Carrier on air: `next_sym` (`1..=tones`) fires at `due_us`; the last unkeys at the frame end.
-    Sending {
-        slot_t0_us: u64,
-        base_mhz: u64,
-        /// The frame's start from the slot boundary: nominal for FT8 even when late (its grid does not move), the
-        /// actual start for FT4.
-        frame_start_us: u64,
-        due_us: u64,
-        chip: u8,
-        next_sym: u8,
-        proto: FtxProto,
-        duplex: bool,
-        /// Active PA dip / rise, if a symbol transition is under way.
-        sw: Option<FtxSwitch>,
-        /// A symbol-switch relock deferred behind the PA ramp.
-        relock: Option<FtxRelock>,
-    },
     /// Satellite pulsed carrier (`SatCarrier`): fixed frequency for the window, `sat_unkey` at `end_us`.
     Carrier {
         chip: u8,
         end_us: u64,
     },
-}
-
-/// `base_mhz` shifted by a signed Doppler offset, floored at 0 (the offset is added on its own, never to a step).
-#[cfg(feature = "tx")]
-fn shifted_mhz(base_mhz: u64, offset_mhz: i32) -> u64 {
-    let f = base_mhz as i64 + i64::from(offset_mhz);
-    if f <= 0 {
-        0
-    } else {
-        f as u64
-    }
+    /// GFSK on the sub-tone path (the method from Matt, NQ6N; [`ferrite_core::ftx_gfsk`]): the carrier stays
+    /// where it was keyed and `REG_40`'s mantissa follows the shaped tone every
+    /// [`ferrite_core::ftx_gfsk::UPD_US`]. A frame cut into several carriers re-locks the PLL at the symbol
+    /// boundary where the next one takes over.
+    Gfsk {
+        slot_t0_us: u64,
+        /// The frame's base frequency in millihertz: tone 0's, before Doppler.
+        base_mhz: u64,
+        frame_start_us: u64,
+        /// The next update's time.
+        due_us: u64,
+        chip: u8,
+        proto: FtxProto,
+        duplex: bool,
+        g: FtxGm,
+    },
 }
 
 impl Radio {
@@ -373,23 +362,8 @@ impl Radio {
     pub(super) fn ftx_tx_due_us(&self) -> Option<u64> {
         match self.ftx_tx {
             Some(FtxTxRun::Armed { due_us, .. }) => Some(due_us),
-            Some(FtxTxRun::Sending { due_us, next_sym, proto, sw, relock, .. }) => {
-                let fade = ferrite_core::txseq::FTX_FADE_STEPS;
-                let mut next = u64::MAX;
-                if let Some(r) = relock {
-                    next = next.min(r.due_us);
-                }
-                if let Some(s) = sw {
-                    let step = s.step.saturating_add(1).min(fade);
-                    next = next.min(s.t0_us + u64::from(step) * ferrite_core::txseq::PA_COS_STEP_US);
-                } else if next_sym as usize >= proto.tones() {
-                    next = next.min(due_us);
-                } else {
-                    next = next.min(due_us.saturating_sub(u64::from(fade) * ferrite_core::txseq::PA_COS_STEP_US));
-                }
-                (next != u64::MAX).then_some(next)
-            }
             Some(FtxTxRun::Carrier { end_us, .. }) => Some(end_us),
+            Some(FtxTxRun::Gfsk { due_us, .. }) => Some(due_us),
             _ => None,
         }
     }
@@ -415,7 +389,12 @@ impl Radio {
         // after this always has a zero offset.
         self.tx.ftx_proto = FtxProto::Ft8;
         self.tx.ftx_doppler = (0, 0, 0);
-        if let Some(FtxTxRun::Keying { chip, .. } | FtxTxRun::Sending { chip, .. } | FtxTxRun::Carrier { chip, .. }) = was {
+        if let Some(FtxTxRun::Gfsk { chip, g, .. }) = &was {
+            if let (Some(saved), true) = (g.saved, self.has(*chip)) {
+                radio_chip::tx_cdcss_end(&mut self.chip(*chip), &saved);
+            }
+        }
+        if let Some(FtxTxRun::Keying { chip, .. } | FtxTxRun::Carrier { chip, .. } | FtxTxRun::Gfsk { chip, .. }) = was {
             if self.has(chip) {
                 let base_3b = self.tx.reg3b[chip as usize];
                 self.chip(chip).set_xtal(base_3b);
@@ -534,7 +513,7 @@ impl Radio {
 
         let now_us = Instant::now().as_micros();
         let elapsed_us = now_us.saturating_sub(slot_t0_us);
-        let Some((k0, next_edge_us)) = proto.start(elapsed_us) else {
+        let Some((k0, _)) = proto.start(elapsed_us) else {
             self.ftx_tx = None;
             self.ftx_restore_after_tx().await;
             return;
@@ -550,10 +529,14 @@ impl Radio {
         let base_mhz = u64::from(dial_trimmed) * 10_000 + u64::from(audio_hz) * 1_000;
         let base_3b = self.tx.reg3b[n as usize];
         self.tx.vernier.clear();
-        let (d_start, d_rate, d_accel) = self.tx.ftx_doppler;
-        let tone0 = proto.unpack_tone(&self.tx.ftx_tones, k0 as usize);
-        let offset0 = proto.offset_mhz(k0 as usize, slot_t0_us, d_start, d_rate, d_accel);
-        let first_tune = self.tx.vernier.get(shifted_mhz(base_mhz + u64::from(tone0) * proto.step_mhz(), offset0), base_3b);
+        // The carrier stays at the base frequency and the tones are an offset from it.
+        let Some(gm) = self.ftx_gfsk_start(proto, k0 as usize, base_mhz, base_3b, slot_t0_us) else {
+            log(b"ftx gfsk span too wide", 0);
+            self.ftx_tx = None;
+            self.ftx_restore_after_tx().await;
+            return self.refuse(0, Refusal::Locked);
+        };
+        let first_tune = gm.carriers[0].tune;
 
         crate::chan::RF_STATE.fetch_or(crate::chan::RF_BUSY_KEYED, core::sync::atomic::Ordering::Relaxed);
         crate::tasks::gps::pb10_low_now();
@@ -563,9 +546,11 @@ impl Radio {
         self.tune_chip(n ^ 1, None).await;
         self.tuned[n as usize] = Some((FT8_TUNED, tx_f));
         self.ldo_on(n);
-        self.tx.narrow = true;
+        // GFSK keys wide: the sub-tone step in `ftx_gfsk::SLOPE_1E4` is a wide-channel figure, and narrow FM
+        // halves the deviation.
+        self.tx.narrow = false;
         self.tx_take(n);
-        radio_chip::tx_vernier_setup(&mut self.chip(n), first_tune);
+        let saved = radio_chip::tx_cdcss_setup(&mut self.chip(n), first_tune, gm.last_m);
         self.rx_set[n as usize] = None;
         self.tx.data = Some(0);
         self.tx.pa = pa;
@@ -585,6 +570,7 @@ impl Radio {
         self.ftx_tx = Some(FtxTxRun::Keying { chip: n, expect: first_tune, high: power.min(2) == 2 });
         let mut st = Steps::default();
         if let Err(r) = self.tx.seq.key(&req, &mut self.path, now_ms() as u32, &mut st) {
+            self.ftx_sub_tone_end(n, saved);
             self.unkeyed();
             self.ftx_restore_after_tx().await;
             return self.refuse(0, r);
@@ -595,6 +581,17 @@ impl Radio {
             let mut st = Steps::default();
             self.tx.seq.safe(&mut self.path, now_ms() as u32, &mut st);
             self.run(&st).await;
+            self.ftx_sub_tone_end(n, saved);
+            self.unkeyed();
+            self.ftx_restore_after_tx().await;
+            return self.refuse(0, Refusal::Locked);
+        }
+        if !self.ftx_sub_tone_ok(n, gm.last_m) {
+            log(b"ftx gfsk read-back wrong", 0);
+            let mut st = Steps::default();
+            self.tx.seq.safe(&mut self.path, now_ms() as u32, &mut st);
+            self.run(&st).await;
+            self.ftx_sub_tone_end(n, saved);
             self.unkeyed();
             self.ftx_restore_after_tx().await;
             return self.refuse(0, Refusal::Locked);
@@ -603,19 +600,51 @@ impl Radio {
         self.tx.chip = Some(n);
         // Half duplex only (`duplex: false`): satellite FT4's key-up does not mark the waterfall.
         crate::tasks::ftxwf::tx_keyed(audio_hz, power);
-        self.ftx_tx = Some(FtxTxRun::Sending {
+        let mut g = gm;
+        g.saved = Some(saved);
+        self.ftx_tx = Some(FtxTxRun::Gfsk {
             slot_t0_us,
             base_mhz,
             frame_start_us,
-            due_us: slot_t0_us + next_edge_us,
+            due_us: slot_t0_us + frame_start_us + (g.step as u64 + 1) * ferrite_core::ftx_gfsk::UPD_US,
             chip: n,
-            next_sym: k0 + 1,
             proto,
             duplex: false,
-            sw: None,
-            relock: None,
+            g,
         });
         self.ftx_report();
+    }
+
+    /// The GFSK state for a frame starting at symbol `k0` on `base_mhz` (tone 0's frequency): its carriers
+    /// predicted and solved, and the mantissa its first update writes. `None` when the frame's tones do not fit
+    /// [`ferrite_core::ftx_gfsk::MAX_SLICES`] carriers.
+    pub(super) fn ftx_gfsk_start(&mut self, proto: FtxProto, k0: usize, base_mhz: u64, base_3b: u16, slot_t0_us: u64) -> Option<FtxGm> {
+        use ferrite_core::ftx_gfsk::{self, Doppler};
+        let (d_start, d_rate, d_accel) = self.tx.ftx_doppler;
+        let d = Doppler { slot_t0_us, start_chz: d_start, rate_chz_s: d_rate, accel_chz_s2: d_accel };
+        let plan = ftx_gfsk::plan(&self.tx.ftx_tones, proto, k0, base_mhz, &d, ftx_gfsk::SLOPE_1E4)?;
+        let upd = ftx_gfsk::upd_per_sym(proto);
+        let mut carriers = [FtxCarrier { first_step: 0, tune: bk4829::vernier_solve(0, base_3b), slice: plan.slices[0] }; ftx_gfsk::MAX_SLICES];
+        for (c, s) in carriers.iter_mut().zip(plan.slices[..plan.len].iter()) {
+            // Every carrier is solved now, so a re-lock at a symbol boundary is two register writes and no search.
+            *c = FtxCarrier { first_step: (s.start as usize * upd) as u16, tune: self.tx.vernier.get(s.carrier_mhz.max(0) as u64, base_3b), slice: *s };
+        }
+        let first = k0 * upd;
+        let extra = proto.offset_mhz(k0, slot_t0_us, d_start, d_rate, d_accel);
+        let m = ftx_gfsk::m_at(&self.tx.ftx_tones, proto, first, base_mhz, &carriers[0].slice, extra, ftx_gfsk::SLOPE_1E4);
+        Some(FtxGm { step: first as u16, last_m: m, carriers, len: plan.len as u8, cur: 0, saved: None, tick_ms: now_ms() as u32, writes: 0 })
+    }
+
+    /// A key-up that fails after the sub-tone set-up: its registers back, then the unkey.
+    pub(super) fn ftx_sub_tone_end(&mut self, n: u8, saved: radio_chip::SubToneSaved) {
+        if self.has(n) {
+            radio_chip::tx_cdcss_end(&mut self.chip(n), &saved);
+        }
+    }
+
+    /// TX-7 for the sub-tone path: the chip holds the mantissa and the sub-tone word the set-up wrote.
+    pub(super) fn ftx_sub_tone_ok(&mut self, n: u8, m: u8) -> bool {
+        self.has(n) && radio_chip::tx_cdcss_check(&mut self.chip(n), m)
     }
 
     pub(super) async fn ftx_tx_step(&mut self) -> bool {
@@ -625,7 +654,7 @@ impl Radio {
             FtxTxRun::Armed { slot_t0_us, due_us, tx_f, audio_hz, pa, power, region, extend, proto, .. } => {
                 // The satellite mode's FT4 frame waits in this same `Armed`; its due time is taken only by
                 // `sat_tick`'s check (which keys it full duplex in `sat_ft4_begin`). Here the step owns
-                // `Sending` and `Keying` only: beginning it as FT8 would key half duplex (`ftx_tx_begin`),
+                // `Gfsk` and `Keying` only: beginning it as FT8 would key half duplex (`ftx_tx_begin`),
                 // and with no `self.ftx` it would drop the frame instead.
                 if self.sat.is_some() {
                     return true;
@@ -650,35 +679,62 @@ impl Radio {
                 }
                 true
             }
-            FtxTxRun::Sending { slot_t0_us, base_mhz, frame_start_us, mut due_us, chip, mut next_sym, proto, duplex, mut sw, mut relock } => {
-                // The 0.5 ms ramp ticks skip `tx_tick`: its meter read and battery check are for the 10 ms tick, and
-                // would crowd out the PA step and the solver slice.
-                if sw.is_none() {
-                    self.tx_tick(now_ms() as u32).await;
+            // `due_us` is the wake time the last turn stored; this one works it out again from the clock.
+            FtxTxRun::Gfsk { slot_t0_us, base_mhz, frame_start_us, due_us: _, chip, proto, duplex, mut g } => {
+                // The 2 ms updates skip `tx_tick`: its meter read and battery check are for the 10 ms tick, and
+                // would crowd out the mantissa write.
+                let now = now_ms() as u32;
+                if now.wrapping_sub(g.tick_ms) >= 10 {
+                    g.tick_ms = now;
+                    self.tx_tick(now).await;
                 }
                 if self.path.keyed().is_none() || self.ftx_tx.is_none() {
                     self.ftx_restore_after_tx().await;
                     return true;
                 }
                 let now_us = Instant::now().as_micros();
-                if let Some(r) = relock {
-                    if now_us >= r.due_us {
-                        if self.has(r.chip) {
-                            let mut bk = self.chip(r.chip);
-                            bk.set_vernier(r.tune);
-                            bk.tx_relock_bit15();
-                        }
-                        relock = None;
+                let upd = ferrite_core::ftx_gfsk::upd_per_sym(proto);
+                let total = proto.tones() * upd;
+                let t0 = slot_t0_us + frame_start_us;
+                // The update on air now by the clock: a late turn writes the tone of this moment, not one the
+                // frame has passed.
+                let step = ((now_us.saturating_sub(t0)) / ferrite_core::ftx_gfsk::UPD_US).min(total as u64) as usize;
+                // The next carrier takes over at this symbol boundary, the PLL re-locking to it at once.
+                while (g.cur as usize) + 1 < g.len as usize && step >= g.carriers[g.cur as usize + 1].first_step as usize {
+                    g.cur += 1;
+                    let tune = g.carriers[g.cur as usize].tune;
+                    if self.has(chip) {
+                        let mut bk = self.chip(chip);
+                        bk.set_vernier(tune);
+                        bk.tx_relock_bit15();
                     }
+                    log(b"ftx gfsk relock ", g.cur as u32);
                 }
-                let base_3b = self.tx.reg3b[chip as usize];
+                // Past the last update: write it if this turn is the first to get there, then wait for the end
+                // of the last symbol.
+                let last = if step < total { step } else { total - 1 };
+                let slice = g.carriers[g.cur as usize].slice;
                 let (d_start, d_rate, d_accel) = self.tx.ftx_doppler;
-                let fade = ferrite_core::txseq::FTX_FADE_STEPS;
-                let dip_us = u64::from(fade) * ferrite_core::txseq::PA_COS_STEP_US;
-                let slice = (FTX_SOLVE_MAX + u16::from(fade) - 1) / u16::from(fade);
-                if sw.is_none() && next_sym as usize >= proto.tones() {
-                    if now_us >= due_us {
-                        log(b"ftx tx done", 0);
+                let sym = last / upd;
+                let extra = proto.offset_mhz(sym, slot_t0_us, d_start, d_rate, d_accel);
+                let m = ferrite_core::ftx_gfsk::m_at(&self.tx.ftx_tones, proto, last, base_mhz, &slice, extra, ferrite_core::ftx_gfsk::SLOPE_1E4);
+                if step < total || g.step as usize != last {
+                    if !duplex && sym != g.step as usize / upd {
+                        crate::tasks::ftxwf::tx_tick();
+                    }
+                    if m != g.last_m && self.has(chip) {
+                        radio_chip::tx_cdcss_set_m(&mut self.chip(chip), m);
+                        g.last_m = m;
+                        g.writes += 1;
+                    }
+                    g.step = last as u16;
+                }
+                let due_us = if step < total {
+                    t0 + (last as u64 + 1) * ferrite_core::ftx_gfsk::UPD_US
+                } else {
+                    let end_us = t0 + total as u64 * ferrite_core::ftx_gfsk::UPD_US;
+                    if now_us >= end_us {
+                        log(b"ftx gfsk done ", g.writes);
                         self.ftx_tx_done = self.ftx_tx_done.wrapping_add(1);
                         if duplex {
                             self.sat_unkey().await;
@@ -687,93 +743,9 @@ impl Radio {
                         }
                         return true;
                     }
-                    self.ftx_tx = Some(FtxTxRun::Sending { slot_t0_us, base_mhz, frame_start_us, due_us, chip, next_sym, proto, duplex, sw: None, relock });
-                    self.ftx_report();
-                    return true;
-                }
-                if sw.is_none() {
-                    let start_us = due_us.saturating_sub(dip_us);
-                    if now_us < start_us {
-                        self.ftx_tx = Some(FtxTxRun::Sending { slot_t0_us, base_mhz, frame_start_us, due_us, chip, next_sym, proto, duplex, sw: None, relock });
-                        self.ftx_report();
-                        return true;
-                    }
-                    let tone = proto.unpack_tone(&self.tx.ftx_tones, next_sym as usize);
-                    let offset = proto.offset_mhz(next_sym as usize, slot_t0_us, d_start, d_rate, d_accel);
-                    let mhz = shifted_mhz(base_mhz + u64::from(tone) * proto.step_mhz(), offset);
-                    let (job, tune) = match self.tx.vernier.peek(mhz, base_3b) {
-                        Some(t) => (None, Some(t)),
-                        None => (Some(bk4829::VernierJob::new(mhz, base_3b)), None),
-                    };
-                    let mut s = FtxSwitch { mhz, base_3b, job, tune, step: 0, up: false, t0_us: now_us, base_pa: self.tx.pa };
-                    if s.tune.is_none() {
-                        if let Some(t) = s.job.as_mut().and_then(|j| j.step(slice)) {
-                            s.tune = Some(t);
-                            self.tx.vernier.insert(s.mhz, s.base_3b, t);
-                        }
-                    }
-                    crate::hal::pa::set_cos(s.base_pa, 0, fade, false);
-                    sw = Some(s);
-                    self.ftx_tx = Some(FtxTxRun::Sending { slot_t0_us, base_mhz, frame_start_us, due_us, chip, next_sym, proto, duplex, sw, relock });
-                    self.ftx_report();
-                    return true;
-                }
-                let mut s = sw.unwrap();
-                if s.tune.is_none() {
-                    if let Some(t) = s.job.as_mut().and_then(|j| j.step(slice)) {
-                        s.tune = Some(t);
-                        self.tx.vernier.insert(s.mhz, s.base_3b, t);
-                    }
-                }
-                let elapsed = now_us.saturating_sub(s.t0_us);
-                let target = ((elapsed / ferrite_core::txseq::PA_COS_STEP_US) as u8).min(fade);
-                if !s.up {
-                    if target > s.step {
-                        s.step = target;
-                        crate::hal::pa::set_cos(s.base_pa, s.step, fade, false);
-                    }
-                    if s.step >= fade || now_us >= s.t0_us + dip_us {
-                        crate::hal::pa::set_cos(s.base_pa, fade, fade, false);
-                        let tune = if let Some(t) = s.tune {
-                            t
-                        } else {
-                            let mut job = s.job.take().unwrap_or_else(|| bk4829::VernierJob::new(s.mhz, s.base_3b));
-                            let t = job.step(u16::MAX).unwrap_or_else(|| bk4829::vernier_solve(s.mhz, s.base_3b));
-                            self.tx.vernier.insert(s.mhz, s.base_3b, t);
-                            t
-                        };
-                        // Keep the PA ramp unchanged; only the register write and bit-15 relock move 6 ms later
-                        // (the PA may already be rising/up by then under PA lag).
-                        relock = Some(FtxRelock {
-                            chip,
-                            tune,
-                            due_us: Instant::now().as_micros() + FTX_RELOCK_DELAY_US,
-                        });
-                        if !duplex {
-                            crate::tasks::ftxwf::tx_tick();
-                        }
-                        next_sym += 1;
-                        due_us = slot_t0_us + frame_start_us + u64::from(next_sym) * proto.sym_us();
-                        s.up = true;
-                        s.step = 0;
-                        s.t0_us = Instant::now().as_micros();
-                        s.job = None;
-                        s.tune = None;
-                    }
-                    sw = Some(s);
-                } else {
-                    if target > s.step {
-                        s.step = target;
-                        crate::hal::pa::set_cos(s.base_pa, s.step, fade, true);
-                    }
-                    if s.step >= fade || now_us >= s.t0_us + dip_us {
-                        crate::hal::pa::set_cos(s.base_pa, fade, fade, true);
-                        sw = None;
-                    } else {
-                        sw = Some(s);
-                    }
-                }
-                self.ftx_tx = Some(FtxTxRun::Sending { slot_t0_us, base_mhz, frame_start_us, due_us, chip, next_sym, proto, duplex, sw, relock });
+                    end_us
+                };
+                self.ftx_tx = Some(FtxTxRun::Gfsk { slot_t0_us, base_mhz, frame_start_us, due_us, chip, proto, duplex, g });
                 self.ftx_report();
                 true
             }

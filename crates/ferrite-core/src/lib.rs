@@ -39,6 +39,7 @@ pub mod fskbench;
 pub mod freq;
 pub mod carrier;
 pub mod ftx_ft4;
+pub mod ftx_gfsk;
 pub mod ftx_map;
 pub mod ftx_qso;
 pub mod ftx_state;

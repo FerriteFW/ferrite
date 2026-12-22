@@ -564,8 +564,10 @@ impl<B: Bus> Bk4829<B> {
         self.cdcss_word(dcs_codeword(code, false));
     }
 
-    fn cdcss_word(&mut self, w: u32) {
-        // The 134.4 Hz bit rate as a CTC1 word (134.4 x 20.64888 = 0x0AD7), as stock and the BK4819 drivers write.
+    /// The 23-bit CDCSS codeword `w` for the sub-tone generator: the 134.4 Hz bit rate as a CTC1 word (134.4 x
+    /// 20.64888 = 0x0AD7, as stock and the BK4819 drivers write), the low 12 bits, then the high 11 with bit 15.
+    /// An all-ones word is a constant +1 into the modulator: keyed, it holds the carrier at a fixed offset.
+    pub fn cdcss_word(&mut self, w: u32) {
         self.write(reg::CTC, 0x0AD7);
         self.write(reg::CDCSS, (w & 0xFFF) as u16);
         self.write(reg::CDCSS, 0x8000 | (w >> 12 & 0xFFF) as u16);

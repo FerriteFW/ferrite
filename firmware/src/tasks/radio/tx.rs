@@ -74,7 +74,8 @@ impl Radio {
             return false;
         }
         if let Some((tune, high)) = self.ftx_tx_expect(n) {
-            return match radio_chip::key_carrier(&mut self.chip(n), high, tune) {
+            let wide = !self.tx.narrow;
+            return match radio_chip::key_carrier(&mut self.chip(n), high, tune, wide) {
                 Ok(()) => true,
                 Err(r) => {
                     log(b"ftx tx read-back wrong, reg ", r as u32);

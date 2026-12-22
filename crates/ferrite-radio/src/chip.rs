@@ -721,11 +721,12 @@ pub fn tx_vernier_setup<B: Bus>(bk: &mut Bk4829<B>, tune: bk4829::VernierTune) {
     bk.write(0x50, REG50_TX_MUTE);
 }
 
-/// Key `bk` as an unmodulated carrier (`Source::Tones`, narrow) and verify `TX-7` read-back against `tune`
-/// (`REG_30 == REG30_TX_TONE`, `REG_38/39 == tune.freq_word`, `REG_3B == tune.reg3b`, and `REG_36` bias).
+/// Key `bk` as an unmodulated carrier (`Source::Tones`, `wide` as the keyed slot) and verify `TX-7` read-back
+/// against `tune` (`REG_30 == REG30_TX_TONE`, `REG_38/39 == tune.freq_word`, `REG_3B == tune.reg3b`, and
+/// `REG_36` bias).
 #[cfg(feature = "tx")]
-pub fn key_carrier<B: Bus>(bk: &mut Bk4829<B>, high: bool, tune: bk4829::VernierTune) -> Result<(), ReadBack> {
-    bk.tx_on(bk4829::tx::Source::Tones, false);
+pub fn key_carrier<B: Bus>(bk: &mut Bk4829<B>, high: bool, tune: bk4829::VernierTune, wide: bool) -> Result<(), ReadBack> {
+    bk.tx_on(bk4829::tx::Source::Tones, wide);
     if bk.read(0x30) != REG30_TX_TONE {
         return Err(ReadBack::Power);
     }
@@ -742,6 +743,73 @@ pub fn key_carrier<B: Bus>(bk: &mut Bk4829<B>, high: bool, tune: bk4829::Vernier
         return Err(ReadBack::Bias);
     }
     Ok(())
+}
+
+/// BK4829 registers a sub-tone FSK transmission changes and puts back at the unkey: `REG_40`, `REG_51`, `REG_07`
+/// and `REG_70`.
+#[cfg(feature = "tx")]
+#[derive(Clone, Copy)]
+pub struct SubToneSaved {
+    regs: [(u8, u16); 4],
+}
+
+/// `REG_40` for a sub-tone transmission at mantissa `m`: the transmit deviation on (bits 13:12), exponent 2, and
+/// `m` in the low byte. Written whole, top nibble included.
+#[cfg(feature = "tx")]
+pub const fn sub_tone_reg40(m: u8) -> u16 {
+    0x3200 | m as u16
+}
+
+/// `REG_51` for the all-ones CDCSS codeword: sub-tone transmit on, CDCSS, normal polarity, gain 64 (the gain the
+/// step in [`ferrite_core::ftx_gfsk::SLOPE_1E4`] was measured at).
+#[cfg(feature = "tx")]
+const SUB_TONE_REG51: u16 = bk4829::tx::DCS_TX_NORMAL | 64;
+
+/// Set up `bk` for a sub-Hz FSK transmission on one fixed carrier, the method from Matt, NQ6N: what
+/// [`tx_vernier_setup`] writes for the carrier (`REG_38/39/3B` loaded from `tune`), on a wide channel (the step
+/// in [`ferrite_core::ftx_gfsk::SLOPE_1E4`] is a wide-channel figure; narrow FM halves the deviation), with the
+/// sub-tone generator primed instead of off: an all-ones CDCSS codeword, a constant +1 into the modulator, and
+/// `REG_40` at mantissa `m`. Returns what [`tx_cdcss_end`] puts back.
+#[cfg(feature = "tx")]
+pub fn tx_cdcss_setup<B: Bus>(bk: &mut Bk4829<B>, tune: bk4829::VernierTune, m: u8) -> SubToneSaved {
+    bk.wake();
+    bk.tx_start();
+    let regs = [bk4829::reg::DEVIATION, bk4829::reg::SUBTONE, bk4829::reg::CTC, bk4829::reg::TONE].map(|r| (r, bk.read(r)));
+    bk.zif_leave();
+    bk.fsk_off();
+    bk.write(bk4829::reg::TONE1_FREQ, 0);
+    bk.af_out(AfOut::Mute);
+    bk.set_vernier(tune);
+    bk.bandwidth(Bandwidth::Wide);
+    bk.mic_gain(0);
+    bk.write(0x50, REG50_TX_MUTE);
+    bk.write(bk4829::reg::DEVIATION, sub_tone_reg40(m));
+    bk.cdcss_word(0x7F_FFFF);
+    bk.write(bk4829::reg::SUBTONE, SUB_TONE_REG51);
+    SubToneSaved { regs }
+}
+
+/// The transmission's next tone: `REG_40`'s mantissa alone, one bus write. The carrier does not move.
+#[cfg(feature = "tx")]
+#[inline]
+pub fn tx_cdcss_set_m<B: Bus>(bk: &mut Bk4829<B>, m: u8) {
+    bk.write(bk4829::reg::DEVIATION, sub_tone_reg40(m));
+}
+
+/// TX-7's read-back for a sub-tone transmission: the key-up wrote mantissa `m` and the sub-tone word, and the
+/// chip holds them.
+#[cfg(feature = "tx")]
+pub fn tx_cdcss_check<B: Bus>(bk: &mut Bk4829<B>, m: u8) -> bool {
+    bk.read(bk4829::reg::DEVIATION) == sub_tone_reg40(m) && bk.read(bk4829::reg::SUBTONE) == SUB_TONE_REG51
+}
+
+/// After the transmission: the sub-tone off first, then the registers [`tx_cdcss_setup`] found.
+#[cfg(feature = "tx")]
+pub fn tx_cdcss_end<B: Bus>(bk: &mut Bk4829<B>, saved: &SubToneSaved) {
+    bk.write(bk4829::reg::SUBTONE, saved.regs[1].1);
+    bk.write(bk4829::reg::CTC, saved.regs[2].1);
+    bk.write(bk4829::reg::DEVIATION, saved.regs[0].1);
+    bk.write(bk4829::reg::TONE, saved.regs[3].1);
 }
 
 /// While keyed (TONE-13, DTMF-7, DTMF-11): the tone burst or a DTMF symbol on the keyed chip, as stock sends any

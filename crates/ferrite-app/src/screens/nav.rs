@@ -116,7 +116,9 @@ pub enum Dest {
     Sstv,
     /// B26: ACARS messages (MENU 0 3 8; on trial).
     Acars,
-    /// Fox hunt (MENU 0 4 7): the active slot's signal level, big, with its peak and history.
+    /// B28: FTX monitor (MENU 0 4 9).
+    Ftx,
+    /// B27: fox hunt (MENU 0 4 7), the active slot's signal level, big, with its peak and history.
     FoxHunt,
     /// B15: frequency counter (MENU 0 3 2).
     Counter,
@@ -266,6 +268,7 @@ impl Dest {
             Satellites => ("Satellites", "28a", "B22"),
             Sstv => ("SSTV", "27a", "B25"),
             Acars => ("ACARS", "27b", "B26"),
+            Ftx => ("FTX", "27c", "B28"),
             FoxHunt => ("Fox hunt", "-", "B27"),
             Counter => ("Frequency counter", "22", "B15"),
             Alert => ("Alert", "23", "B17"),
@@ -349,7 +352,7 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 75] = {
+pub const ALL: [Dest; 76] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
@@ -359,13 +362,13 @@ pub const ALL: [Dest; 75] = {
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, Ftx, FoxHunt,
     ]
 };
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] = [
+pub const MENU0: [(&[u8], Dest); 63 + 3 * cfg!(feature = "bt-audio") as usize] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -388,6 +391,7 @@ pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] =
     (&[4, 5], Dest::Sub(4, 5)),
     (&[4, 5, 2], Dest::LocationCodes),
     (&[4, 7], Dest::FoxHunt),
+    (&[4, 9], Dest::Ftx),
     (&[5, 9, 9], Dest::AutoReply),
     (&[5, 6, 6], Dest::SmartBeacon), // APRS-24.2
     (&[5, 1], Dest::AprsHeard),
@@ -537,6 +541,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Satellites => sat::open(app),
         Dest::Sstv => super::sstv::open(app),
         Dest::Acars => super::acars::open(app),
+        Dest::Ftx => super::ftx::open(app),
         Dest::FoxHunt => super::fox::open(app),
         Dest::Alert => Screen::Alert(super::alert::Alert { silenced: false }),
         // Every destination has its own screen now; a new one shows the placeholder until it is built.

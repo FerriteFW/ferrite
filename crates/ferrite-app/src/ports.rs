@@ -237,6 +237,7 @@ impl Ports {
     /// The terminal redrawn into its port's output and each session's waiting frame answered into its own. Ends a
     /// Bluetooth connection gone quiet; a Bluetooth terminal asks for the PIN while the PIN lock is on (LINK-30).
     #[allow(clippy::too_many_arguments)]
+    #[inline(never)] // its frames and buffers in its own stack frame, not the UI task's (SBAR-23)
     pub fn poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, dev: &Device, live: &LiveAll, now: u32, cable: &mut impl Sink, bt: &mut impl Sink) {
         self.now = now;
         // LINK-83: a session that subscribed to frames means the app is the APRS engine, so the radio's own engine

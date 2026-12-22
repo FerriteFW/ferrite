@@ -64,3 +64,76 @@ pub(super) fn render(this: Text, app: &mut App, lcd: &mut impl Panel) {
         para(lcd, 8, TIP_Y, W - 16, ((w::HINT_Y - TIP_Y) / 17).clamp(0, 2), 17, crate::text::load(tip).as_bytes(), &BODY, SUB, BG);
     }
 }
+
+/// The FTX grid editor, drawn with panel primitives only (no `canvas::banded`).
+/// Same stack-safe drawing as the RT-950 page; the body fonts follow this UI.
+pub(super) fn draw_ftx_grid(s: Text, app: &mut App, lcd: &mut impl Panel) {
+    let t = app.text;
+    if app.dirty(R_TOP, Mix::new().h(&s.to).h(&t).h(&s.mode).h(&s.tail).get()) {
+        w::field(lcd, 8, 224, 24, 41, 37, s.to.label().as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Left) });
+        let (x, y, w_, h) = (8, 44, 224, 30);
+        let cursor = s.tail == 0;
+        lcd.fill(x, y, w_, h, BG);
+        lcd.fill_r(x, y, w_, h, 2, FOCUS);
+        let (vx, vb) = (x + 8, y + h / 2 + 5);
+        let v = w::fit(t.as_bytes(), &BODY_B, x + w_ - vx - if cursor { 14 } else { 4 });
+        let vw = lcd.text4_rows(vx, vb, v, &BODY_B, TEXT, FOCUS, vb - 15, vb + 4);
+        if cursor {
+            lcd.fill(vx + vw + 1, vb - 12, 7, 15, TEXT);
+        }
+        lcd.frame_r(x, y, w_, h, 2, BLUE);
+        if s.tail > 0 {
+            let k = t.len() - (s.tail as usize).min(t.len());
+            let cx = 16 + text4_width(&t.as_bytes()[..k], &BODY_B);
+            lcd.fill(cx, 64 - 12, 2, 15, TEXT);
+        }
+        let mut c = Buf::<16>::new();
+        let _ = uwrite!(c, "{}/{}", t.len(), s.to.max());
+        w::field(lcd, 8, 100, 78, 95, 91, c.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
+        let mode = MODES[s.mode as usize % 4].as_bytes();
+        lcd.fill(108, 78, 132, 17, BG);
+        let tw = text4_width(mode, &BODY_B) + 10;
+        let tx = 232 - tw;
+        let back = if ferrite_ui::theme::get() == ferrite_ui::theme::NIGHT_RED { BLUE } else { BG };
+        w::field(lcd, tx, tw, 78, 93, 90, mode, &w::st(&BODY_B, BLUE, back, Align::Center));
+        lcd.frame_r(tx, 78, tw, 15, 1, BLUE);
+    }
+    if app.dirty(R_HELP, Mix::new().h(&s.mode).h(&s.to).get()) {
+        let hash_: &[u8] = if s.mode == 0 { b"digits" } else { b"letters" };
+        const ORDER: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11];
+        const DIGITS: [u8; 10] = *b"0123456789";
+        let m = s.keys();
+        for (i, &k) in ORDER.iter().enumerate() {
+            let (cx, cy) = (8 + (i as i32 % 3) * 76, 104 + (i as i32 / 3) * 24);
+            lcd.fill(cx, cy, 72, 22, BG);
+            lcd.frame_r(cx, cy, 72, 22, 1, LINE);
+            let (key, text): (&[u8], &[u8]) = match k {
+                10 => (b"*", b""),
+                11 => (b"#", hash_),
+                d => (core::slice::from_ref(&DIGITS[d as usize]), legend(m, d)),
+            };
+            let kw = lcd.text4_rows(cx + 6, cy + 16, key, &BODY_B, TEXT, BG, cy + 1, cy + 21);
+            let shown = w::fit(text, &BODY, 72 - 18 - kw);
+            lcd.text4_rows(cx + 12 + kw, cy + 16, shown, &BODY, SUB, BG, cy + 1, cy + 21);
+        }
+        let tip = ftx_grid_tip();
+        let (px, py, pw, lines, lh) = (8, 206, 224, 2, 17);
+        lcd.fill(px, py, pw, lines * lh, BG);
+        let (mut line, mut rest) = (0, tip.as_bytes());
+        while !rest.is_empty() && line < lines {
+            let mut cut = rest.len();
+            if let Some(nl) = rest.iter().position(|&c| c == b'\n') {
+                cut = nl;
+            }
+            if text4_width(&rest[..cut], &BODY) > pw {
+                let fits = |i: usize| text4_width(&rest[..i], &BODY) <= pw;
+                cut = (1..cut).rev().find(|&i| rest[i] == b' ' && fits(i)).unwrap_or_else(|| w::fit(rest, &BODY, pw).len());
+            }
+            let base = py + line * lh + BODY.ascent as i32 + (lh - BODY.line_h as i32) / 2;
+            lcd.text4_rows(px, base, &rest[..cut], &BODY, SUB, BG, py + line * lh, py + (line + 1) * lh);
+            rest = &rest[cut..];
+            rest = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
+            line += 1;
+        }
+    }
+}

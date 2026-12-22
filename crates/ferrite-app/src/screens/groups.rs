@@ -198,6 +198,7 @@ const G4: Items = items!(
     "CW decode|Off|", txtc!("A repeater's Morse ID, on the slot's card. Uses more battery."),
     "Fox hunt||", txtc!("The signal level, big, with its peak and history."),
     "Message card|On|", txtc!("An APRS message to you: a card over home, or a 3 s toast."),
+    "FTX||", txtc!("FTX monitor (PoC)."),
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),

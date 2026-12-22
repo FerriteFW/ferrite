@@ -44,8 +44,13 @@ fn exercise(r: &mut Radio) {
         r.event(e);
         r.wait(300);
     }
-    r.knob(1).wait(200).knob(-1).wait(200);
-    r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    if r.screen().contains("FTX") {
+        // The FTX knob changes the preset dial (a whole header redraw); use the list's live step.
+        r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    } else {
+        r.knob(1).wait(200).knob(-1).wait(200);
+        r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    }
     r.wait(61_000); // a clock minute and a backlight timeout's worth of live traffic
 }
 
@@ -199,8 +204,13 @@ fn short(name: &str, r: &mut Radio) {
         r.event(e);
         r.wait(300);
     }
-    r.knob(1).wait(200).knob(-1).wait(200);
-    r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    if name.contains("FTX") {
+        // The FTX knob changes the preset dial; the small live step is the decoded-list cursor.
+        r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    } else {
+        r.knob(1).wait(200).knob(-1).wait(200);
+        r.press(Key::Down).wait(200).press(Key::Up).wait(200);
+    }
     r.wait(2000);
     if name.starts_with("Home") {
         for k in [Key::Slot, Key::Slot, Key::VfoMem, Key::VfoMem] {
@@ -258,6 +268,8 @@ const BUDGET: &[(&str, u64)] = &[
     ("B25 SSTV", 130000),
     // the list drawn whole on opening (72,000 px measured Nov 24, 2026); the rows only when a message comes
     ("B26 ACARS", 90000),
+    // header once, then the 15 s bar a few pixels a second
+    ("B27 FTX", 80000),
     ("B15 Frequency counter", 142000),
     // fox hunt: a live meter, every reading (the fake radio's change each 50 ms poll) redraws the level's digits and
     // the bar, and the graph scrolls a column every 10 s / 224, each column drawn whole (its bar and the background

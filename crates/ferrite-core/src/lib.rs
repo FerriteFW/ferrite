@@ -38,6 +38,16 @@ pub mod dtmfrx;
 #[cfg(feature = "bench")]
 pub mod fskbench;
 pub mod freq;
+pub mod carrier;
+pub mod ftx_ft4;
+pub mod ftx_gfsk;
+pub mod ftx_map;
+pub mod ftx_qso;
+pub mod ftx_state;
+pub mod ftx_tx;
+pub mod wfcoarse;
+pub mod wfdisp;
+pub use esftx;
 pub mod gps;
 pub mod gpspower;
 pub mod keys;

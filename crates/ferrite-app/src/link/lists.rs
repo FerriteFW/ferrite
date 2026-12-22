@@ -9,7 +9,8 @@ use crate::chan::ChannelStore;
 use crate::data::{Dtmf, Op, Waypoint, WpSrc, DTMF_MEMS, SKIP_CHUNK};
 use crate::persist::Sink as PSink;
 use crate::words::QUICK;
-use ferrite_core::link::{what, Status, ADD, PRESET_SKIPS_MAX, QUICK_OWN, SATS_MAX, SAT_INFO_LEN, SAT_LEN, WAYPOINT_LEN};
+use ferrite_core::ftx_qso;
+use ferrite_core::link::{what, Status, ADD, FTX_QSO_LEN, PRESET_SKIPS_MAX, QUICK_OWN, SATS_MAX, SAT_INFO_LEN, SAT_LEN, WAYPOINT_LEN};
 use ferrite_core::sat::wire;
 use ferrite_ui::text::Buf;
 
@@ -28,6 +29,7 @@ pub(super) fn indexes<S: ChannelStore>(st: &S, w: u8) -> Option<u16> {
         what::PRESET_SKIPS => Some(st.data().presets() as u16),
         what::SAT => Some(SATS_MAX),
         what::SAT_INFO => Some(1),
+        what::FTX_QSO => Some(st.data().ftx_qsos()),
         _ => None,
     }
 }
@@ -42,6 +44,7 @@ pub(super) fn held<S: ChannelStore>(st: &S, w: u8, i: u16) -> bool {
         what::SAT => i < SATS_MAX && st.data().sat_places() & 1 << i != 0,
         what::SAT_INFO => i == 0 && st.data().sat_info().is_some(),
         what::PAGER_NAME => i < 256 && st.data().pager_name(i as u8).is_some(),
+        what::FTX_QSO => i < st.data().ftx_qsos(),
         _ => i < DTMF_MEMS as u16 && st.data().dtmf(i as u8).is_some(),
     }
 }
@@ -98,6 +101,10 @@ pub(super) fn record<S: ChannelStore>(st: &S, w: u8, idx: u16, win: &mut Window)
         },
         what::SAT_INFO => match d.sat_info().filter(|_| idx == 0) {
             Some(i) => win.put(&i.encode()),
+            None => return Status::NotFound,
+        },
+        what::FTX_QSO => match d.ftx_qso(idx) {
+            Some(q) => win.put(&ftx_qso::encode_link(&q)),
             None => return Status::NotFound,
         },
         _ => return Status::NotFound,
@@ -280,6 +287,19 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
                 return Status::Ok;
             }
             request(st, Op::SatInfo(new))
+        }
+        // The whole log: an empty record at ADD erases it; a record at ADD appends one.
+        what::FTX_QSO if idx == ADD => {
+            if rec.is_empty() {
+                return request(st, Op::ClearFtxQsos);
+            }
+            if rec.len() != FTX_QSO_LEN {
+                return Status::BadArg;
+            }
+            let Some(q) = ftx_qso::decode_link(rec) else {
+                return o.say(b"FTX record: calls, a start time, stage 1-6, mode 0-15, grids and RST as the log stores them");
+            };
+            request(st, Op::AppendFtxQso(q))
         }
         _ => Status::NotFound,
     }

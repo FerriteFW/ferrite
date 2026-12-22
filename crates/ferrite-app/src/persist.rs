@@ -197,6 +197,7 @@ macro_rules! settings_fields {
             permit_vol, rx_gate,
             // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
             msg_card,
+            ftx_grid, ftx_tx_hz, ftx_hold_tx, ftx_power, ftx_proto, ftx_qso_mode, ftx_rs44_xit,
         } }
     };
 }
@@ -423,7 +424,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + FTX_SETTINGS_TAIL;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -437,6 +438,11 @@ pub(crate) const BYTES_0915: usize = 2;
 /// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
+
+/// Settings bytes after `msg_card`: `ftx_grid` (6), `ftx_tx_hz` (2), `ftx_hold_tx` (1), `ftx_power` (1),
+/// `ftx_proto` (1), `ftx_qso_mode` (1) and `ftx_rs44_xit` (2). An older record ends before them and keeps the defaults.
+#[cfg(test)]
+pub(crate) const FTX_SETTINGS_TAIL: usize = 6 + 2 + 1 + 1 + 1 + 1 + 2;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -998,5 +1004,94 @@ mod tests {
         v.0[0] = 99;
         c.restore_state(&mut SliceSource(&v.0), &store);
         assert_eq!(c.active, 0);
+    }
+
+    /// The protocol is saved: FT4 reads back FT4, a record from before it reads FT8, and a damaged byte is
+    /// sanitized back to FT8. The QSO mode byte follows it, so the whole FTX tail is cut to read the protocol's default.
+    #[test]
+    fn ftx_proto_round_trips_and_a_damaged_one_reads_ft8() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings { ftx_proto: 1, ..Settings::DEFAULT }.save(&mut v);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&v.0));
+        assert_eq!(b.ftx_proto, 1, "saved FT4 loads FT4");
+        let mut old = Settings::DEFAULT;
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 4]));
+        assert_eq!(old.ftx_proto, 0, "a record from before the byte reads FT8");
+        let mut w = v.0.clone();
+        w[v.0.len() - 4] = 2;
+        let mut c = Settings::DEFAULT;
+        c.load(&mut SliceSource(&w));
+        c.sanitize();
+        assert_eq!(c.ftx_proto, 0, "a damaged byte is FT8");
+    }
+
+    struct Limit<'a> {
+        inner: &'a [u8],
+        left: usize,
+    }
+    impl Limit<'_> {
+        fn skip(&mut self) {
+            self.left = 0;
+        }
+    }
+    impl Source for Limit<'_> {
+        fn take(&mut self, out: &mut [u8]) -> bool {
+            if out.len() > self.left {
+                return false;
+            }
+            let (a, b) = self.inner.split_at(out.len());
+            out.copy_from_slice(a);
+            self.inner = b;
+            self.left -= out.len();
+            true
+        }
+    }
+
+    /// A settings record cut at every point from before the FTX tail through its end.
+    #[test]
+    fn every_ftx_tail_cut_reads_the_missing_protocol_as_ft8() {
+        use crate::settings::QsoMode;
+        let mut full = Vec2(std::vec::Vec::new());
+        Settings { ftx_proto: 1, ftx_qso_mode: QsoMode::Stateless as u8, ftx_rs44_xit: -30, ..Settings::DEFAULT }.save(&mut full);
+        let body = full.0.len() - super::FTX_SETTINGS_TAIL;
+        let n = full.0.len();
+        for cut in body..=n {
+            let mut b = Settings::DEFAULT;
+            let mut r = Limit { inner: &full.0, left: cut };
+            b.mic_v2 = false;
+            b.load(&mut r);
+            r.skip();
+            b.mic_upgrade();
+            b.sanitize();
+            let proto = if cut >= n - 3 { 1 } else { 0 };
+            let qso = if cut >= n - 2 { 0 } else { QsoMode::State as u8 };
+            let xit = if cut == n { -30 } else { 0 };
+            assert_eq!(b.ftx_proto, proto, "cut {cut}: FT4 only when the protocol byte is kept, else the default FT8");
+            assert_eq!(b.ftx_qso_mode, qso, "cut {cut}: Stateless only when the QSO mode byte is kept, else the default State");
+            assert_eq!(b.ftx_rs44_xit, xit, "cut {cut}: the trim only when both of its bytes are kept, else 0");
+        }
+    }
+
+    /// RS44 XIT is saved in 0.1 kHz steps. A record from before the field stays at 0, and a value outside
+    /// ±10.0 kHz is brought back to 0.
+    #[test]
+    fn rs44_xit_round_trips_and_a_damaged_one_is_zero() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings { ftx_rs44_xit: -30, ..Settings::DEFAULT }.save(&mut v);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&v.0));
+        assert_eq!(b.ftx_rs44_xit, -30, "saved −3.0 kHz loads −3.0 kHz");
+        let mut old = Settings { ftx_rs44_xit: 40, ..Settings::DEFAULT };
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 2]));
+        assert_eq!(old.ftx_rs44_xit, 40, "a record from before the field leaves the value it already had");
+        for bad in [101i16, -101, i16::MAX, i16::MIN] {
+            let mut d = Settings { ftx_rs44_xit: bad, ..Settings::DEFAULT };
+            d.sanitize();
+            assert_eq!(d.ftx_rs44_xit, 0, "{bad}");
+        }
+        let mut edge = Settings { ftx_rs44_xit: -100, ..Settings::DEFAULT };
+        edge.sanitize();
+        assert_eq!(edge.ftx_rs44_xit, -100, "−10.0 kHz is in range");
     }
 }

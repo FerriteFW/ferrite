@@ -47,6 +47,15 @@ pub fn write_all(dir: &std::path::Path, build: &str) -> Vec<(Kind, usize, usize)
         .collect()
 }
 
+/// The FTX world map: the committed `assets/world/ftx-map.bin`, the `.ffw`'s part at [`ferrite_core::layout::FTX_MAP`].
+/// Its own header (magic `FMAP`, CRC), the same for every build. Committed because the release job has no Pillow.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ftx_map() -> Vec<u8> {
+    let b = include_bytes!("../../assets/world/ftx-map.bin");
+    assert!(ferrite_core::ftx_map::check_file(b), "ftx-map.bin");
+    b.to_vec()
+}
+
 /// The airline table (ACARS-6, decision 495): `tools/airlines.csv` packed, the `.ffw`'s `airlines.bin` at
 /// [`ferrite_core::layout::AIRLINES`]. Unlike the other parts it has no build header: its own (magic `FAIR`, count,
 /// CRC) is checked, so Console can write a newer list to any build.

@@ -464,10 +464,53 @@ pub struct Settings {
     /// default.
     pub rx_gate: bool,
     // ---- end of 0.9.15's block ----
+    /// FTX manual grid override (4 or 6 chars; empty falls back to GPS/fixed or gridless). Stored after
+    /// [`Self::rx_gate`]: an older record reads empty.
+    pub ftx_grid: Text<6>,
+    /// FTX TX base audio offset (Hz, 100..=2600, default 1500).
+    pub ftx_tx_hz: u16,
+    /// FTX Hold TX offset: `false` (default) follows reply audio Hz; `true` keeps `ftx_tx_hz`.
+    pub ftx_hold_tx: bool,
+    /// FTX TX power (TX-9): 0 Low, 1 Mid, 2 High. Default Low.
+    pub ftx_power: u8,
+    /// The FTX protocol the screen opens on: 0 FT8 (the default), 1 FT4.
+    pub ftx_proto: u8,
+    /// The FTX QSO mode ([`QsoMode`]): 0 Stateless, 1 State (the default).
+    pub ftx_qso_mode: u8,
+    /// RS-44 uplink incremental tuning, in steps of 0.1 kHz (`-100..=100`). Positive raises the uplink
+    /// carrier; the downlink dial is unchanged. Default 0.
+    pub ftx_rs44_xit: i16,
     // ---- 0.9.17: at the record's end; an older record reads the default ----
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+}
+
+/// How the FTX screen answers a QSO, stored as [`Settings::ftx_qso_mode`]. Stateless builds each reply
+/// from the just-heard line alone; State keeps the QSO in an engine. State is the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QsoMode {
+    Stateless = 0,
+    State = 1,
+}
+
+impl QsoMode {
+    /// The stored byte as a mode; anything but 0 is State, the default, so a damaged value cannot change it.
+    pub const fn from_byte(b: u8) -> Self {
+        if b == 0 {
+            Self::Stateless
+        } else {
+            Self::State
+        }
+    }
+
+    /// The settings row's value. The FTX settings list appends ` (Exp)` for Stateless; this name does not.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Stateless => "Stateless",
+            Self::State => "State",
+        }
+    }
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -760,6 +803,13 @@ impl Settings {
         spk_gain: ferrite_core::vox::SPK_DEFAULT,
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
+        ftx_grid: Text::EMPTY,
+        ftx_tx_hz: 1500,
+        ftx_hold_tx: false,
+        ftx_power: 0,
+        ftx_proto: 0,
+        ftx_qso_mode: QsoMode::State as u8,
+        ftx_rs44_xit: 0,
         msg_card: true,
     };
 
@@ -841,6 +891,24 @@ impl Settings {
         }
         if self.permit_vol > PERMIT_VOL_TOP {
             self.permit_vol = PERMIT_VOL_ZERO; // TONE-21.5
+        }
+        if !self.ftx_grid.is_empty() && ferrite_core::ftx_qso::parse_grid4(self.ftx_grid.as_bytes()).is_none() {
+            self.ftx_grid = Text::EMPTY;
+        }
+        if self.ftx_tx_hz < ferrite_core::ftx_qso::TX_DELTA_MIN_HZ || self.ftx_tx_hz > ferrite_core::ftx_qso::TX_DELTA_MAX_HZ {
+            self.ftx_tx_hz = Self::DEFAULT.ftx_tx_hz;
+        }
+        if self.ftx_power > 2 {
+            self.ftx_power = Self::DEFAULT.ftx_power;
+        }
+        if self.ftx_proto > 1 {
+            self.ftx_proto = Self::DEFAULT.ftx_proto;
+        }
+        if self.ftx_qso_mode > 1 {
+            self.ftx_qso_mode = Self::DEFAULT.ftx_qso_mode;
+        }
+        if !(-100..=100).contains(&self.ftx_rs44_xit) {
+            self.ftx_rs44_xit = Self::DEFAULT.ftx_rs44_xit;
         }
     }
 

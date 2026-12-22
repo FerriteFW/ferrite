@@ -155,6 +155,10 @@ impl Panel for Screen {
         }
     }
     fn push(&mut self, color: u16, count: u32) {
+        // A whole map draw stays inside one UI poll, and the watchdog is fed only when that poll returns.
+        // A draw longer than the watchdog resets the radio mid-screen. Feeding here keeps a draw that is
+        // still writing pixels alive; a draw that stops writing still runs the watchdog out.
+        crate::hal::wdt::feed();
         #[cfg(feature = "screen-mirror")]
         if !self.1.dark {
             self.0.repeat(color, count);
@@ -167,6 +171,7 @@ impl Panel for Screen {
         }
     }
     fn push_buf(&mut self, px: &[u16]) {
+        crate::hal::wdt::feed();
         #[cfg(feature = "screen-mirror")]
         if !self.1.dark {
             self.0.pixels(px);

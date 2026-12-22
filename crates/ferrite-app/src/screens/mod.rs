@@ -48,6 +48,11 @@ macro_rules! redraw_box {
 
 pub mod acars;
 pub mod activity;
+pub mod ftx;
+pub mod ftx_rec;
+pub mod ftx_map;
+#[cfg(not(target_os = "none"))]
+pub(crate) mod ftx_map_data;
 pub mod advanced;
 pub mod alert;
 pub mod aprs;
@@ -236,6 +241,9 @@ pub enum Screen {
     Sstv(sstv::Sstv),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
+    /// FT8 monitor (pure receive).
+    Ftx(ftx::Ftx),
+    FtxRecords(ftx_rec::FtxRecords),
     /// Fox hunt (MENU 0 4 7): the active slot's signal level, big, with its peak and history.
     Fox(fox::Fox),
 }
@@ -304,6 +312,8 @@ macro_rules! each {
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,
+            Screen::Ftx($s) => $e,
+            Screen::FtxRecords($s) => $e,
             Screen::Fox($s) => $e,
         }
     };

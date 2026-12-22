@@ -779,6 +779,91 @@ fn ptt_on_a_pass_keys_with_c_the_aprs_slot() {
     t.app.key_up(Key::Ptt(ferrite_core::keys::PTT_A), t.t, &s);
 }
 
+/// The App's UTC milliseconds from its satellite anchor (the same formula as `ftx::utc_clock`).
+fn anchored_utc_ms(app: &crate::App) -> u64 {
+    let (sec, at) = app.sat.utc.expect("a clock");
+    u64::from(sec) * 1000 + u64::from(app.now.wrapping_sub(at))
+}
+
+/// PM-1/PM-2/PM-5 (audit F-01): a GPS anchor carries the sub-second phase through many house steps and second
+/// boundaries; the old whole-second re-anchoring is red against the same `<50 ms` gate.
+#[test]
+fn pre_f01_gps_anchor_preserves_subsecond_phase() {
+    use crate::gpsdata::GpsData;
+    use ferrite_core::msg::GpsFix;
+    let unix = 1_791_383_530u32;
+    let at_ms = 5_300u32;
+    let g = GpsData::new();
+    g.set_fix(GpsFix { on: true, unix, at_ms, ..GpsFix::default() });
+    let mut app = crate::App::new(crate::tests::set(), crate::tests::alert());
+    let mut prev = None;
+    let mut worst = 0u64;
+    for now in (6_000u32..=20_000).step_by(200) {
+        g.tick(now);
+        let (sec, ms) = g.utc_now_ms().expect("a time");
+        let referenced = u64::from(unix) * 1000 + u64::from(now - at_ms);
+        app.set_now(now);
+        app.sat_clock_at(Some((sec, now - u32::from(ms))), true, None);
+        let at = app.sat.utc.expect("anchored").1;
+        assert!(at <= app.now, "no future anchor at {now}: {at} > {}", app.now);
+        let got = anchored_utc_ms(&app);
+        let err = got.abs_diff(referenced);
+        worst = worst.max(err);
+        assert!(err < 50, "UTC {got} vs {referenced}: {err} ms at {now}");
+        if let Some(p) = prev {
+            assert!(got >= p, "backward at {now}: {p} -> {got}");
+            assert!(got - p <= 250, "a >50 ms jump at {now}: {p} -> {got}");
+        }
+        prev = Some(got);
+    }
+    assert!(worst < 50, "worst error {worst} ms");
+
+    let now = 6_000u32;
+    g.tick(now);
+    let (sec, ms) = g.utc_now_ms().expect("a time");
+    assert_eq!(ms, 700);
+    let referenced = u64::from(unix) * 1000 + u64::from(now - at_ms);
+    let mut coarse = crate::App::new(crate::tests::set(), crate::tests::alert());
+    coarse.set_now(now);
+    coarse.sat_clock(Some(sec), true, None);
+    assert!(anchored_utc_ms(&coarse).abs_diff(referenced) >= 50, "the old whole-second anchor must fail the <50 ms gate");
+}
+
+/// PM-1/PM-3 (audit F-01): repeated updates within one UTC second leave the anchor alone; the next second moves it
+/// exactly 1000 ms; GPS sleep carries the last anchor on; an explicit correction is taken.
+#[test]
+fn pre_f01_repeated_updates_do_not_reanchor_or_jump() {
+    let sec = 1_791_383_530u32;
+    let mut app = crate::App::new(crate::tests::set(), crate::tests::alert());
+    app.set_now(1_700);
+    app.sat_clock_at(Some((sec, 1_000)), true, None);
+    assert_eq!(app.sat.utc, Some((sec, 1_000)));
+    app.set_now(1_800);
+    app.sat_clock_at(Some((sec, 1_400)), true, None);
+    app.set_now(1_999);
+    app.sat_clock_at(Some((sec, 1_900)), true, None);
+    assert_eq!(app.sat.utc, Some((sec, 1_000)), "same-second updates re-anchored");
+    assert_eq!(anchored_utc_ms(&app), u64::from(sec) * 1000 + 999);
+    app.set_now(2_700);
+    app.sat_clock_at(Some((sec + 1, 2_000)), true, None);
+    assert_eq!(app.sat.utc, Some((sec + 1, 2_000)));
+    assert_eq!(anchored_utc_ms(&app), u64::from(sec + 1) * 1000 + 700);
+    let mut prev = anchored_utc_ms(&app);
+    for k in 2..=8u32 {
+        let now = 2_700 + (k - 1) * 1_000;
+        app.set_now(now);
+        app.sat_clock_at(Some((sec + k, 2_000 + (k - 1) * 1_000)), true, None);
+        let got = anchored_utc_ms(&app);
+        assert_eq!(got - prev, 1_000, "second {k}: {prev} -> {got}");
+        assert!(got >= prev, "backward at second {k}");
+        prev = got;
+    }
+    app.set_now(12_000);
+    assert_eq!(anchored_utc_ms(&app), prev + (12_000 - 9_700));
+    app.sat_clock_at(Some((sec + 40, 13_000)), false, None);
+    assert_eq!(app.sat.utc, Some((sec + 40, 13_000)), "an explicit correction is taken");
+}
+
 /// The sample's ISS (satellite 0) on its pass page, the clock a minute after its rise: transponder 4 is its APRS
 /// downlink (145.825 MHz), 5 its SSTV one (145.800 MHz, receive only, the SSTV flag; SAT-14.1).
 fn iss_pass() -> T {

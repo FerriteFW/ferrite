@@ -422,10 +422,13 @@ impl GpsUi {
     }
 
     /// Once a turn of the UI loop.
+    #[inline(never)] // its frames and buffers in its own stack frame, not the UI task's (SBAR-23)
     pub fn step(&mut self, app: &mut ferrite_app::App, store: &crate::store::Store, dev: &mut ferrite_core::msg::Device) {
         use ferrite_app::chan::ChannelStore;
         use ferrite_app::data::Data;
         let now = now_ms();
+        // F-01/PM-2: the App's clock is current before the anchor is built, so `sat_now`/FTX read one time base.
+        app.set_now(now);
         let g = &store.extra.gps;
         if let Some(f) = self.pos.try_changed() {
             g.set_fix(f);
@@ -467,17 +470,26 @@ impl GpsUi {
         }
         let set = app.settings();
         // GPS-7: GPS time sets the clock while "from GPS" is on; the clock keeps running from it after.
+        // F-01: use the reported (second, ms) and anchor the second at `now - ms`, keeping its sub-second phase
+        // (the whole-second `utc_now` bound every second to the moment it was read).
         if set.clock_gps {
-            if let Some(u) = g.utc_now() {
-                self.clock = Some((u, now));
+            if let Some((sec, ms)) = g.utc_now_ms() {
+                self.clock = Some((sec, now.saturating_sub(u32::from(ms))));
             }
         }
-        let utc = self.clock.map(|(u, at)| u.wrapping_add(now.wrapping_sub(at) / 1000));
+        let (utc, anchor) = match self.clock {
+            Some((u, start)) => {
+                let elapsed = now.wrapping_sub(start);
+                let sec = u.wrapping_add(elapsed / 1000);
+                (Some(sec), Some((sec, start.wrapping_add(elapsed / 1000 * 1000))))
+            }
+            None => (None, None),
+        };
         // SAT-5: satellite mode's clock (GPS time, else by hand: "time ±1 min") and observer (the fix, else the
-        // fixed position).
-        let by_gps = set.clock_gps && g.utc_now().is_some();
+        // fixed position). The anchor is the start of that second on this same mono clock (PM-1/PM-2).
+        let by_gps = set.clock_gps && g.utc_now_ms().is_some();
         let here = g.fix().map(|f| (f.pos.lat, f.pos.lon, f.alt_m));
-        app.sat_clock(utc, by_gps, here);
+        app.sat_clock_at(anchor, by_gps, here);
         let set = app.settings();
         match utc {
             Some(u) => {

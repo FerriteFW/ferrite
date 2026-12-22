@@ -5,6 +5,8 @@ pub mod acars;
 pub mod aprs;
 pub mod decode;
 pub mod dsp;
+pub mod ftx;
+pub mod ftxwf;
 pub mod gps;
 // The input sampler and the link are the board's: the RM-08 has no keypad matrix and no cable (its UART4 is the mic),
 // so its own files stand in for them, picked by path as `mod board` is (the module paths stay `tasks::input` and

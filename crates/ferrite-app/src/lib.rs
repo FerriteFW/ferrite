@@ -43,8 +43,10 @@ pub mod aprs_traffic;
 pub mod chan;
 pub mod chanscan;
 pub mod chfield;
+pub mod cw;
 pub mod data;
 pub mod drive;
+pub mod frames;
 pub mod gpsdata;
 pub mod keys;
 pub mod lights;
@@ -139,6 +141,11 @@ pub const PAUSE_S: u16 = 60;
 /// After a transmission, watch waits this long with the active slot quiet, or until a key (WATCH-16; nicFW's 30 s).
 pub const TX_PAUSE_S: u16 = 30;
 
+/// A band's kept mode before the VFO has left it once (VFO-1.1): its region default.
+pub const MODE_UNSET: u8 = 0xF;
+/// [`Slot::modes`] with no band left yet.
+pub const MODES_UNSET: u32 = u32::MAX;
+
 /// One slot: a VFO and a channel position; which one it is on.
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -148,6 +155,14 @@ pub struct Slot {
     pub cfg: SlotCfg,
     /// The VFO's last frequency on each band (VFO-1).
     pub mem: [Freq10; BANDS.len()],
+    /// The VFO's last mode on each band (VFO-1.1, ferrite#460), a nibble each, band 0 lowest ([`Slot::kept_mode`]);
+    /// [`MODE_UNSET`] on a band not left yet, which comes up in its region default. Nibbles keep the settings record
+    /// at six to a flash sector (decision 377).
+    pub modes: u32,
+    /// The step last used on each band (VFO-1.2, ferrite#650), a nibble each like [`Slot::modes`], [`MODE_UNSET`]
+    /// on a band not left yet. Kept while the radio is on, not saved (the settings record has no room for it):
+    /// after a power cycle the other bands come up on their region default step.
+    pub steps: u32,
     pub zone: ZoneId,
     /// Position in the zone.
     pub pos: u16,
@@ -168,7 +183,41 @@ impl Slot {
         let b = &BANDS[band_near(f)];
         cfg.mode = b.mode;
         cfg.step = b.step;
-        Slot { vfo_mode: true, vfo: f, cfg, mem, zone: 0, pos: 0, ch: None, clar: 0 }
+        Slot { vfo_mode: true, vfo: f, cfg, mem, modes: MODES_UNSET, steps: MODES_UNSET, zone: 0, pos: 0, ch: None, clar: 0 }
+    }
+
+    /// The mode kept for band `b` (VFO-1.1): an index into [`crate::slot::MODES`], or [`MODE_UNSET`].
+    pub fn kept_mode(&self, b: usize) -> u8 {
+        (self.modes >> (4 * (b % BANDS.len()))) as u8 & 15
+    }
+
+    pub(crate) fn keep_mode(&mut self, b: usize, m: u8) {
+        let sh = 4 * (b % BANDS.len());
+        self.modes = self.modes & !(15 << sh) | (m as u32 & 15) << sh;
+    }
+
+    /// The step kept for band `b` (VFO-1.2): an index into [`crate::slot::STEPS`], or [`MODE_UNSET`].
+    pub fn kept_step(&self, b: usize) -> u8 {
+        (self.steps >> (4 * (b % BANDS.len()))) as u8 & 15
+    }
+
+    pub(crate) fn keep_step(&mut self, b: usize, st: u8) {
+        let sh = 4 * (b % BANDS.len());
+        self.steps = self.steps & !(15 << sh) | (st as u32 & 15) << sh;
+    }
+
+    /// The VFO goes from band `old` to band `new` (VFO-1.1, VFO-1.2): the mode and step it had on `old` are kept for
+    /// it, and the ones last used on `new` come back, its region defaults on a first visit; the filter follows the
+    /// mode (VFO-20).
+    #[inline(never)]
+    pub(crate) fn band_mode_change(&mut self, old: usize, new: usize, region: Option<ferrite_core::txplan::Region>) {
+        self.keep_mode(old, self.cfg.mode);
+        self.keep_step(old, self.cfg.step);
+        let m = self.kept_mode(new);
+        self.cfg.mode = if (m as usize) < crate::slot::MODES.len() { m } else { crate::slot::band_mode(new, region) };
+        self.cfg.narrow = crate::slot::mode_narrow(self.cfg.mode);
+        let st = self.kept_step(new);
+        self.cfg.step = if (st as usize) < crate::slot::STEPS.len() { st } else { crate::slot::band_step(new, region) };
     }
 
     pub fn on_channel(&self) -> bool {
@@ -320,6 +369,9 @@ pub struct App {
     /// KEY-7.7: PTT B went down while 0 9 1 4 was Off: its release does nothing either, whatever the setting is by
     /// then.
     pub(crate) ptt_b_off: bool,
+    /// KEY-7.7: PTT B keyed (or found keyed) with 0 9 1 4 at Tone burst: the burst is on until it is let go, whatever
+    /// the setting is by then.
+    pub(crate) ptt_b_burst: bool,
     /// The theme in use before night red, for the quick menu's PTT B (0 7 1; RAM only). Bit 7 ([`DAY_STEP`]):
     /// daylight is PTT B's step after night red, so the next press goes back to the theme (HOME-17).
     pub(crate) day_theme: u8,
@@ -360,6 +412,8 @@ pub struct App {
     /// DEC-4.3: the pages shown lately, to hide one sent again: a hash of each (capcode, function and text) and
     /// when, in seconds (wrapping), oldest replaced first.
     pub(crate) page_seen: ([u32; crate::pager::SEEN], [u16; crate::pager::SEEN]),
+    /// DEC-25.3: the callsign last logged from CW with its frequency (a hash), and when (s of the App's clock; 0 none).
+    pub(crate) cw_logged: (u32, u32),
     /// DEC-20.1: the pages hidden since power-on (DEC-4.2, DEC-4.3), for C's pager card (RAM only).
     pub(crate) pages_hidden: u16,
     /// The event log's unread entries (INBOX-7): the log's own count, not the mail badge's (INBOX-3.1).
@@ -557,6 +611,13 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    /// APRS-6.6: the newest message to you for the message card, and whether it waits for home.
+    pub(crate) card: screens::msgcard::Card,
+    /// The AX.25 frames a link session sends and hears (LINK-83), and whether it is doing APRS: 1 KB, the price
+    /// of the app owning the stack (KISS-8's limit otherwise).
+    pub(crate) link_frames: frames::Frames,
+    /// Fox hunt (MENU 0 4 7): the level's history and its short window.
+    pub(crate) fox: screens::fox::FoxState,
 }
 
 /// Screens remembered for BACK: menu, group, item and one more.
@@ -578,6 +639,7 @@ impl App {
             qmenu: None,
             ptt_block: 0,
             ptt_b_off: false,
+            ptt_b_burst: false,
             day_theme: 0,
             watch: 1,
             watch_on: 1,
@@ -595,6 +657,7 @@ impl App {
             last_page: (0, 0),
             last_page_name: Buf::new(),
             page_seen: ([0; crate::pager::SEEN], [0; crate::pager::SEEN]),
+            cw_logged: (0, 0),
             pages_hidden: 0,
             log_unread: 0,
             alert: 0,
@@ -690,6 +753,9 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            card: screens::msgcard::Card::NONE,
+            link_frames: frames::Frames::new(),
+            fox: screens::fox::FoxState::default(),
         };
         app.region_steps(); // VFO-18: the region's step on 2 m and 1.25 m (saved slots bring their own)
         for s in 0..SLOTS as u8 {
@@ -972,7 +1038,8 @@ impl App {
     /// VFO), so the transmission goes out on the hit; otherwise on the frequency the scan started from.
     /// The slot a PTT keys (KEY-7): PTT B keys slot B; PTT A and the side connector's key the active slot.
     pub(crate) fn ptt_target(&self, k: u8) -> u8 {
-        if k == ferrite_core::keys::PTT_B { 1 } else { self.active }
+        // KEY-7.7: PTT B at Tone burst keys the active slot, as PTT A
+        if k == ferrite_core::keys::PTT_B && self.set.ptt_b != settings::PTT_B_BURST { 1 } else { self.active }
     }
 
     fn scan_ptt(&mut self, slot: u8, store: &impl ChannelStore) {
@@ -1115,9 +1182,20 @@ impl App {
     }
 
     /// A message to us arrived (APRS-32): the mail badge's count (INBOX-3.1) and its log entry's, with a toast.
+    /// APRS-6.6, APRS-6.7: with Message card on (0 4 8), the card in place of the toast, on home now or once home is
+    /// back; Popups (0 4 4) doesn't change it.
     pub fn notify_message(&mut self, head: &[u8], body: &[u8]) {
         self.inbox = self.inbox.saturating_add(1);
-        self.notify(head, body, false);
+        if self.set.msg_card {
+            self.log_unread = self.log_unread.saturating_add(1);
+            self.card.from.set(head);
+            self.card.text.set(body);
+            // a newer message replaces the one on the card (it redraws), and waits only when the card isn't up
+            self.card.wait = !matches!(self.screen, Screen::MsgCard(_));
+            self.card_tick();
+        } else {
+            self.notify(head, body, false);
+        }
         // DISP-15.7: the APRS slot's packets don't wake the screen; a message to us does, as receive would.
         if self.set.wake_on >= 1 {
             self.seen = self.now;
@@ -1152,6 +1230,15 @@ impl App {
             a.from.set(head);
             *self.alert_info = a;
             self.open_alert(); // WX-4: over any screen
+        }
+    }
+
+    /// APRS-6.6: a waiting message card opens on home, not keyed and without the quick menu up; a message that came
+    /// in a menu, an editor, another screen or while keyed waits here until then.
+    fn card_tick(&mut self) {
+        if self.card.wait && matches!(self.screen, Screen::Home) && self.qmenu.is_none() && self.radio.keyed.is_none() {
+            self.card.wait = false;
+            self.screen = Screen::MsgCard(screens::msgcard::MsgCard); // over home: BACK goes home
         }
     }
 
@@ -1400,7 +1487,7 @@ impl App {
         self.tick_keys(now, store);
         // KEY-7.7 (ferrite#450): PTT B set Off (0 9 1 4) does nothing: no key-up, no wake, no end to a remote
         // transmission. The quick menu's own PTT B (night red, HOME-17) still works: it never transmits.
-        if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == 1 && self.qmenu.is_none() {
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == settings::PTT_B_OFF && self.qmenu.is_none() {
             self.ptt_b_off = true;
             return;
         }
@@ -1494,6 +1581,12 @@ impl App {
                 self.scan_ptt(s, store);
             }
             self.screen.ptt(self, true);
+            // KEY-7.7: PTT B at Tone burst sends the burst once something is keyed (TONE-13, as PTT + SIDE2). The
+            // Radio task takes commands in order, so it starts once the key-up is done; a refused key-up drops it.
+            if k == ferrite_core::keys::PTT_B && self.set.ptt_b == settings::PTT_B_BURST && self.radio.keyed.is_some() {
+                self.ptt_b_burst = true;
+                self.out.push(RadioCmd::ToneBurst { on: true });
+            }
         }
     }
 
@@ -1501,6 +1594,9 @@ impl App {
         self.tick_keys(now, store);
         if key == Key::Ptt(ferrite_core::keys::PTT_B) && core::mem::take(&mut self.ptt_b_off) {
             return; // KEY-7.7: the press did nothing, nor does its release (a transmission on PTT A keeps going)
+        }
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && core::mem::take(&mut self.ptt_b_burst) {
+            self.out.push(RadioCmd::ToneBurst { on: false }); // KEY-7.7: the burst ends before the unkey
         }
         self.lpm_combo_up(key);
         if self.local_ptt_up(key) {
@@ -1643,6 +1739,7 @@ impl App {
         if self.alert & ALERT_WAIT != 0 && !screens::xb::running(self) && self.radio.keyed.is_none() {
             self.open_alert();
         }
+        self.card_tick(); // APRS-6.6
         if self.undo.is_some_and(|u| after(now, u.until)) {
             self.undo = None;
         }
@@ -2350,9 +2447,10 @@ impl App {
         let s = &self.slots[self.active as usize];
         match item {
             Item::BatterySave if NO_BSAVE => Some(NO_BSAVE_WHY), // the RM-08: on its supply, no receiver sleep
-            // APRS-19: nothing on the APRS slot changes but its power, which is the APRS power (APRS-19.1)
+            // APRS-19: nothing on the APRS slot changes but its power, which is the APRS power (APRS-19.1), and its
+            // squelch, which is C's own (APRS-19.2)
             Item::Watch | Item::BatterySave | Item::Channel | Item::Advanced => None,
-            Item::Power if self.aprs_slot(self.active) => None,
+            Item::Power | Item::Squelch if self.aprs_slot(self.active) => None,
             _ if self.aprs_slot(self.active) => Some(self.aprs_holds()),
             Item::Step if s.on_channel() => Some("VFO only"), // VFO-8
             Item::Power if self.rx_only(self.active) => Some(chfield::Refusal::RxOnly.why()), // CHAN-4, EDIT-7

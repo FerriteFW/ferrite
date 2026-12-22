@@ -110,6 +110,7 @@ pub mod link;
 pub(crate) mod lists;
 pub mod log;
 pub mod lowpower;
+pub mod msgcard;
 pub mod msgs;
 pub mod nav;
 pub mod opts;
@@ -138,6 +139,7 @@ pub mod status;
 pub(crate) mod table;
 pub mod text;
 pub mod sstv;
+pub mod fox;
 pub mod tones;
 pub mod transmit;
 pub mod value;
@@ -201,6 +203,8 @@ pub enum Screen {
     Link(link::Link),
     Hf(hf::Hf),
     Alert(alert::Alert),
+    /// APRS-6.6: the message card over home.
+    MsgCard(msgcard::MsgCard),
     /// A screen not built yet: its name and "coming" (any [`nav::Dest`] without its own screen).
     Coming(coming::Coming),
     // Group C: lists and data
@@ -232,6 +236,8 @@ pub enum Screen {
     Sstv(sstv::Sstv),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
+    /// Fox hunt (MENU 0 4 7): the active slot's signal level, big, with its peak and history.
+    Fox(fox::Fox),
 }
 
 /// Runs `$e` with `$s` bound to the screen's state: the one place that lists every variant.
@@ -273,6 +279,7 @@ macro_rules! each {
             Screen::Link($s) => $e,
             Screen::Hf($s) => $e,
             Screen::Alert($s) => $e,
+            Screen::MsgCard($s) => $e,
             Screen::Coming($s) => $e,
             Screen::Log($s) => $e,
             Screen::Options($s) => $e,
@@ -297,6 +304,7 @@ macro_rules! each {
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,
+            Screen::Fox($s) => $e,
         }
     };
 }
@@ -390,6 +398,23 @@ pub trait View: Copy {
     fn hints(self, app: &App) -> Hints;
 }
 
+/// KEY-19, KEY-24: the knob on a list moves its selection as ▲▼ do, a ▼ press per click clockwise (the next row),
+/// a ▲ per click back, through the screen's own ▲▼ code. For the lists whose keys are ▲▼ alone.
+#[inline(never)]
+pub(crate) fn knob_rows(app: &mut App, d: i32, store: &impl ChannelStore) {
+    let key = if d > 0 { ferrite_core::keys::Key::Down } else { ferrite_core::keys::Key::Up };
+    for _ in 0..d.unsigned_abs().min(5) {
+        let s = app.screen;
+        s.key(app, KeyEvent { key, press: crate::keys::Press::Short }, store);
+    }
+}
+
+/// One screen's drawing, never inlined into [`Screen::render`]'s dispatch (SAFE-8.3).
+#[inline(never)]
+fn view_render<V: View>(s: V, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+    s.render(app, lcd, cx)
+}
+
 impl Screen {
     pub fn name(self) -> &'static str {
         each!(self, s => s.name())
@@ -451,8 +476,11 @@ impl Screen {
         each!(self, s => s.tick(app, live))
     }
 
+    /// SAFE-8.3 (Hiram's finding, Dec 2026): each screen drawn in a frame of its own ([`view_render`]), this one only
+    /// the dispatch. With the screens inlined here its frame was the largest screen's (1.5 KB, 1.8 KB in Ferrite XL),
+    /// held under every screen's drawing, home's too: the UI task's deepest path.
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        each!(self, s => s.render(app, lcd, cx))
+        each!(self, s => view_render(s, app, lcd, cx))
     }
 
     /// The hint bar's pairs (KEY-9): the screen's packed set, or the list the few screens that build theirs make.
@@ -482,6 +510,21 @@ impl App {
         let screen = self.screen;
         screen.render(self, &mut ferrite_ui::canvas::direct(lcd), &cx);
         self.drawn = before;
+    }
+
+    /// The status bar where it changed. SAFE-8.3: out of [`App::render_all`]'s frame, so the bar as drawn and as
+    /// now (192 B each) aren't held under the screen's drawing, the UI task's deepest path (Dec 21, 2026).
+    #[inline(never)]
+    fn render_sbar(&mut self, lcd: &mut impl Panel, live: &LiveAll, dev: &Device) {
+        if self.screen.bar() && !self.lpm_home() {
+            let sb = self.status_bar(live, dev);
+            if self.drawn.sbar != Some(sb) {
+                sb.draw(lcd, self.drawn.sbar.as_ref());
+                self.drawn.sbar = Some(sb);
+            }
+        } else {
+            self.drawn.sbar = None; // the screen draws its own; the status bar comes back whole
+        }
     }
 
     /// Draws what changed since the last call: the status bar, the screen, then the hint bar or a toast.
@@ -533,15 +576,7 @@ impl App {
         }
         self.note_device(dev);
         let t0 = ferrite_ui::prof::now();
-        if self.screen.bar() && !self.lpm_home() {
-            let sb = self.status_bar(live, dev);
-            if self.drawn.sbar != Some(sb) {
-                sb.draw(lcd, self.drawn.sbar.as_ref());
-                self.drawn.sbar = Some(sb);
-            }
-        } else {
-            self.drawn.sbar = None; // the screen draws its own; the status bar comes back whole
-        }
+        self.render_sbar(lcd, live, dev);
         ferrite_ui::prof::add(ferrite_ui::prof::SBAR, t0);
         let popup_gone = self.drawn.popup_gone;
         if popup_gone {

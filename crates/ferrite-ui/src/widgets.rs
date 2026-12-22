@@ -300,15 +300,20 @@ pub fn freq_centred(
     fg_small: u16,
     bg: u16,
 ) -> i32 {
-    let mut b = [0u8; 16];
-    let n = freq::format(f & !freq::NAMED, &mut b);
-    let split = n.saturating_sub(3);
-    let tail = if f & freq::NAMED == 0 { &b[split + 1..n] } else { &[] };
-    let w = text4_width(&b[..split], big) + 4 + text4_width(tail, small);
+    let w = freq_width(f, big, small);
     let sx = (x + (x_end - x - w) / 2).max(x);
     let (y0, y1) = (baseline - digit_h(big), baseline + 1);
     lcd.fill(x, y0, sx - x, y1 - y0, bg);
     self::freq(lcd, sx, x_end, baseline, f, big, small, fg, fg_small, bg)
+}
+
+/// How wide [`freq`] draws `f` when its small digits fit: "146.520", 4 px, "00".
+pub fn freq_width(f: Freq10, big: &'static Font4, small: &'static Font4) -> i32 {
+    let mut b = [0u8; 16];
+    let n = freq::format(f & !freq::NAMED, &mut b);
+    let split = n.saturating_sub(3);
+    let tail = if f & freq::NAMED == 0 { &b[split + 1..n] } else { &[] };
+    text4_width(&b[..split], big) + 4 + text4_width(tail, small)
 }
 
 /// Height of a digit above the baseline.
@@ -596,12 +601,19 @@ pub fn hint_bar(lcd: &mut impl Panel, items: &[(&str, &str)]) {
 
 fn hint_bar_now(lcd: &mut impl Panel, items: &[(&str, &str)]) {
     let base = HINT_Y + HINT_BASE; // text rows HINT_Y + 2 .. HINT_Y + HINT_H - 1
-    lcd.fill(0, HINT_Y, W, 1, RULE);
     lcd.fill(0, HINT_Y + 1, W, 1, BG);
     lcd.fill(0, HINT_Y + HINT_H - 1, W, 1, BG);
     if crate::fonts::LARGE {
-        return hint_bar_large(lcd, items);
+        hint_bar_large(lcd, items);
+    } else {
+        hint_bar_std(lcd, base, items);
     }
+    // KEY-9.2: the rule last: Ferrite Large's labels reach up to HINT_Y (their baseline 14 rows down, the bezel's
+    // margin below), and drawn after it they broke it above each label.
+    lcd.fill(0, HINT_Y, W, 1, RULE);
+}
+
+fn hint_bar_std(lcd: &mut impl Panel, base: i32, items: &[(&str, &str)]) {
     let n = items.len().min(HINT_MAX);
     let mut w = [0i32; HINT_MAX];
     for i in 0..n {
@@ -1464,6 +1476,8 @@ pub struct StatusBar {
     pub battery: u8,
     /// SBAR-9.2 (ferrite#571): the charge in percent, drawn as a number over the icon.
     pub battery_pct: u8,
+    /// SBAR-9.3 (#658): no settled reading yet: two grey dashes in place of the number.
+    pub battery_settling: bool,
     pub battery_low: bool,
     /// SBAR-9.1: the fill's colour, `ferrite_core::battery::tier`'s (0 green, 1 amber, 2 red); on a fixed supply
     /// the volts' (`Supply::tier`: 0 normal, 1 amber, 2 red).
@@ -1493,8 +1507,8 @@ impl StatusBar {
     }
 
     fn right_eq(&self, o: &Self) -> bool {
-        (self.gps, self.bt_on, self.bt, self.battery, self.battery_pct, self.battery_low, self.battery_tier, self.battery_cutoff, self.blink_off, self.dry, self.lpm, self.sat)
-            == (o.gps, o.bt_on, o.bt, o.battery, o.battery_pct, o.battery_low, o.battery_tier, o.battery_cutoff, o.blink_off, o.dry, o.lpm, o.sat)
+        (self.gps, self.bt_on, self.bt, self.battery, (self.battery_pct, self.battery_settling), self.battery_low, self.battery_tier, self.battery_cutoff, self.blink_off, self.dry, self.lpm, self.sat)
+            == (o.gps, o.bt_on, o.bt, o.battery, (o.battery_pct, o.battery_settling), o.battery_low, o.battery_tier, o.battery_cutoff, o.blink_off, o.dry, o.lpm, o.sat)
     }
 
     /// Draws what differs from `old` (everything with None).
@@ -1619,7 +1633,14 @@ impl StatusBar {
         // a fixed supply (the RM-08) shows its volts instead
         if !const { ferrite_core::model::FIXED_SUPPLY } && !(self.battery_cutoff && self.blink_off) {
             let mut b = Buf::<4>::new();
-            let _ = ufmt::uwrite!(b, "{}", self.battery_pct.min(100));
+            // SBAR-9.3 (#658): until the reading settles, grey dashes: the power-up reading climbs for 15 s
+            let fillc = if self.battery_settling {
+                b.set(b"--");
+                SUB
+            } else {
+                let _ = ufmt::uwrite!(b, "{}", self.battery_pct.min(100));
+                fillc
+            };
             lcd.frame_r(BATT_X, 3 + SBAR_DY, 26, 15, 1, c);
             lcd.fill(BATT_X + 26, 7 + SBAR_DY, 2, 7, c);
             // in the fill's colour (SBAR-9.1's tiers), inside the outline (decided on mock-ups, Dec 13, 2026)
@@ -2243,6 +2264,16 @@ mod tests {
         crate::theme::set(crate::theme::DARK);
     }
 
+    /// KEY-9.2: the hint bar's rule is whole above its labels, in every UI (Ferrite Large's broke it above each).
+    #[test]
+    fn hint_rule_is_unbroken() {
+        let mut fb = FrameBuffer::new();
+        hint_bar(&mut fb, &[("Hold ABC", "Edit"), ("OK", "Quick"), (LEFT, "Band")]);
+        // RULE is LINE's colour, marked apart for the themes (the frame buffer holds LINE)
+        let gaps = (0..W).filter(|&x| fb.at(x, HINT_Y) != LINE).count();
+        assert_eq!(gaps, 0, "the rule broken at {gaps} px");
+    }
+
     #[test]
     fn widgets_draw_inside_their_boxes() {
         let mut fb = FrameBuffer::new();
@@ -2309,6 +2340,27 @@ mod tests {
         StatusBar { battery: 4, battery_pct: 100, ..Default::default() }.draw(&mut fb, None);
         let m = crate::theme::map;
         assert!((4 + SBAR_DY..17 + SBAR_DY).all(|y| fb.at(202, y) == m(SUB) && fb.at(227, y) == m(SUB)), "100 inside the outline");
+    }
+
+    /// SBAR-9.3 (#658: "77 -> 88 -> 95 -> 100" seen at every power-on): until the reading settles the body holds
+    /// grey dashes whatever the climbing percentage says, never its number or the tier's colour.
+    #[test]
+    fn status_bar_battery_dashes_while_settling() {
+        if ferrite_core::model::FIXED_SUPPLY {
+            return; // the RM-08 shows its supply's volts
+        }
+        crate::theme::set(crate::theme::DARK);
+        let m = crate::theme::map;
+        let draw = |pct: u8, settling: bool| {
+            let mut fb = FrameBuffer::new();
+            StatusBar { battery: 4, battery_pct: pct, battery_settling: settling, battery_tier: 1, ..Default::default() }.draw(&mut fb, None);
+            (4 + SBAR_DY..17 + SBAR_DY).flat_map(|y| (203..227).map(move |x| (x, y))).map(|(x, y)| fb.at(x, y)).collect::<std::vec::Vec<u16>>()
+        };
+        assert_eq!(draw(77, true), draw(100, true), "the climbing number isn't shown");
+        assert_ne!(draw(77, true), draw(77, false), "dashes, not the number");
+        let px = draw(77, true);
+        assert!(px.iter().any(|&c| c == m(SUB)), "grey dashes inside the body");
+        assert!(!px.iter().any(|&c| c == m(AMBER)), "not in the tier's colour");
     }
 
     /// SBAR-2: the clock as hh:mm with Z when it is UTC; with no time, the callsign in its place.

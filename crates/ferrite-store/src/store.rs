@@ -54,7 +54,7 @@ const CAL_ACCEPT_END: u32 = SECTOR;
 /// header is left alone until Console finishes the update (UPD-16, decision 339).
 pub use ferrite_core::layout::LAYOUT_VERSION;
 
-/// The largest slots part [`FlashStore::restore`] reads (about 160 bytes now).
+/// The largest slots part [`FlashStore::restore`] reads (about 175 bytes now).
 const STATE_MAX: usize = 512;
 
 /// Saves wait this long after the last change (a turning knob doesn't wear the flash).
@@ -701,6 +701,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// LINK-60, LINK-62: one raw write. The stamp programs only (decision 339): this layout's header must be in
     /// place already (the begin wrote it), and the migration mark is cleared, its bytes programmed to zero; each
     /// read back. A cut in it leaves the mark (a restart waits for Console) or the header and all the data (Ok).
+    #[inline(never)] // rare, with its buffers: out of `run`'s frame, which every write runs under (SAFE-8.3)
     fn data_job(&self, w: DataWrite) -> Result {
         match w {
             DataWrite::Erase(a) => self.f.erase(a),
@@ -724,6 +725,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// LINK-73: one step of the SSB patch's write, the boot install's own steps (`ssb.rs`): the region erased, bytes
     /// programmed, the header written once they check. The patch counts as held again only after that.
+    #[inline(never)] // rare, with its buffers: out of `run`'s frame, which every write runs under (SAFE-8.3)
     fn ssb_job(&self, w: SsbWrite) -> Result {
         match w {
             SsbWrite::Begin => {
@@ -745,6 +747,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// header at 0x000000, unless a good one is there (the sector erased first if anything else is); each read back.
     /// The writes that follow can then take anything, layout 2's header sector included, and the stamp only clears
     /// the mark.
+    #[inline(never)] // rare, with its buffers: out of `run`'s frame, which every write runs under (SAFE-8.3)
     fn data_begin(&self, from: u16) -> Result {
         if mark_at(&self.f)?.is_none() {
             let mut at = None;

@@ -34,6 +34,9 @@ pub static INPUT: Channel<M, Input, 16> = Channel::new();
 /// Alerts the decoders heard (SAME headers), to the UI task: it raises the alert screen (`App::same_alert`).
 /// Two deep: a second header (SAME repeats each three times) waits while the first is shown.
 pub static ALERTS: Channel<M, SameDecoded, 2> = Channel::new();
+/// DEC-25.3: a slot's CW text, finished 5 s after its last character (the Radio task to the UI task, which logs a
+/// callsign).
+pub static CW_DONE: Channel<M, ferrite_core::msg::CwDone, 2> = Channel::new();
 
 /// The Radio task's snapshot of all three slots (one copy, 308 B: the UI keeps its own).
 pub static LIVE: Watch<M, LiveAll, 2> = Watch::new();

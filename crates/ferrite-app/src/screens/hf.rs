@@ -1005,7 +1005,8 @@ impl View for Hf {
             return;
         }
         if self.menu {
-            return self.option(app, d);
+            // KEY-24.1: the knob moves the options page's selection as ▲▼ do; ◀▶ and OK change the value
+            return Hf { row: (self.row as i32 + d).rem_euclid(4) as u8, ..self }.put(app);
         }
         if self.memory {
             let cur = self.cur.step(d, store.count(), ROWS1_FULL, &|i| hf_mem_keep(store, i));
@@ -1072,7 +1073,7 @@ impl View for Hf {
         } else if self.memory {
             hints!("Knob" "Select", "OK" "Recall", "V/M" "VFO")
         } else if self.menu {
-            hints!("Knob" "Change", "0" "Full menu", "BACK" "Back")
+            hints!(LR "Change", "0" "Full menu", "BACK" "Back")
         } else if self.n > 0 && self.point > 1 {
             hints!("*/OK" "Go", "BACK" "Cancel") // VFO-24
         } else if self.n > 0 {

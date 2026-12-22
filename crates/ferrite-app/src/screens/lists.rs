@@ -71,7 +71,17 @@ impl App {
             if BANDS[b].mode == 0 && s.cfg.mode <= 1 {
                 s.cfg.mode = crate::slot::band_mode(b, region);
                 s.cfg.narrow = crate::slot::mode_narrow(s.cfg.mode);
-                s.cfg.narrow = crate::slot::mode_narrow(s.cfg.mode);
+            }
+            // ...and so does the mode kept for each other FM band (VFO-1.1): it comes back as the region's
+            for (k, d) in BANDS.iter().enumerate() {
+                if d.mode == 0 && s.kept_mode(k) <= 1 {
+                    s.keep_mode(k, crate::MODE_UNSET);
+                }
+                // ...and a step kept on 2 m or 1.25 m that is a region default (VFO-1.2, VFO-18)
+                let st = s.kept_step(k);
+                if matches!(k, BAND_VHF | BAND_125M) && (st == d.step || st == STEP_5K) {
+                    s.keep_step(k, crate::MODE_UNSET);
+                }
             }
             if s.cfg != was && s.vfo_mode {
                 self.send_slot(i as u8);
@@ -81,15 +91,13 @@ impl App {
 
     /// "Go" (INBOX-10, MENU-26): the active slot to a VFO on that frequency, then home.
     pub(crate) fn go_freq(&mut self, f: ferrite_core::freq::Freq10) {
-        use crate::slot::{band_near, band_step};
+        use crate::slot::band_near;
         let a = self.active as usize;
         let region = self.set.region();
         let s = &mut self.slots[a];
         let b = band_near(f);
         if band_near(s.vfo) != b || !s.vfo_mode {
-            s.cfg.mode = crate::slot::band_mode(b, region);
-                s.cfg.narrow = crate::slot::mode_narrow(s.cfg.mode);
-            s.cfg.step = band_step(b, region);
+            s.band_mode_change(band_near(s.vfo), b, region); // VFO-1.1, VFO-1.2 (the same band: its own mode and step stay)
             (s.cfg.offset, s.cfg.split) = (0, false);
         }
         (s.vfo_mode, s.vfo, s.mem[b]) = (true, f, f);

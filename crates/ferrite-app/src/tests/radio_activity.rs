@@ -1171,6 +1171,28 @@ fn squelch_global_on_a_channel() {
     let _ = &s;
 }
 
+/// APRS-19.2 (ferrite#701): the APRS slot's squelch is C's own and still changes in APRS mode (SIDE1 + knob):
+/// C left at 9 when APRS mode came on heard nothing, and nothing on the radio could lower it.
+#[test]
+fn aprs_slot_squelch_still_changes() {
+    let mut t = ready();
+    t.app.slots[2].cfg.squelch = 9;
+    t.app.set_aprs_mode(true);
+    t.app.active = 2;
+    assert!(t.app.aprs_slot(2));
+    let _ = t.cmds();
+    let s = store();
+    t.app.key_down(Key::Side(1), t.t, &s);
+    t.app.knob(-1, t.t, &s);
+    t.tap(Key::Down);
+    t.app.key_up(Key::Side(1), t.t, &s);
+    assert_eq!(t.app.sq_level(2), 7, "SIDE1 + knob and SIDE1 + down");
+    assert!(t.cmds().contains(&RadioCmd::SlotParam { slot: 2, param: Param::Squelch, value: 7 }));
+    assert_eq!(t.app.greyed(Item::Squelch), None);
+    // the rest stays held (APRS-19)
+    assert!(t.app.greyed(Item::Mode).is_some());
+}
+
 /// MENU 5's 4th choice, Split: choosing it asks for the TX frequency (BACK keeps the old shift); RX retunes
 /// leave TX where it is; reverse swaps; the TX checks and the power cap go by the TX band.
 #[test]
@@ -2201,7 +2223,7 @@ fn random_use_keeps_modes_in_step() {
             seen.insert(std::format!("{m:?}"));
             assert_eq!(m, t.app.wanted_mode(), "seed {seed} step {step} ({what}): reconciled");
             assert_eq!(radio, (kind(m), t.app.radio.fm_on), "seed {seed} step {step} ({what}): the Radio task runs what the app thinks");
-            let fm = m == Mode::Fm || m == Mode::Strip && t.app.bcast_slot().is_some();
+            let fm = m == Mode::Fm || m == Mode::Strip && t.app.bcast_plays(); // BCR-6.1: not an off slot
             assert_eq!(t.app.radio.fm_on, fm, "seed {seed} step {step} ({what}): the broadcast plays in FM, or beside the strip");
             if radio == (Some(Kind::Sweep), true) {
                 beside += 1;
@@ -2210,7 +2232,7 @@ fn random_use_keeps_modes_in_step() {
             }
             let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::ToneSearch(_) | Screen::Counter(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_));
             if t.app.screen() == Screen::Home && t.app.set.layout == 0 && !t.app.back.iter().flatten().any(mode_screen) {
-                let want = if t.app.bcast_slot().is_some() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
+                let want = if t.app.bcast_plays() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
                 assert_eq!(m, want, "seed {seed} step {step} ({what}): home is normal receive, or the broadcast slot's");
             }
             if let Some(b) = t.app.bcast_slot() {
@@ -2869,6 +2891,49 @@ fn card_shows_dtmf_heard() {
     assert!(line_of(&t, "card A").contains("hint=\"Heard 88.5\""));
 }
 
+/// DEC-25.1: CW heard on a slot takes its card's state word, in green ("CW PI3UTR"), after DTMF heard and ahead of
+/// a tone hint; its card keeps the green border of a receiving slot while the squelch is open (as DEC-6.1.1); gone
+/// again when the Radio task clears it.
+#[test]
+fn card_shows_cw_heard() {
+    let mut t = T::new();
+    t.live.slots[0].squelch_open = true;
+    t.live.slots[0].heard_tone = 885;
+    let mut c = ferrite_core::cwrx::Heard::NONE;
+    b"PI3UTR".iter().for_each(|&x| c.push(x));
+    t.live.slots[0].cw = c;
+    t.wait(100);
+    let l = line_of(&t, "card A");
+    assert!(l.contains("state=\"CW\" hint=\"CW PI3UTR\""), "{l}");
+    assert_eq!(t.app.state(0, &t.live).1, ferrite_ui::gfx::GREEN);
+    assert!(crate::screens::home::rx_border("CW", true) && !crate::screens::home::rx_border("CW", false), "the receiving border");
+    let mut d = ferrite_core::dtmfrx::Heard::NONE;
+    d.push(5);
+    t.live.slots[0].dtmf = d;
+    t.wait(100);
+    assert!(line_of(&t, "card A").contains("hint=\"DTMF 5\""), "DTMF first");
+    t.live.slots[0].dtmf = ferrite_core::dtmfrx::Heard::NONE;
+    t.live.slots[0].cw = ferrite_core::cwrx::Heard::NONE;
+    t.wait(100);
+    assert!(line_of(&t, "card A").contains("hint=\"Heard 88.5\""));
+}
+
+/// DEC-25.1: the longest CW text (10 characters, "CW " in front: 13, under DTMF's longest, 17) shows whole on a small
+/// card's state field.
+#[test]
+fn cw_heard_shows_whole_on_a_small_card() {
+    let mut t = T::new();
+    t.app.set_watch(2);
+    t.app.active = 2; // A a small card
+    t.live.slots[0].squelch_open = true;
+    let mut c = ferrite_core::cwrx::Heard::NONE;
+    b"VE7RVF/R K".iter().for_each(|&x| c.push(x));
+    t.live.slots[0].cw = c;
+    t.wait(100);
+    let l = line_of(&t, "card A");
+    assert!(l.contains("hint=\"CW VE7RVF/R K\""), "{l}");
+}
+
 /// DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard on a receiving slot takes the state word, and its card keeps
 /// the green border while the squelch is open; it goes once the carrier does.
 #[test]
@@ -3019,7 +3084,7 @@ fn speaker_mic_gain_is_its_own_setting() {
     got.load(&mut SliceSource(&v.0));
     assert_eq!((got.mic_gain, got.spk_gain), (7, 12));
     let mut old = crate::settings::Settings::DEFAULT;
-    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::SPK_GAIN_BYTES - crate::persist::BYTES_0915]));
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::SPK_GAIN_BYTES - crate::persist::BYTES_0915 - crate::persist::BYTES_0917]));
     assert_eq!((old.mic_gain, old.spk_gain, old.deemph), (7, 9, t.app.set.deemph), "before 0 8 3 2: 9, the rest in place");
     let mut bad = crate::settings::Settings { spk_gain: 0, ..crate::settings::Settings::DEFAULT };
     bad.sanitize();

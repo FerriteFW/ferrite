@@ -544,7 +544,7 @@ pub(crate) fn opt_value(app: &App, sat: u8, i: u8, b: &mut Buf<16>) {
         2 => b.set(POWER[pr.power.min(2) as usize].as_bytes()),
         3 => b.set(if pr.hd { b"Half" } else { b"Full" }),
         4 => {
-            let kind = app.sat_data().sat(sat).and_then(|s| s.tp(pr.tp).map(|t| t.kind.name())).unwrap_or("none");
+            let kind = app.sat_data().sat(sat).map_or("none", |s| s.tp_name(pr.tp)); // SAT-14.1: "SSTV" too
             let _ = uwrite!(b, "{} {}", pr.tp + 1, kind);
         }
         5 => {

@@ -502,6 +502,8 @@ class Booth:
                 time.sleep(1.5)
                 continue
             left -= 1
+            if res["result"] == "differ" and res["said"] and not earlier:
+                left = max(left, 1)  # (the two say different things: a level or a clock that moved is level again by now)
             turned = self.clock and not 3 <= self.clock % 60 <= 56  # the minute: the panel's bar is a moment behind the readback
             if res["result"] != "differ" or left <= 0 or not (res["said"] or res["drawn"] or turned):
                 break  # (the lists agree: the panel's own fault, another photograph would show it again)

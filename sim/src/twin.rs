@@ -92,14 +92,16 @@ pub struct Twin {
     pub recent: Option<Vec<String>>,
     /// The GPS module's sleep (GPS-26), as the Status page drew it.
     gps_sleep: Option<u16>,
-    /// The bar's battery still at its dashes (SBAR-9.3).
-    settling: bool,
     /// The counter's signal: frequency (10 Hz units, 0 none) and level. The fake radio finds one by itself.
     counter: (u32, i16),
     /// The SSB patch as it loads, %, while its card is up on the short-wave page (HF-3).
     patch: Option<u8>,
     /// Each card's kind of programme and its state, for its broadcast line.
     cards: [(String, String); 3],
+    /// Each card's DTMF digits heard ("DTMF 101#", DEC-6.1) and the frequency its scan is on (SCAN's own hits are
+    /// each radio's).
+    dtmf: [ferrite_core::dtmfrx::Heard; 3],
+    scan: [Option<u32>; 3],
 }
 
 /// A broadcast as heard by the radio.
@@ -140,9 +142,17 @@ impl Twin {
             match kind {
                 "card" => {
                     let Some(i) = line.as_bytes().get(5).and_then(|c| (*c).checked_sub(b'A')).filter(|i| *i < 3) else { continue };
-                    let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
                     let kind = words.get("head").and_then(|h| h.rsplit(" \u{b7} ").next()).unwrap_or_default();
                     self.cards[i as usize] = (kind.into(), words.get("state").unwrap_or_default().into());
+                    self.dtmf[i as usize] = ferrite_core::dtmfrx::Heard::NONE;
+                    for c in words.get("hint").and_then(|h| h.strip_prefix("DTMF ")).unwrap_or_default().bytes() {
+                        if let Some(code) = b"0123456789ABCD*#".iter().position(|&d| d == c) {
+                            self.dtmf[i as usize].push(code as u8);
+                        }
+                    }
+                    let mhz = words.get("freq").and_then(|f| f.replace('.', "").parse().ok());
+                    self.scan[i as usize] = mhz.filter(|_| words.num::<u8>("scan") == Some(1));
+                    let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
                     if let Some(rssi) = level(m, s) {
                         self.slots[i as usize] = Some(Heard { rssi, open: words.num::<u8>("rx") == Some(1) });
                     }
@@ -167,7 +177,7 @@ impl Twin {
                 "screen" => {
                     // what only a drawn text says is told again by this readback's own, or is over
                     self.patch = None;
-                    (self.settling, self.gps_sleep) = (false, self.gps_sleep.filter(|_| !line.starts_with("screen Status ")));
+                    self.gps_sleep = self.gps_sleep.filter(|_| !line.starts_with("screen Status "));
                 }
                 "state" => self.active = words.one_of("active", "A B C").unwrap_or(self.active),
                 "fox" => {
@@ -180,7 +190,6 @@ impl Twin {
                     let lo = words.get("scale").and_then(|v| v.split('/').next()).and_then(|v| v.parse::<i16>().ok());
                     self.floor = lo.filter(|_| words.num::<u8>("manual") == Some(0)).or(self.floor);
                 }
-                "t" if line.split(' ').any(|w| w.ends_with(",\"--\"") && w.split(',').nth(1).and_then(|y| y.parse::<u8>().ok()).is_some_and(|y| y < 18)) => self.settling = true,
                 "t" if line.contains("\"Loading SSB patch\"") => {
                     self.patch = line.split('"').find_map(|w| w.strip_suffix('%')?.trim().parse().ok()).or(Some(0));
                 }
@@ -276,7 +285,6 @@ impl Twin {
                     l.flag("low", &mut d.battery_low);
                     l.flag("cutoff", &mut d.battery_cutoff);
                     l.flag("spkmic", &mut d.spkmic);
-                    d.battery_settling = self.settling;
                 }
                 "gps" => {
                     if let Some(i) = l.one_of("state", "off searching fix") {
@@ -318,6 +326,15 @@ impl Twin {
             if let Some(h) = h {
                 (s.rssi, s.rssi_raw, s.squelch_open, s.carrier) = (h.rssi, h.rssi, h.open, h.open);
             }
+        }
+        for (i, s) in live.slots.iter_mut().enumerate() {
+            s.dtmf = self.dtmf[i];
+            if let Some(f) = self.scan[i].filter(|_| s.scanning) {
+                s.freq = f;
+            }
+        }
+        if let Some((_, state)) = self.cards.iter().find(|(_, state)| state == "WFM" || state == "muted") {
+            live.bcast_heard = state == "WFM"; // BCR-24: a slot heard has the speaker
         }
         if let (ferrite_core::msg::ModeLive::Hf { rssi, snr, loading, .. }, Some((dbm, n))) = (&mut live.mode, self.hf) {
             *loading = self.patch.unwrap_or(255);
@@ -428,18 +445,17 @@ mod tests {
         l.mode = ferrite_core::msg::ModeLive::Fm { freq: 9810, ps: [b'x'; 8], rt: [b'y'; 64], rssi: 60, snr: 30, stereo: true, pty: 3, heard: true };
         t.live(&mut l);
         let ferrite_core::msg::ModeLive::Fm { ps, rt, rssi: 9, snr: 3, stereo: false, pty, heard: false, .. } = l.mode else { panic!("{:?}", l.mode) };
+        assert!(!l.bcast_heard, "BCR-22: the card says muted");
         assert_eq!((&ps, rt[0], ferrite_app::bcast::pty_name(pty, None)), (b"JAZZ FM ", 0, "Jazz"));
+        // DTMF heard on a card (DEC-6.1), and where its scan is
+        l.slots[1].scanning = true;
+        t.read("card B active=0 head=\"SCAN \u{b7} VHF\" state=\"DTMF\" hint=\"DTMF 9#\" freq=147.37500 name=\"\" s=\"S1\" meter=1 rx=1 scan=1 kind=slot");
+        t.live(&mut l);
+        assert_eq!((l.slots[1].dtmf.len(), l.slots[1].dtmf.char(1), l.slots[1].freq), (2, b'#', 14_737_500));
         // the module's sleep, as the Status page draws it; More's recent settings
         t.read("t 8,187,40,13,0,9d15,-,\"GPS\" 155,187,77,13,0,9d15,-,\"Sleep 333 s\"\nrecent \"Watch\" \"Squelch\"");
         t.device(&mut d);
         assert_eq!((d.gps_phase, t.recent.clone().unwrap()), (GpsPhase::Standby(333), vec!["Watch".to_string(), "Squelch".into()]));
-        // just started: dashes for the battery until its reading settles, then the number again
-        t.read("screen Info \"About\" title=\"\"\nt 0,18,240,1,2966 209,3,16,13,1,9d15,-,\"--\"");
-        t.device(&mut d);
-        assert!(d.battery_settling);
-        t.read("screen Info \"About\" title=\"\"");
-        t.device(&mut d);
-        assert!(!d.battery_settling);
         // a later readback replaces what it says and leaves the rest
         t.read("power mv=8000 pct=99 low=0 cutoff=0 spkmic=0");
         t.device(&mut d);

@@ -527,6 +527,9 @@ class Booth:
         # what moved while the photo was taken: between the simulator's pictures of the two readbacks
         moving = np.abs(want - want2).max(-1) > 8
         masks = [dict(m) for m in masks]
+        for m in re.finditer(r'(\d+),(\d+),(\d+),(\d+),[^" ]*,"Sleep \d+ s"', drawn):  # GPS-26, on the Status page
+            x, y, w, h = map(int, m.groups())
+            masks.append(dict(box=(x, y, x + w, y + h), why="the GPS module's sleep, counting down each second"))
         for _, box in camlook.clumps(camlook.blur(moving.astype(float), 1.5) > 0.05):
             masks.append(dict(box=box, why="moved while it was photographed"))
         if moving.mean() > 0.1:
@@ -596,10 +599,14 @@ class Watched:
     is the screens', not the tests'."""
 
     def __init__(self, booth):
-        self.booth, self.shown, self.test, self.shooting = booth, set(), "", False
+        self.booth, self.shown, self.test, self.shooting, self.started = booth, set(), "", False, 0
 
     def __getattr__(self, name):
         return getattr(self.booth.r, name)
+
+    def reopen(self, *a, **k):
+        self.started = time.time()
+        return self.booth.r.reopen(*a, **k)
 
     def press(self, name, long=False):
         self.booth.keys(name + (":long" if long else ""))
@@ -645,7 +652,11 @@ class Watched:
         self.shown.add(sign)
         self.shooting = True
         try:
-            self.booth.shoot(f"{self.test}-{len(self.shown):03d}-{u.id}", masks=live(u.d, self.booth.radio), tries=1)
+            masks = live(u.d, self.booth.radio)
+            if time.time() - self.started < 30:
+                masks = masks + [dict(box=(202, 3, 239, 17), why="the battery just after a restart: dashes until its reading settles (SBAR-9.3), "
+                                                                 "which the readback doesn't say")]
+            self.booth.shoot(f"{self.test}-{len(self.shown):03d}-{u.id}", masks=masks, tries=1)
         except (OSError, TimeoutError, fl.RadioError) as e:
             self.booth.results.append(dict(name=f"{self.test}-{u.id}", what="", steps=list(self.booth.steps), at=time.time(),
                                            screen=u.id, title=u.title, result="skipped", why=f"{type(e).__name__}: {e}"))

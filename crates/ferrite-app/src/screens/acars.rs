@@ -350,7 +350,8 @@ impl View for Acars {
             app.screen = Screen::Acars(me);
             return me.render(app, lcd, cx);
         }
-        app.page(lcd, (self.detail, self.strip));
+        // A text-only list can lose its scroll cue when the filter changes.
+        app.page(lcd, (self.detail, self.strip, app.set.acars_text));
         if self.strip && !self.detail {
             Self::strip(app, lcd, cx.live);
         }

@@ -718,6 +718,7 @@ impl SimCore {
             let here = store.extra.fix.get().map(|f| (f.pos.lat, f.pos.lon, f.alt_m));
             app.sat_clock(Some(sat_t), true, here);
             app.tick(now, &radio.live, store);
+            app.sstv_sat_tick(store); // as the UI task does every turn (firmware/src/tasks/sstv.rs)
             while let Some(c) = app.pop_cmd() {
                 send(radio, c);
             }

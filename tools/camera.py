@@ -193,11 +193,15 @@ LIVE = {
 }
 STRIP = [dict(box=(0, 200, 240, 235), why="the band strip's levels, off the air")]
 
+SCANNING = [dict(box=(12, 50, 234, 94), why="the frequency a running scan is on: many a second, each radio at its own")]
+
 
 def live(ui, radio):
     """The masks for the screen a readback shows (LIVE, and home's band strip while it sweeps)."""
     if ui.get("state", {}).get("mode") == "strip":
         return STRIP
+    if str(ui.get("bar", {}).get("scan", "0")) == "1" and ui["screen"].get("id") in ("Scan", "Home"):
+        return SCANNING
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
 
 
@@ -302,15 +306,15 @@ class Booth:
     lost = fl.RadioError
 
     def keys(self, seq, long=False):
-        self.steps.append(["long" if long else "keys", seq])
+        self.steps.append(["long" if long else "keys", seq, time.time()])
         self.both(lambda r: r.keys(seq, long=long))
 
     def knob(self, n):
-        self.steps.append(["knob", n])
+        self.steps.append(["knob", n, time.time()])
         self.both(lambda r: r.knob(n))
 
     def cmd(self, line):
-        self.steps.append(["cmd", line])
+        self.steps.append(["cmd", line, time.time()])
         return self.both(lambda r: r.cmd(line))
 
     def home(self):
@@ -466,7 +470,7 @@ class Booth:
         with open(os.path.join(self.out, "results.json"), "w") as f:
             json.dump(dict(info, counts=counts(self.results), screens=slim), f, indent=1, default=float)
         twin.save(os.path.join(self.out, "replay"), self.flash, dict(info, base=self.base),
-                  [dict(name=r["name"], steps=r["steps"], world=r.get("world", ""), clock=r.get("clock")) for r in self.results])
+                  [dict(name=r["name"], steps=r["steps"], world=r.get("world", ""), clock=r.get("clock"), at=r["at"]) for r in self.results])
         return report(self.out)
 
     def close(self):
@@ -802,7 +806,12 @@ def replay(folder, names=(), out=None, log=say):
         # a simulator for each: what another screen's keys left (the active slot, a theme) isn't in this one's way
         with twin.Sim(exe, flash) as s:
             s.r.press("BACK", long=True)
-            for how, what in sc["steps"]:
+            last = None
+            for how, what, *at in sc["steps"]:
+                if at and last and how != "cmd":
+                    # the pauses of the run, up to a few seconds: a notice goes, a page finishes loading
+                    time.sleep(min(4, max(0, at[0] - last)))
+                last = at[0] if at and how != "cmd" else last
                 if how == "cmd":
                     s.r.cmd(what)
                 elif how == "knob":
@@ -813,7 +822,10 @@ def replay(folder, names=(), out=None, log=say):
                 s.world(sc["world"])
             if sc.get("clock"):
                 s.clock(sc["clock"])
-            time.sleep(0.3)
+            time.sleep(min(6, max(0.3, sc.get("at", 0) - last)) if last else 0.3)
+            if sc.get("clock"):
+                s.clock(sc["clock"])
+                time.sleep(0.1)
             return camlook.rgb565(s.frame()[0])
 
     from concurrent.futures import ThreadPoolExecutor

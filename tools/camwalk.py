@@ -17,6 +17,7 @@ NOT_COVERED = [
     "Crossband running (its start page is shown): it would transmit",
     "Setup, PIN entry, resets, installing and updating, power on and off: they change the radio or restart it",
     "FM broadcast and monitor: the speaker would play",
+    "An event or message opened (opening one marks it read, which the radio keeps); their lists are shown",
     "Popups of things heard (a message, an alert, a page, DTMF, CW): nothing is sent to the radio",
 ]
 
@@ -63,9 +64,9 @@ def chains():
         ("xb", [("crossband-start", "MENU 0 3 4"), ("crossband-down", "DOWN")]),
         ("tone-search", [("tone-search", "MENU 0 3 5")]),
         ("sats", [("satellites", "MENU 0 3 6"), ("satellites-right", "RIGHT")]),
-        ("sstv", [("sstv", "MENU 0 3 7")]),
+        ("sstv", [("sstv", "MENU 0 3 7"), ("home-after-sstv", "BACK:long")]),
         ("acars", [("acars", "MENU 0 3 8")]),
-        ("log", [("event-log", "MENU 0 4 1"), ("event-detail", "MENU"), ("event-back", "BACK"), ("event-options", "MENU:long")]),
+        ("log", [("event-log", "MENU 0 4 1"), ("event-options", "MENU:long")]),
         ("pages", [("pages", "MENU 0 4 2 1")]),
         ("pager-entry", [("pager-freq", "MENU 0 4 2 3"), ("pager-freq-1", "4 3 9")]),
         ("capcodes", [("capcodes", "MENU 0 4 2 4"), ("capcodes-1", "1 2")]),

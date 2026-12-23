@@ -99,6 +99,8 @@ pub struct AcarsFrame {
 
 /// ACARS-11: frames heard, to the UI task: two deep (476 B; bursts come a few seconds apart at the most).
 pub static ACARS_RX: Channel<M, AcarsFrame, 2> = Channel::new();
+/// One burst can produce a candidate from every filter. FEC runs in thread mode.
+pub static RS41_RX: Channel<M, (u32, ferrite_core::rs41::Payload), { ferrite_core::rs41::CANDIDATES }> = Channel::new();
 /// Pages heard, to the UI task (DEC-7): two deep, 144 B.
 pub static PAGES: Channel<M, Page, 2> = Channel::new();
 /// DEC-25: the CW decoder's characters, to the Radio task, which puts them on the slot it named ([`DspCmd::Cw`]).
@@ -422,6 +424,7 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => acars_found(b),
+        Found::Rs41(session, b) => rs41_found(session, b),
         Found::Cw(c) => cw_found(c),
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
@@ -473,6 +476,13 @@ fn miss_found(m: &uafsk::Miss, level: u16) {
 }
 
 #[inline(never)]
+fn rs41_found(session: u32, b: &ferrite_core::rs41::Payload) {
+    if RS41_RX.try_send((session, *b)).is_err() {
+        DROPPED.fetch_add(1, Relaxed);
+    }
+}
+
+#[inline(never)]
 fn acars_found(b: &[u8]) {
     FRAMES.fetch_add(1, Relaxed);
     let mut fr = AcarsFrame { len: b.len().min(ferrite_core::acarsrx::FRAME_MAX) as u8, b: [0; ferrite_core::acarsrx::FRAME_MAX] };
@@ -519,8 +529,10 @@ pub async fn task() {
     let mut capturing = false;
     // What each side asks for, and what runs (DEC-18).
     let (mut aprs, mut running) = (DecoderKind::Off, DecoderKind::Off);
-    // SSTV-1, ACARS-11: the SSTV or ACARS screen has the slot while it's open
+    // SSTV-1, ACARS-11: SSTV, ACARS and RS41 hold the decoder slot while open.
     let (mut sstv, mut acars) = (false, false);
+    let mut rs41 = 0;
+    let mut rs41_late = None;
     // DEC-25: the slot heard for the CW decoder (CW_NONE: none, or 0 4 6 off), and the one it decodes now
     let (mut cw, mut cw_on) = (ferrite_core::msg::CW_NONE, ferrite_core::msg::CW_NONE);
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
@@ -559,10 +571,11 @@ pub async fn task() {
         };
         match select4(DSP.receive(), half, select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Rs41(_) | DspCmd::Cw(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
+                    DspCmd::Rs41(session) => rs41 = session,
                     DspCmd::Cw(s) => cw = s,
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
@@ -605,8 +618,11 @@ pub async fn task() {
                 // (`running` says Off meanwhile, so the decoder wanted is made again when SSTV lets go)
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
                 // ACARS-11: likewise ACARS's (SSTV first: the two screens are never open together)
-                let claim = if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
+                let claim = if sstv { Claim::Sstv } else if rs41 != 0 { Claim::Rs41(rs41) } else if acars { Claim::Acars } else { Claim::None };
                 if claim != slot.claim() {
+                    if rs41 != 0 {
+                        rs41_late = Some(audio::ADC_LATE.load(Relaxed));
+                    }
                     slot.set(claim, DecoderKind::Off);
                     running = DecoderKind::Off;
                 }
@@ -642,6 +658,7 @@ pub async fn task() {
                 // APRS-56.7: running with no samples: started again from scratch, and counted
                 audio::capture_stop();
                 adc::init();
+                rs41_late = None;
                 audio::capture_start();
                 CAPTURE_RESTARTS.fetch_add(1, Relaxed);
             }
@@ -667,8 +684,18 @@ pub async fn task() {
                     audio::capture_stop();
                     clock::for_audio().await;
                     dec = decim(listen);
+                    rs41_late = None;
                     audio::capture_start();
                     continue;
+                }
+                // A missing DMA half breaks the 4800 baud symbol clock and the in-flight word.
+                if let Claim::Rs41(s) = slot.claim() {
+                    let late = audio::ADC_LATE.load(Relaxed);
+                    if rs41_late != Some(late) {
+                        rs41_late = Some(late);
+                        slot.set(Claim::Rs41(s), DecoderKind::Off);
+                        dec = decim(listen);
+                    }
                 }
                 let base = half as usize * BLOCK_IN;
                 let mut out = [0i16; BLOCK_OUT];

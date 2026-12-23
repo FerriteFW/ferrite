@@ -1,0 +1,49 @@
+## 76 B28 RS41
+MENU       -> =
+BACK       -> Home | Rs41Rx(0); VoxScreen(true)
+UP         -> = | Rs41Rx(40300100)
+DOWN       -> = | Rs41Rx(40299900)
+LEFT       -> = | Rs41Rx(40299900)
+RIGHT      -> = | Rs41Rx(40300100)
+ABC        -> =
+V/M        -> =
+STAR       -> =
+HASH       -> =
+0          -> =
+1          -> =
+2          -> =
+3          -> =
+4          -> =
+5          -> =
+6          -> =
+7          -> =
+8          -> =
+9          -> =
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE2      -> =
+hold MENU  -> = | toast "No options here" ""
+hold BACK  -> Home | Rs41Rx(0); VoxScreen(true)
+hold UP    -> = | Rs41Rx(40300100); Rs41Rx(40300200); Rs41Rx(40300300); Rs41Rx(40300400); Rs41Rx(40300500)
+hold DOWN  -> = | Rs41Rx(40299900); Rs41Rx(40299800); Rs41Rx(40299700); Rs41Rx(40299600); Rs41Rx(40299500)
+hold LEFT  -> = | Rs41Rx(40299900); Rs41Rx(40299800); Rs41Rx(40299700); Rs41Rx(40299600); Rs41Rx(40299500)
+hold RIGHT -> = | Rs41Rx(40300100); Rs41Rx(40300200); Rs41Rx(40300300); Rs41Rx(40300400); Rs41Rx(40300500)
+hold ABC   -> =
+hold V/M   -> =
+hold STAR  -> =
+hold HASH  -> = | popup "Keypad locked" "* all · 0 all but PTT"
+hold 0     -> =
+hold 1     -> =
+hold 2     -> =
+hold 3     -> =
+hold 4     -> =
+hold 5     -> =
+hold 6     -> =
+hold 7     -> =
+hold 8     -> =
+hold 9     -> =
+hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
+hold SIDE2 -> =
+PTT        -> Home | Rs41Rx(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+knob +1    -> = | Rs41Rx(40300100)
+knob -1    -> = | Rs41Rx(40299900)
+

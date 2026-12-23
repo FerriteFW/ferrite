@@ -26,6 +26,7 @@ pub enum Mode {
     Sat,
     /// ACARS (ACARS-11): the VHF chip on the chosen frequency, for the decoder.
     Acars,
+    Rs41,
 }
 
 /// One remembered hit: what (a frequency, or a tone word), when it was last heard and when that stop began
@@ -145,7 +146,7 @@ pub struct RadioUi {
     /// stopped itself as last seen.
     pub lease_at: u32,
     /// ACARS-11: the frequency last sent to the Radio task (0: none), and ACARS-11.1's bench override (0: none).
-    pub acars_sent: Freq10,
+    pub decoder_sent: Freq10,
     pub acars_test: Freq10,
     /// ACARS-12: the scan SIDE2 started on the ACARS screen.
     pub acars_scan: Option<crate::acars::Scan>,
@@ -196,7 +197,7 @@ impl RadioUi {
             seen_freq: None,
             freq_at: 0,
             lease_at: 0,
-            acars_sent: 0,
+            decoder_sent: 0,
             acars_test: 0,
             acars_scan: None,
             acars_own_f: 0,
@@ -314,6 +315,7 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
+                Screen::Rs41(_) if !self.low_power() => Mode::Rs41,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });
@@ -321,18 +323,18 @@ impl App {
         None
     }
 
-    /// SAT-1.1, ACARS-11.3 (ferrite#758): these two listen above 64 MHz and never move the band relay (SAFE-20), which
+    /// SAT-1.1, ACARS-11.3 (ferrite#758): these modes listen above 64 MHz and never move the band relay (SAFE-20), which
     /// the active slot holds on the HF side while it is on 18-64 MHz: they would hear nothing. Refused then, saying why.
     pub(crate) fn relay_refuses(&mut self, m: Mode) -> bool {
-        let held = matches!(m, Mode::Sat | Mode::Acars) && crate::chanscan::relay(self);
+        let held = matches!(m, Mode::Sat | Mode::Acars | Mode::Rs41) && crate::chanscan::relay(self);
         if held {
-            self.show_toast(if m == Mode::Sat { b"Satellites" } else { b"ACARS" }, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
+            self.show_toast(match m { Mode::Sat => b"Satellites", Mode::Rs41 => b"RS41", _ => b"ACARS" }, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
         }
         held
     }
 
     /// TX-51 (HF-6, SCOPE-13, SAT-14; ferrite#131): automatic transmissions (APRS frames, KISS) wait while HF
-    /// mode, the band scope, the counter, tone search, the satellite screen or ACARS runs, also through a person's
+    /// mode, the band scope, the counter, tone search, the satellite screen, ACARS or RS41 runs, also through a person's
     /// key-up (which stops the mode meanwhile). Home's scope strip doesn't hold them (it stops for the key-up).
     pub fn auto_tx_paused(&self) -> bool {
         self.auto_tx_pause().is_some()
@@ -347,6 +349,7 @@ impl App {
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
             Mode::Acars => Some("ACARS"),
+            Mode::Rs41 => Some("RS41"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -427,11 +430,16 @@ impl App {
         // ACARS-3, ACARS-11: ◀▶ picked another frequency: retuned (it renews the lease too)
         if self.radio.mode == Mode::Acars {
             let f = self.acars_freq();
-            if f != 0 && f != self.radio.acars_sent {
-                self.radio.acars_sent = f;
+            if f != 0 && f != self.radio.decoder_sent {
+                self.radio.decoder_sent = f;
                 self.out.push(RadioCmd::AcarsRx(f));
                 self.radio.lease_at = self.now;
             }
+        }
+        if self.radio.mode == Mode::Rs41 && self.radio.decoder_sent != self.rs41.freq {
+            self.radio.decoder_sent = self.rs41.freq;
+            self.out.push(RadioCmd::Rs41Rx(self.rs41.freq));
+            self.radio.lease_at = self.now;
         }
         if fm && !self.radio.fm_on {
             let f = self.fm_freq();
@@ -479,10 +487,11 @@ impl App {
                     self.out.push(RadioCmd::Monitor { slot: a, on: true });
                 }
             }
+            Mode::Rs41 => {} // reconcile_mode sends the first tune as well as retunes
             Mode::Acars => {
                 // ACARS-3.2: one of your own isn't known until the store is read (the next turn); it goes then
                 let f = self.acars_freq();
-                self.radio.acars_sent = f;
+                self.radio.decoder_sent = f;
                 if f != 0 {
                     self.out.push(RadioCmd::AcarsRx(f));
                 }
@@ -523,8 +532,13 @@ impl App {
                     self.out.push(RadioCmd::Monitor { slot: a, on: false });
                 }
             }
+            Mode::Rs41 => {
+                self.radio.decoder_sent = 0;
+                self.rs41.reset(self.rs41.freq);
+                self.out.push(RadioCmd::Rs41Rx(0));
+            }
             Mode::Acars => {
-                self.radio.acars_sent = 0;
+                self.radio.decoder_sent = 0;
                 self.radio.acars_scan = None; // ACARS-12: a scan ends with the screen
                 self.radio.acars_own_f = 0; // ACARS-3.2: read again next time
                 self.out.push(RadioCmd::AcarsRx(0));

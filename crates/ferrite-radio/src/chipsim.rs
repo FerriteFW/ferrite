@@ -977,7 +977,7 @@ impl Sim {
         self.heard = out;
     }
 
-    /// An exclusive mode's audio (`sat_tick`, `xb_tick`, `acars_tick`, `scope_tick`, HF on chip 1; the counter and
+    /// An exclusive mode's audio (`sat_tick`, `xb_tick`, `decoder_tick`, `scope_tick`, HF on chip 1; the counter and
     /// tone search keep it muted): its chip's route open while its receiver hears, the other muted, the speaker so.
     fn excl_audio(&mut self, m: Excl) {
         let (c, hears) = m.listens();

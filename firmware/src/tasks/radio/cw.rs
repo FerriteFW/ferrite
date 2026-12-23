@@ -15,7 +15,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        let mode = self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some();
+        let mode = self.hf.is_some() || self.sat.is_some() || self.decoder_rx.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some();
         let want = if !self.cw_on || mode || self.live.tx.keyed {
             CW_NONE
         } else {

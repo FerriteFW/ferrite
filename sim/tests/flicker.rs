@@ -264,6 +264,7 @@ const BUDGET: &[(&str, u64)] = &[
     // the bar, and the graph scrolls a column every 10 s / 224, each column drawn whole (its bar and the background
     // above it): measured Dec 20, 2026, a quarter on
     ("B27 Fox hunt", 3061000),
+    ("B28 RS41", 45000),
     ("B17 Alert", 2541000),
     ("B18 Crossband repeater", 135000),
     ("B21 Squelch", 430000),

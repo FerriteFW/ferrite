@@ -94,6 +94,8 @@ pub struct Twin {
     gps_sleep: Option<u16>,
     /// The bar's battery still at its dashes (SBAR-9.3).
     settling: bool,
+    /// The counter's signal: frequency (10 Hz units, 0 none) and level. The fake radio finds one by itself.
+    counter: (u32, i16),
     /// The SSB patch as it loads, %, while its card is up on the short-wave page (HF-3).
     patch: Option<u8>,
     /// Each card's kind of programme and its state, for its broadcast line.
@@ -193,6 +195,12 @@ impl Twin {
                             self.slots[self.active] = Some(Heard { rssi, open: words.num::<u8>("open") == Some(1) });
                         }
                     }
+                }
+                "counter" => {
+                    // what it hears now (`raw`, 10 Hz units; 0: listening, or a held hit)
+                    let raw = words.num("raw").unwrap_or(0);
+                    let rssi = words.num("meter").and_then(|m| level(m, words.get("s").unwrap_or_default())).unwrap_or(-120);
+                    self.counter = (raw, rssi);
                 }
                 "hf" => {
                     if let Some(h) = words.get("signal").and_then(hf) {
@@ -316,6 +324,11 @@ impl Twin {
             *rssi = dbm;
             *snr = n.unwrap_or(*snr);
         }
+        if let ferrite_core::msg::ModeLive::Probe { freq, rssi, tone } = &mut live.mode {
+            if *freq != 0 || self.counter.0 != 0 {
+                (*freq, *rssi, *tone) = (self.counter.0, self.counter.1, 0);
+            }
+        }
         if let (ferrite_core::msg::ModeLive::Fm { ps, rt, rssi, snr, stereo, pty, heard, .. }, Some(f)) = (&mut live.mode, &self.fm) {
             // a name (8 at most) or radio text, whichever the card shows (BCR-30)
             (*ps, *rt) = ([b' '; 8], [0; 64]);
@@ -403,6 +416,13 @@ mod tests {
         t.live(&mut l);
         assert_eq!(l.slots[1].rssi, -91);
         assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Scope { bars: [71, 64, 0, 121, ..], .. }));
+        // the counter: nothing until the radio hears something, then its frequency (TSRCH-6)
+        l.mode = ferrite_core::msg::ModeLive::Probe { freq: 14_715_000, rssi: -40, tone: 1000 };
+        t.live(&mut l);
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Probe { freq: 0, tone: 0, .. }));
+        t.read("counter freq=146.52000 s=\"S9\" meter=17 live=1 hold=0 tone=\"\" ask=0 raw=14652003");
+        t.live(&mut l);
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Probe { freq: 14_652_003, .. }));
         // a broadcast on slot A: what the radio hears of it, none of the simulator's stations
         t.read("card A active=1 head=\"VFO \u{b7} Jazz\" state=\"muted\" s=\"\" meter=0 rx=0 scan=0 kind=bcast\nbcast A \"JAZZ FM\" stereo=0 dbuv=9 snr=3\nbcast B \"Broadcast plays on A\" stereo=1 dbuv=0 snr=0");
         l.mode = ferrite_core::msg::ModeLive::Fm { freq: 9810, ps: [b'x'; 8], rt: [b'y'; 64], rssi: 60, snr: 30, stereo: true, pty: 3, heard: true };

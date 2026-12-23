@@ -203,7 +203,7 @@ def chain(booth, steps):
     for k, (name, keys) in enumerate(steps):
         if keys:
             booth.keys(keys)
-        masks = camera.live(booth.r.ui())
+        masks = camera.live(booth.r.ui(), booth.radio)
         res = booth.shoot(name, masks=masks)
         if res["result"] == "skipped" and "another screen" in res["why"]:
             skip(booth, [n for n, _ in steps[k + 1:]], f"not reached: the two went apart at {name}")

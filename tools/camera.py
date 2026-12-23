@@ -172,20 +172,33 @@ def plain(text, texts=False):
     return out
 
 
-# Live pictures the simulator has no copy of: masked, with the reason. By the readback's screen id.
+# Live levels the simulator has no copy of (the radio's readback doesn't give them, or they change faster than a
+# photograph): masked, only where they are drawn, each with its reason. By the readback's screen id; boxes are
+# x0, y0, x1, y1, for the flavour named or for both.
 LIVE = {
-    "Scope": [dict(box=(0, 24, 240, 296), why="the band's levels, off the air")],
-    "Hf": [dict(box=(130, 102, 240, 120), why="the short-wave chip's S and SNR, changing faster than a photograph"),
-           dict(box=(0, 151, 240, 172), why="the short-wave S meter, the same")],
-    "Fox": [dict(box=(0, 24, 240, 296), why="the level and its graph: ten seconds of the air")],
+    "Scope": [dict(box=(0, 42, 240, 123), why="the band's levels, off the air"),
+              dict(box=(0, 138, 240, 222), only="rt950", why="the waterfall: the same levels over time"),
+              dict(box=(0, 137, 240, 184), only="rt950xl", why="the waterfall: the same levels over time"),
+              dict(box=(172, 230, 228, 248), only="rt950", why="the marker's level"),
+              dict(box=(72, 248, 122, 262), only="rt950", why="the strongest frequency now"),
+              dict(box=(168, 191, 232, 211), only="rt950xl", why="the marker's level"),
+              dict(box=(104, 213, 170, 231), only="rt950xl", why="the strongest frequency now")],
+    "Hf": [dict(box=(155, 104, 240, 119), why="the short-wave chip's S and SNR, changing faster than a photograph"),
+           dict(box=(8, 155, 212, 168), why="the short-wave S meter, the same")],
+    "Fox": [dict(box=(188, 22, 240, 44), why="the peak level of the last seconds"),
+            dict(box=(50, 46, 152, 100), why="the level, in digits"),
+            dict(box=(8, 103, 232, 126), why="the level's bar"),
+            dict(box=(8, 128, 232, 270), why="the graph of the last seconds' levels"),
+            dict(box=(8, 274, 130, 292), why="the graph's scale, set by those levels")],
 }
+STRIP = [dict(box=(0, 200, 240, 235), why="the band strip's levels, off the air")]
 
 
-def live(ui):
+def live(ui, radio):
     """The masks for the screen a readback shows (LIVE, and home's band strip while it sweeps)."""
     if ui.get("state", {}).get("mode") == "strip":
-        return [dict(box=(0, 198, 240, 236), why="the band strip's levels, off the air")]
-    return LIVE.get(ui["screen"].get("id"), ())
+        return STRIP
+    return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
 
 
 class Booth:
@@ -193,6 +206,7 @@ class Booth:
 
     def __init__(self, r, sim_exe, camera, cal, out, log=say, port_sim=None):
         self.r, self.exe, self.cam, self.cal, self.out, self.log = r, sim_exe, camera, cal, out, log
+        self.radio = flavour(r)
         self.port_sim = port_sim  # the simulator standing in for the radio (its panel instead of photos)
         self.quad = cal and cal["quad"]
         self.look = cal and camlook.Look(**cal["look"])
@@ -339,6 +353,10 @@ class Booth:
         masks = [dict(m) for m in masks]
         for _, box in camlook.clumps(camlook.blur(moving.astype(float), 1.5) > 0.05):
             masks.append(dict(box=box, why="moved while it was photographed"))
+        if moving.mean() > 0.1:
+            res.update(result="skipped", why=f"{100 * moving.mean():.0f} % of the screen changed while it was photographed")
+            return self._pictures(res, want, photo, None, None)
+        res["masks"] = masks
         if self.port_sim:
             panel, seen, noise = camlook.rgb565(seen_px), want, 0.5
         else:
@@ -470,7 +488,7 @@ class Watched:
         self.shown.add(sign)
         self.shooting = True
         try:
-            self.booth.shoot(f"{self.test}-{len(self.shown):03d}-{u.id}", masks=live(u.d), tries=1)
+            self.booth.shoot(f"{self.test}-{len(self.shown):03d}-{u.id}", masks=live(u.d, self.booth.radio), tries=1)
         except (OSError, TimeoutError, fl.RadioError) as e:
             self.booth.results.append(dict(name=f"{self.test}-{u.id}", what="", steps=list(self.booth.steps), at=time.time(),
                                            screen=u.id, title=u.title, result="skipped", why=f"{type(e).__name__}: {e}"))
@@ -585,9 +603,18 @@ def report(folder):
         out.append("<p class=differ><b>The camera's fit has the colours crossed: the panel may have red and blue swapped.</b></p>")
     if d.get("not_covered"):
         out.append("<h2>Not covered</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in d["not_covered"]) + "</ul>")
+    used = {}
+    for r in d["screens"]:
+        for m in r.get("masks", ()):
+            moved = m["why"].startswith("moved")  # a place of its own each time: counted, not listed one by one
+            used.setdefault((r["screen"], "small places, per screen below" if moved else str(tuple(m["box"])), m["why"]), []).append(r["name"])
+    out.append("<h2>Masked places</h2>" + ("<table><tr><th>screen<th>x0, y0, x1, y1<th>why<th>screens</tr>" + "".join(
+        f"<tr><td>{e(a)}<td>{e(b)}<td>{e(w)}<td>{len(set(n))}</tr>" for (a, b, w), n in sorted(used.items())) + "</table>"
+        if used else "<p>None.</p>"))
     for r in sorted(d["screens"], key=lambda r: order[r["result"]]):
         p = os.path.join(folder, "shots", r.get("files", "none"))
-        notes = [f"masked: {m['why']} at {tuple(m['box'])}" for m in r.get("masked", [])]
+        notes = [f"mask: {tuple(m['box'])}, {m['why']}" for m in r.get("masks", [])]
+        notes += [f"hidden by a mask: {m['px']} px at {tuple(m['box'])}" for m in r.get("masked", [])]
         notes += [f"drawn: {x}" for x in r.get("drawn", [])] + [f"said: {x}" for x in r.get("said", [])]
         keys = " ".join(str(s[1]) for s in r["steps"])
         out.append(f"<div class=s><b class={r['result']}>{r['result']}</b> <b>{e(r['name'])}</b> <small>{e(r['screen'])} · {e(keys)}</small>"

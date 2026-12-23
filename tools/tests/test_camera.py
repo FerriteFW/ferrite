@@ -97,6 +97,9 @@ class Camera(unittest.TestCase):
         r = self.compare(s, w, masks=[dict(box=(90, 190, 140, 230), why="moving")])
         self.assertTrue(r["ok"])
         self.assertEqual(r["masked"][0][2], "moving")
+        # one that reaches out of the mask is still a difference
+        s[200:220, 100:170] = 200
+        self.assertFalse(self.compare(s, w, masks=[dict(box=(90, 190, 140, 230), why="moving")])["ok"])
 
 
 if __name__ == "__main__":

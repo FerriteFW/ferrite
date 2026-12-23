@@ -346,11 +346,15 @@ def compare(panel, seen, noise=3.0, masks=()):
     as (pixels, box), masked: those inside a mask with its reason, heat: the picture of the excess)."""
     e, _ = excess(panel, seen, noise)
     heat = np.abs(e).max(-1)
-    open_, masked = [], []
-    for n, box in clumps(heat > LIMIT):
-        if n < CLUMP:
-            continue
-        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-        why = next((m["why"] for m in masks if m["box"][0] <= cx < m["box"][2] and m["box"][1] <= cy < m["box"][3]), None)
-        (masked.append((n, box, why)) if why else open_.append((n, box)))
+    # A mask hides only what is under it (and the lens's blur, 2 px round it): a difference reaching out of one counts.
+    hot, open_, masked = heat > LIMIT, [], []
+    clear = np.ones_like(hot)
+    for m in masks:
+        x0, y0, x1, y1 = (int(v) for v in m["box"])
+        part = (slice(max(0, y0 - 2), y1 + 2), slice(max(0, x0 - 2), x1 + 2))
+        under = np.zeros_like(hot)
+        under[part] = hot[part]
+        masked += [(n, box, m["why"]) for n, box in clumps(under & clear) if n >= CLUMP]
+        clear[part] = False
+    open_ = [(n, box) for n, box in clumps(hot & clear) if n >= CLUMP]
     return dict(ok=not open_, clumps=open_, masked=masked, heat=heat)

@@ -176,6 +176,8 @@ def walk(booth, only=(), log=None):
             booth.home()
             booth.cmd(f"set {path} {was.split(': ', 1)[1].replace(' (not the default)', '').strip()}")
             booth.steps = [s for s in booth.steps if s[0] != "cmd" or s[1].split()[1:4] != path.split()]
+    except KeyboardInterrupt:
+        log("stopped: what was seen is reported")
     finally:
         notes = []
         booth.r.press("BACK", long=True)

@@ -481,6 +481,16 @@ def under_rim(panel, want, deep=7):
     return box(dark.astype(float), 2) > 0.1  # and the pixels beside it, where the lens mixes the two
 
 
+def mirrored(panel, want, over=40):
+    """Whether the panel mirrors the room (a lamp or a window on, someone in front): its dark places, away from anything
+    lit, have light on them. Such a photograph says little about the panel and shows the room: it is never kept."""
+    dark = box((want.max(-1) > 20).astype(float), 3) < 0.01
+    if dark.sum() < 1500:  # a bright page: its middle red against the brightest
+        red = panel[..., 0][box((want.min(-1) < 200).astype(float), 3) < 0.01]
+        return bool(len(red) > 1500 and np.percentile(red, 98) - np.median(red) > 2 * over)
+    return bool(np.percentile(panel[..., 0][dark], 95) > over)
+
+
 def compare(panel, seen, noise=3.0, masks=(), rim=None):
     """The photo's panel against the simulator's picture as the camera would see it: dict(ok, clumps: the differences
     as (pixels, box), masked: those inside a mask with its reason, heat: the picture of the excess)."""

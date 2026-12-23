@@ -146,6 +146,16 @@ class Camera(unittest.TestCase):
         r = cl.compare(trios[0][0], looks.draw(trios[0][1], "0"), 1.5)
         self.assertTrue([b for _, b in r["clumps"] if b[1] > 250], "seen without the edge's light")
 
+    def test_a_mirrored_room_is_told(self):
+        """A lamp or a window mirrored in the panel: the photograph isn't used nor kept (it shows the room). A screen's
+        own bright parts, and the bright theme, aren't taken for one."""
+        y, x = np.mgrid[0:cl.H, 0:cl.W]
+        lamp = (170 * np.exp(-((y - 60) / 90) ** 2 - ((x - 190) / 70) ** 2))[..., None]
+        for n, w in self.want.items():
+            p = cl.warp(photograph(w), self.quad)
+            self.assertFalse(cl.mirrored(p, w), n)
+            self.assertTrue(cl.mirrored(np.minimum(p + lamp, 255), w), n)
+
     def test_faults_are_caught(self):
         w = self.want["d2-more"]
         y = int(np.argmax((w.max(-1) > 200).sum(1)[40:]) + 40)  # a row with bright text

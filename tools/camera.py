@@ -275,6 +275,8 @@ def several(f, items):
         yield from pool.map(f, items)
 
 
+MIRRORED = "the panel mirrors the room (a light on, or someone in front of it): the photograph wasn't kept"
+
 # Screens the camera's look fits less well, with what more is let pass (levels of 255), and why.
 LOOSE = {"Sstv": (10, "a picture's own colours and shades: the camera's look is learnt from the menus' few"),
          "Crossband": (10, "its wide grey button: the camera sees that dark grey bluer at the panel's foot, on both builds alike")}
@@ -420,6 +422,7 @@ class Booth:
                 self.sim.r.cmd(line)
 
     scanned = False
+    mirrors = 0  # photographs in a row with the room in them
 
     def resync(self):
         """After the two went apart: the radio's flash read again (what changed), a new simulator on it."""
@@ -543,7 +546,7 @@ class Booth:
         res["behind"], self.behind = self.behind, None
         if not mine or not theirs or mine[0] != theirs[0]:
             res.update(result="skipped", why=f"the simulator is on another screen ({mine[0] if mine else 'none'})")
-            return self._pictures(res, want, photo, None, None)
+            return self._pictures(res, want, None, None, None)
         # what moved while the photo was taken: between the simulator's pictures of the two readbacks
         moving = np.abs(want - want2).max(-1) > 8
         masks = [dict(m) for m in masks]
@@ -554,7 +557,7 @@ class Booth:
             masks.append(dict(box=box, why="moved while it was photographed"))
         if moving.mean() > 0.1:
             res.update(result="skipped", why=f"{100 * moving.mean():.0f} % of the screen changed while it was photographed")
-            return self._pictures(res, want, photo, None, None)
+            return self._pictures(res, want, None, None, None)
         res["masks"] = masks
         if self.port_sim:
             panel, seen, noise = camlook.rgb565(seen_px), want, 0.5
@@ -563,6 +566,14 @@ class Booth:
             panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), None, self.look.noise
             seen = self.look.draw(want, res["theme"], panel)
             res["nudge"] = [dx, dy]
+            if camlook.mirrored(panel, want):
+                res.update(result="skipped", masks=[], why=MIRRORED)
+                self.mirrors += 1
+                if self.mirrors >= 5:
+                    self.log(f"stopped: {MIRRORED} ({self.mirrors} screens running)")
+                    raise KeyboardInterrupt  # (the callers put the radio back and report what there is)
+                return self._pictures(res, want, None, None, None)
+            self.mirrors = 0
         self.pairs.append((res, panel.astype(np.float32), want.astype(np.float32), masks))
         self._judge(res, camlook.compare(panel, seen, noise + loose(res), masks, self.rim))
         return self._pictures(res, want, panel, seen, self.heat)
@@ -654,6 +665,7 @@ class Watched:
         self.test, b = test, self.booth
         try:
             b.home()
+            twin.set_clock(b.r)  # a restart loses it, and the satellite tests need one
             b.world()
             time.sleep(0.1)
             level = lambda r: [re.sub(r' (?:s="[^"]*"|(?:meter|rx|battery|sats)=\S+)', "", x) for x in plain(r.ui_text())]  # noqa: E731

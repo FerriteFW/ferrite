@@ -192,6 +192,11 @@ def _spots():
     return [np.ones((H, W)), x, y, y * y, x * y, x * x]
 
 
+def _spread():
+    x, y = _place()[:2]
+    return np.stack([np.ones_like(x), x, y, x * y, x * x, y * y], -1)
+
+
 def _colours(want):
     return (want @ np.array([65536.0, 256.0, 1.0])).astype(int)
 
@@ -287,10 +292,10 @@ class Look:
 
     def _tints(self, pairs, most=48):
         """What the formula gets wrong of the theme's own colours (a yellow dot, a purple badge: too few pixels to bend
-        it): per colour an offset and a slope down the panel, over all the screens that have it. One screen with that
+        it): per colour an offset and how it changes over the panel, from all the screens that have it. One screen with that
         colour wrong stands out from the others; a colour wrong everywhere would be taken in: `bent()` names those."""
         self.tint, by = {}, {}
-        y = _place()[1]
+        at_ = _spread()
         for i, (p, w) in enumerate(pairs):
             left, k = p - self.draw(w), _colours(w)
             c, n = np.unique(k, return_counts=True)
@@ -299,12 +304,11 @@ class Look:
                 at = np.argwhere((k == c) & (m > 0.45))[:: max(1, int((k == c).sum()) // 200)]
                 if len(at):
                     a, b = at[:, 0], at[:, 1]
-                    by.setdefault(int(c), []).append((y[a, b], left[a, b] / m[a, b][:, None]))
+                    by.setdefault(int(c), []).append((at_[a, b], left[a, b] / m[a, b][:, None]))
         for c, got in sorted(by.items(), key=lambda g: -sum(len(a) for a, _ in g[1]))[:most]:
             at, left = np.concatenate([a for a, _ in got]), np.concatenate([b for _, b in got])
             if len(at) >= 20:
-                t = np.stack([np.ones(len(at)), at], 1)
-                self.tint[c] = np.array([self._ridge(t, left[:, k], 0.02, 6)[0] for k in range(3)])
+                self.tint[c] = np.array([self._ridge(at, left[:, k], 0.02, 6)[0] for k in range(3)])
 
     def bent(self, over=40):
         """Colours the camera sees more than `over` levels from what the formula says, as #rrggbb."""
@@ -324,11 +328,11 @@ class Look:
         s = self._terms(want) @ self.coef
         s = np.stack([s[..., c] + self._edges(s[..., c]) @ self.edge[:, c] for c in range(3)], -1)
         if self.tint:
-            k, y = _colours(want), _place()[1][..., None]
+            k, at = _colours(want), _spread()
             for c in np.unique(k):
                 if c in self.tint:
                     t = self.tint[c]
-                    s = s + blur((k == c).astype(float), self.blur_px)[..., None] * (t[:, 0] + y * t[:, 1])
+                    s = s + blur((k == c).astype(float), self.blur_px)[..., None] * (at @ t.T)
         return np.clip(s, 0, 255)
 
     def dump(self):

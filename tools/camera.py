@@ -28,6 +28,7 @@ and the readbacks: not for publishing, it holds the radio's own settings and mes
 """
 import argparse
 import base64
+import concurrent.futures
 import datetime
 import html
 import io
@@ -210,6 +211,8 @@ def live(ui, radio):
         return STRIP
     if str(ui.get("bar", {}).get("scan", "0")) == "1" and ui["screen"].get("id") in ("Scan", "Home"):
         return SCANNING
+    if ui["screen"].get("title") == "Squelch":
+        return LIVE["Squelch"][radio != "rt950":][:1]
     if ui["screen"].get("title") == "System" and ui["screen"].get("id") == "Info":
         return [dict(box=(150, 123, 236, 142) if radio == "rt950" else (120, 134, 236, 156), why="the time since power on: each has its own")]
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
@@ -261,6 +264,12 @@ def verdict(res, c):
         res["why"] = "; ".join(filter(None, [res["why"], f"matched on try {len(res['earlier']) + 1}, before it: {res['earlier'][0]}"]))
 
 
+def several(f, items):
+    """f of each, on several cores, in order (numpy lets go of Python's lock while it works)."""
+    with concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+        yield from pool.map(f, items)
+
+
 def judge_all(pairs, rim, noise, pictures, log):
     """Every screen of a run, (its result, the photo's panel, the simulator's picture, the masks), judged by a look
     fitted on all of them. Returns the look and what the comparison catches (caught())."""
@@ -268,9 +277,13 @@ def judge_all(pairs, rim, noise, pictures, log):
     look.noise = noise
     log(f"the camera's look over {len(pairs)} screens: left {look.left:.1f} levels")
     good = []
-    for res, panel, want, masks in pairs:
-        was, seen = res["result"], look.draw(want, res["theme"])
-        c = camlook.compare(panel, seen, noise, masks, rim)
+
+    def one(pair):
+        res, panel, want, masks = pair
+        seen = look.draw(want, res["theme"])
+        return seen, camlook.compare(panel, seen, noise, masks, rim)
+    for (res, panel, want, masks), (seen, c) in zip(pairs, several(one, pairs)):
+        was = res["result"]
         verdict(res, c)
         pictures(res, want, panel, seen, c["heat"])
         if res["result"] != was:
@@ -285,7 +298,7 @@ def judge_all(pairs, rim, noise, pictures, log):
 def caught(pairs, look, rim):
     """How much this run's comparison sees: small faults put into the simulator's picture of screens that match, each
     compared with the same photograph. {what: [caught, tried]}. A match says no more than this."""
-    rng, out = np.random.default_rng(7), {}
+    rng, out, faults = np.random.default_rng(7), {}, []
     for res, panel, want, masks in pairs:
         plain_ = np.median(want, axis=(0, 1))
         text = np.argwhere(camlook.box(np.abs(want - plain_).max(-1), 1)[25:295, 12:228] > 100)
@@ -304,9 +317,11 @@ def caught(pairs, look, rim):
             change(s)
             if np.abs(s - want).max() < 20:
                 continue
-            got = out.setdefault(what, [0, 0])
-            got[0] += not camlook.compare(panel, look.draw(s, res["theme"]), look.noise, masks, rim)["ok"]
-            got[1] += 1
+            faults.append((what, s, res["theme"], panel, masks))
+    for what, seen in several(lambda f: (f[0], not camlook.compare(f[3], look.draw(f[1], f[2]), look.noise, f[4], rim)["ok"]), faults):
+        got = out.setdefault(what, [0, 0])
+        got[0] += seen
+        got[1] += 1
     return out
 
 
@@ -422,6 +437,8 @@ class Booth:
     def world(self, text=None):
         """The radio's readback as the simulator's world. Returns the text."""
         text = text or self.r.ui_text() + self.r.ui_text(4)
+        if re.match(r'screen Value .*title="Squelch"', text):
+            text += self.r.ui_text(3)  # the editor's level is only in what it draws
         self.sim.world(text)
         t = twin.radio_clock(self.r)
         if t:

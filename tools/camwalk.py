@@ -6,6 +6,7 @@ the crossband repeater (its # is never pressed), sends a beacon, runs a reset, o
 changes (uitests/core.py UNSAFE): a menu's rows are only stepped over. Settings the walk sets (themes, layouts) and the
 slots are put back at the end, checked against the snapshot (uitest.State).
 """
+import re
 import time
 
 import camera
@@ -64,7 +65,7 @@ def chains():
         ("xb", [("crossband-start", "MENU 0 3 4"), ("crossband-down", "DOWN")]),
         ("tone-search", [("tone-search", "MENU 0 3 5")]),
         ("sats", [("satellites", "MENU 0 3 6"), ("satellites-right", "RIGHT")]),
-        ("sstv", [("sstv", "MENU 0 3 7"), ("home-after-sstv", "BACK:long")]),
+        ("sstv", [("sstv", "MENU 0 3 7"), ("sstv-to-send", "RIGHT"), ("sstv-card", "RIGHT"), ("home-after-sstv", "BACK:long")]),
         ("acars", [("acars", "MENU 0 3 8")]),
         ("log", [("event-log", "MENU 0 4 1"), ("event-options", "MENU:long")]),
         ("pages", [("pages", "MENU 0 4 2 1")]),
@@ -76,8 +77,8 @@ def chains():
         ("traffic", [("aprs-traffic", "MENU 0 5 1 MENU:long 8 MENU")]),
         ("sent", [("aprs-sent", "MENU 0 5 1 MENU:long 3 MENU")]),
         ("messages", [("messages", "MENU 0 5 2"), ("messages-options", "MENU:long")]),
-        ("quick-messages", [("quick-messages", "MENU 0 5 2 MENU:long 3 MENU"), ("quick-messages-down", "DOWN")]),
-        ("contacts", [("contacts", "MENU 0 5 2 MENU:long 4 MENU")]),
+        ("quick-messages", [("quick-messages", "MENU 0 5 2 MENU:long 2 MENU"), ("quick-messages-down", "DOWN")]),
+        ("contacts", [("contacts", "MENU 0 5 2 MENU:long 3 MENU")]),
         ("comment", [("aprs-comment", "MENU 0 5 5 3"), ("aprs-comment-typed", "4 4 3 3")]),
         ("fixed", [("fixed-position", "MENU 0 5 5 5"), ("fixed-position-typed", "4 5")]),
         ("smart", [("smart-beacon", "MENU 0 5 6 6"), ("smart-beacon-down", "DOWN")]),
@@ -223,11 +224,25 @@ def skip(booth, names, why):
         booth.log(f"  [skipped] {n}: {why}")
 
 
+def press(booth, keys):
+    """A step's keys on both. A row of an options page (`MENU:long 3 MENU`) is opened only if it says it opens a page
+    (">"): the same key on "Mark all read" or a delete changes what the radio keeps (Dec 23, 2026: a wrong digit here
+    marked the bench radio's 24 messages read)."""
+    m = re.fullmatch(r"(.*MENU:long \d) MENU", keys)
+    if not m:
+        return booth.keys(keys)
+    booth.keys(m.group(1))
+    row = next((r for r in booth.r.ui()["rows"] if r["sel"]), None)
+    if not row or row["value"] != ">":
+        raise OSError(f"{keys}: the options' row {row and row['name']!r} opens no page, left alone")
+    booth.keys("MENU")
+
+
 def chain(booth, steps):
     booth.home()
     for k, (name, keys) in enumerate(steps):
         if keys:
-            booth.keys(keys)
+            press(booth, keys)
         if name == "scan-off":
             booth.level()  # each scan stopped at a frequency of its own
         masks = camera.live(booth.r.ui(), booth.radio)

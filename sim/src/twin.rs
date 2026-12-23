@@ -130,8 +130,10 @@ impl Twin {
                     let lo = words.get("scale").and_then(|v| v.split('/').next()).and_then(|v| v.parse::<i16>().ok());
                     self.floor = lo.filter(|_| words.num::<u8>("manual") == Some(0)).or(self.floor);
                 }
-                "squelch" | "tsearch" => {
-                    let s = words.get("s").unwrap_or_default();
+                "squelch" | "tsearch" | "t" => {
+                    // (the squelch editor over a menu says its level only in what it draws: "Noise S5 · audio opens")
+                    let drawn = || line.split("\"Noise ").nth(1).filter(|_| kind == "t").and_then(|r| r.split(' ').next());
+                    let Some(s) = words.get("s").or_else(drawn) else { continue };
                     if let Some(rssi) = (-140..=20).find(|&d| w::s_text(d).as_bytes() == s.as_bytes()) {
                         // the card's own level stays while it reads the same: finer than an S unit
                         if self.slots[self.active].is_none_or(|h| w::s_text(h.rssi).as_bytes() != s.as_bytes()) {
@@ -321,10 +323,13 @@ mod tests {
         l.mode = ferrite_core::msg::ModeLive::Hf { freq: 958_000, rssi: -20, snr: 1, si4732: true, loading: 255 };
         t.live(&mut l);
         assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { rssi: -97, snr: 12, .. }));
-        // tone search, fox hunt: the active slot's level; the scope: its noise floor
-        t.read("tsearch slot=B found=\"\" open=0 s=\"S6\" ask=0");
+        t.read("t 15,154,210,10,2966 15,154,115,10,9d15\nt 15,167,189,16,0,9d15,-,\"Noise S6 \u{b7} audio opens past\"");
         t.live(&mut l);
         assert_eq!(w::s_text(l.slots[1].rssi).as_bytes(), b"S6");
+        // tone search, fox hunt: the active slot's level; the scope: its noise floor
+        t.read("tsearch slot=B found=\"\" open=0 s=\"S7\" ask=0");
+        t.live(&mut l);
+        assert_eq!(w::s_text(l.slots[1].rssi).as_bytes(), b"S7");
         t.read("fox level=\"-91\" peak=\"-89\"\nscope centre=446.47500 scale=\"-96/-40 dBm\" manual=0 marker=446.47500");
         let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
         bars[..4].copy_from_slice(&[40, 33, 0, 90]);

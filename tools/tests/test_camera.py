@@ -39,6 +39,29 @@ def photograph(want, quad=QUAD, light=0.0, gain=1.0, seed=1):
 
 
 @unittest.skipIf(np is None, "needs numpy and Pillow")
+class Walk(unittest.TestCase):
+    def test_an_options_row_that_opens_no_page_is_left_alone(self):
+        """The walk only looks: "Mark all read" under a wrong digit isn't pressed."""
+        import types
+        import camwalk
+
+        class Booth:
+            def __init__(self, name, value):
+                self.sent = []
+                self.r = types.SimpleNamespace(ui=lambda: dict(rows=[dict(name="Write a message", value=">", sel=False), dict(name=name, value=value, sel=True)]))
+
+            def keys(self, k):
+                self.sent.append(k)
+        b = Booth("Mark all read", "")
+        with self.assertRaises(OSError):
+            camwalk.press(b, "MENU 0 5 2 MENU:long 4 MENU")
+        self.assertEqual(b.sent, ["MENU 0 5 2 MENU:long 4"])
+        b = Booth("Contacts", ">")
+        camwalk.press(b, "MENU 0 5 2 MENU:long 3 MENU")
+        self.assertEqual(b.sent, ["MENU 0 5 2 MENU:long 3", "MENU"])
+
+
+@unittest.skipIf(np is None, "needs numpy and Pillow")
 class Camera(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

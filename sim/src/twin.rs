@@ -102,6 +102,8 @@ pub struct Twin {
     /// each radio's).
     dtmf: [ferrite_core::dtmfrx::Heard; 3],
     scan: [Option<u32>; 3],
+    /// Each card's scan hits (they stay on the card after the scan), None until a card is read.
+    hits: [Option<u8>; 3],
 }
 
 /// A broadcast as heard by the radio.
@@ -150,6 +152,7 @@ impl Twin {
                             self.dtmf[i as usize].push(code as u8);
                         }
                     }
+                    self.hits[i as usize] = Some(words.num("hits").unwrap_or(0));
                     let mhz = words.get("freq").and_then(|f| f.replace('.', "").parse().ok());
                     self.scan[i as usize] = mhz.filter(|_| words.num::<u8>("scan") == Some(1));
                     let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
@@ -329,6 +332,7 @@ impl Twin {
         }
         for (i, s) in live.slots.iter_mut().enumerate() {
             s.dtmf = self.dtmf[i];
+            s.hits = self.hits[i].unwrap_or(s.hits);
             if let Some(f) = self.scan[i].filter(|_| s.scanning) {
                 s.freq = f;
             }
@@ -449,9 +453,9 @@ mod tests {
         assert_eq!((&ps, rt[0], ferrite_app::bcast::pty_name(pty, None)), (b"JAZZ FM ", 0, "Jazz"));
         // DTMF heard on a card (DEC-6.1), and where its scan is
         l.slots[1].scanning = true;
-        t.read("card B active=0 head=\"SCAN \u{b7} VHF\" state=\"DTMF\" hint=\"DTMF 9#\" freq=147.37500 name=\"\" s=\"S1\" meter=1 rx=1 scan=1 kind=slot");
+        t.read("card B active=0 head=\"SCAN \u{b7} VHF\" state=\"DTMF\" hint=\"DTMF 9#\" freq=147.37500 name=\"\" hits=4 s=\"S1\" meter=1 rx=1 scan=1 kind=slot");
         t.live(&mut l);
-        assert_eq!((l.slots[1].dtmf.len(), l.slots[1].dtmf.char(1), l.slots[1].freq), (2, b'#', 14_737_500));
+        assert_eq!((l.slots[1].dtmf.len(), l.slots[1].dtmf.char(1), l.slots[1].freq, l.slots[1].hits), (2, b'#', 14_737_500, 4));
         // the module's sleep, as the Status page draws it; More's recent settings
         t.read("t 8,187,40,13,0,9d15,-,\"GPS\" 155,187,77,13,0,9d15,-,\"Sleep 333 s\"\nrecent \"Watch\" \"Squelch\"");
         t.device(&mut d);

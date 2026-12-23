@@ -636,7 +636,8 @@ class Watched:
             b.home()
             b.world()
             time.sleep(0.1)
-            if plain(b.r.ui_text()) != plain(b.sim.r.ui_text()) or b.r.cmd("get") != b.sim.r.cmd("get"):
+            level = lambda r: [re.sub(r' (?:s="[^"]*"|(?:meter|rx|battery|sats)=\S+)', "", x) for x in plain(r.ui_text())]  # noqa: E731
+            if level(b.r) != level(b.sim.r) or b.r.cmd("get") != b.sim.r.cmd("get"):
                 b.resync()
         except (OSError, TimeoutError, fl.RadioError) as e:
             b.log(f"  {test}: the simulator couldn't be put level: {e}")

@@ -274,7 +274,8 @@ def several(f, items):
 
 
 # Screens the camera's look fits less well, with what more is let pass (levels of 255), and why.
-LOOSE = {"Sstv": (10, "a picture's own colours and shades: the camera's look is learnt from the menus' few")}
+LOOSE = {"Sstv": (10, "a picture's own colours and shades: the camera's look is learnt from the menus' few"),
+         "Crossband": (10, "its wide grey button: the camera sees that dark grey bluer at the panel's foot, on both builds alike")}
 
 
 def loose(res):

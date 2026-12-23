@@ -188,10 +188,13 @@ LIVE = {
               dict(box=(172, 230, 228, 248), only="rt950", why="the marker's level"),
               dict(box=(72, 248, 122, 262), only="rt950", why="the strongest frequency now"),
               dict(box=(168, 191, 232, 211), only="rt950xl", why="the marker's level"),
-              dict(box=(104, 213, 170, 231), only="rt950xl", why="the strongest frequency now")],
+              dict(box=(104, 213, 186, 231), only="rt950xl", why="the strongest frequency now")],
     "Squelch": [dict(box=(13, 152, 227, 166), only="rt950", why="the noise bar: finer than the S unit the radio reads back"),
-                dict(box=(13, 187, 227, 200), only="rt950xl", why="the noise bar: finer than the S unit the radio reads back")],
-    "ToneSearch": [dict(box=(8, 102, 200, 114), why="the S meter: finer than the S unit the radio reads back")],
+                dict(box=(13, 187, 227, 200), only="rt950xl", why="the noise bar: finer than the S unit the radio reads back"),
+                dict(box=(80, 202, 93, 216), only="rt950xl", why="the S unit's digit: it moves between the readback and the photograph")],
+    "ToneSearch": [dict(box=(8, 102, 200, 114), only="rt950", why="the S meter: finer than the S unit the radio reads back"),
+                   dict(box=(8, 97, 168, 110), only="rt950xl", why="the S meter: finer than the S unit the radio reads back"),
+                   dict(box=(218, 92, 236, 110), only="rt950xl", why="the S unit: it moves between the readback and the photograph")],
     "Hf": [dict(box=(155, 104, 240, 119), why="the short-wave chip's S and SNR, changing faster than a photograph"),
            dict(box=(8, 155, 212, 168), why="the short-wave S meter, the same")],
     "Fox": [dict(box=(188, 22, 240, 44), why="the peak level of the last seconds"),
@@ -212,7 +215,7 @@ def live(ui, radio):
     if str(ui.get("bar", {}).get("scan", "0")) == "1" and ui["screen"].get("id") in ("Scan", "Home"):
         return SCANNING
     if ui["screen"].get("title") == "Squelch":
-        return LIVE["Squelch"][radio != "rt950":][:1]
+        return [m for m in LIVE["Squelch"] if m["only"] == radio]
     if ui["screen"].get("title") == "System" and ui["screen"].get("id") == "Info":
         return [dict(box=(150, 123, 236, 142) if radio == "rt950" else (120, 134, 236, 156), why="the time since power on: each has its own")]
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
@@ -289,7 +292,7 @@ def judge_all(pairs, rim, noise, pictures, log):
 
     def one(pair):
         res, panel, want, masks = pair
-        seen = look.draw(want, res["theme"])
+        seen = look.draw(want, res["theme"], panel)
         return seen, camlook.compare(panel, seen, noise + loose(res), masks, rim)
     for (res, panel, want, masks), (seen, c) in zip(pairs, several(one, pairs)):
         was = res["result"]
@@ -327,7 +330,7 @@ def caught(pairs, look, rim):
             if np.abs(s - want).max() < 20:
                 continue
             faults.append((what, s, res["theme"], panel, masks, look.noise + loose(res)))
-    for what, seen in several(lambda f: (f[0], not camlook.compare(f[3], look.draw(f[1], f[2]), f[5], f[4], rim)["ok"]), faults):
+    for what, seen in several(lambda f: (f[0], not camlook.compare(f[3], look.draw(f[1], f[2], f[3]), f[5], f[4], rim)["ok"]), faults):
         got = out.setdefault(what, [0, 0])
         got[0] += seen
         got[1] += 1
@@ -479,7 +482,8 @@ class Booth:
                 time.sleep(1.5)
                 continue
             left -= 1
-            if res["result"] != "differ" or left <= 0 or not (res["said"] or res["drawn"]):
+            turned = self.clock and not 3 <= self.clock % 60 <= 56  # the minute: the panel's bar is a moment behind the readback
+            if res["result"] != "differ" or left <= 0 or not (res["said"] or res["drawn"] or turned):
                 break  # (the lists agree: the panel's own fault, another photograph would show it again)
             earlier.append(res["why"])
         res["earlier"] = earlier
@@ -532,7 +536,8 @@ class Booth:
             panel, seen, noise = camlook.rgb565(seen_px), want, 0.5
         else:
             dx, dy = camlook.nudge(photo, self.quad, want)
-            panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), self.look.draw(want, res["theme"]), self.look.noise
+            panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), None, self.look.noise
+            seen = self.look.draw(want, res["theme"], panel)
             res["nudge"] = [dx, dy]
         self.pairs.append((res, panel.astype(np.float32), want.astype(np.float32), masks))
         self._judge(res, camlook.compare(panel, seen, noise + loose(res), masks, self.rim))

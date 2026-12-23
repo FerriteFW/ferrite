@@ -615,6 +615,8 @@ def run(a, port, sim, tests, sess_dir=None, log=say):
                     log(res["trace"])
             if a.stop and res["result"] in ("fail", "error"):
                 break
+    except KeyboardInterrupt:  # Ctrl-C: what ran is reported and the radio put back; --only goes on from there
+        log(f"stopped after {len(results)} of {len(tests)} tests")
     finally:
         left = []
         try:

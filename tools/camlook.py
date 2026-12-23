@@ -390,9 +390,17 @@ class Looks:
         near = np.clip(side - np.minimum(np.minimum(x, W - 1 - x), H - 1 - y), 0, 4) / 4 * (y > 24)
         return (np.clip(blur(d, 2.5), 0, most) * near[..., None]).astype(np.float32)
 
-    def draw(self, want, theme=None):
+    def draw(self, want, theme=None, panel=None):
+        """The picture as the camera would see it; with the photo's `panel`, the room's light as strong as in it (the
+        sun moves during a run: none to three times its middle)."""
         seen = self.themes.get(theme, self.all).draw(want)
-        return seen if self.glint is None else np.minimum(seen + self.glint, 255)
+        if self.glint is None or self.glint.max() < 2:
+            return seen
+        k = 1.0
+        if panel is not None:
+            at = self.glint.sum(-1) > 0.5 * self.glint.sum(-1).max()
+            k = float(np.clip(np.median((panel - seen)[at].sum(-1) / self.glint[at].sum(-1)), 0, 3))
+        return np.minimum(seen + k * self.glint, 255)
 
     def straight(self):
         return self.all.straight()

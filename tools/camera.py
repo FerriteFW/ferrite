@@ -201,6 +201,35 @@ def live(ui, radio):
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
 
 
+def marks(r):
+    """Each slot's Off or Muted, and the active one, from home's cards: {A: "", B: "Off", ..., "active": "A"}. No
+    `slot` line says them, so a UI test run's own snapshot doesn't hold them."""
+    out = {}
+    for m in re.finditer(r'^card ([ABC]) active=(\d) head="[^"]*" state="([^"]*)"', r.ui_text(), re.M):
+        out[m.group(1)] = m.group(3) if m.group(3) in ("Off", "Muted") else ""
+        if m.group(2) == "1":
+            out["active"] = m.group(1)
+    return out
+
+
+def set_marks(r, want):
+    """The slots off, muted and active as `want` (from marks), by the `*` key. What couldn't be, as text."""
+    now = marks(r)
+    for s in "ABC":
+        if s in want and s in now and want[s] != now[s]:
+            r.cmd(f"slot {s} active")
+            if now[s]:
+                r.keys("STAR")  # back on
+                time.sleep(1.5)  # a quick second * would be "off"
+            if want[s]:
+                r.keys("STAR STAR" if want[s] == "Off" else "STAR")
+                time.sleep(1.5)
+    if want.get("active") and marks(r).get("active") != want["active"]:
+        r.cmd(f"slot {want['active']} active")
+    now = marks(r)
+    return [f"slot {k}: was {want[k] or 'on'}, now {now.get(k) or 'on'}" for k in want if now.get(k) != want[k]]
+
+
 class Booth:
     """The radio, the simulator beside it and the camera: `shoot` compares the screen shown now."""
 
@@ -242,6 +271,8 @@ class Booth:
         finally:
             st.r = self.r
         self.sim.r.press("BACK", long=True)
+        self.r.press("BACK", long=True)
+        notes += set_marks(self.sim.r, marks(self.r))
         if notes:
             self.log(f"the simulator isn't level with the radio: {'; '.join(notes)[:300]}")
 
@@ -309,12 +340,24 @@ class Booth:
     # -- one screen --
     def shoot(self, name, what="", masks=(), tries=2):
         """The screen the radio shows now against the simulator's. Tried again when it differed (a value that moved
-        between the readbacks and the photo); the last try counts."""
-        for k in range(tries):
+        between the readbacks and the photo); the last try counts, and what the earlier ones showed is kept in the
+        report: a fault that lasts a second would be there. A screen still changing (a toast going, the SSB patch
+        loading) is waited for."""
+        earlier, left, waits = [], tries, 5
+        while True:
             res = self._shoot(name, what, masks)
-            if res["result"] != "differ":
+            moved = res["result"] == "skipped" and "changed while" in res["why"]
+            if moved and waits:
+                waits -= 1
+                time.sleep(1.5)
+                continue
+            left -= 1
+            if res["result"] != "differ" or left <= 0:
                 break
-        res["tries"] = k + 1
+            earlier.append(res["why"])
+        res["earlier"] = earlier
+        if earlier and res["result"] == "match":
+            res["why"] = "; ".join(filter(None, [res["why"], f"matched on try {len(earlier) + 1}, before it: {earlier[0]}"]))
         self.results.append(res)
         self.log(f"  [{res['result']:7s}] {name}" + (f": {res['why']}" if res.get("why") else ""))
         return res
@@ -507,12 +550,14 @@ def counts(results):
     c = {k: sum(1 for r in results if r["result"] == k) for k in ("match", "differ", "skipped")}
     c["compared"] = c["match"] + c["differ"]
     c["masked"] = sum(1 for r in results if r.get("masked"))
+    c["retried"] = sum(1 for r in results if r.get("earlier") and r["result"] == "match")
     return c
 
 
 def counts_line(c):
     return (f"camera: {c['compared']} screens compared, {c['match']} match, {c['differ']} differ, {c['skipped']} skipped"
-            + (f"; {c['masked']} with masked places" if c["masked"] else ""))
+            + (f"; {c['masked']} with a difference under a mask" if c["masked"] else "")
+            + (f"; {c.get('retried')} matched only on a second try" if c.get("retried") else ""))
 
 
 def save(img, path):

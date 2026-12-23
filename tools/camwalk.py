@@ -31,7 +31,8 @@ def chains():
     """[(chain, [(name, keys), ...])]."""
     out = [
         ("home", [("home", ""), ("home-slot-b", "SLOT"), ("home-slot-c", "SLOT"), ("home-slot-a", "SLOT")]),
-        ("mute", [("home-muted", "STAR"), ("home-unmuted", "STAR")]),
+        ("mute", [("home-off", "STAR STAR"), ("home-on", "STAR")]),
+        ("mute-one", [("home-muted", "STAR")]),
         ("lock", [("home-locked", "HASH:long"), ("home-locked-key", "5"), ("home-unlocked", "HASH:long")]),
         ("vm", [("home-vm-1", "VM"), ("home-vm-2", "VM")]),
         ("edit", [("edit", "SLOT:long")] + [(f"edit-{i}", "RIGHT") for i in range(1, 5)] + [("edit-down", "DOWN"), ("edit-done", "BACK")]),
@@ -154,6 +155,9 @@ def walk(booth, only=(), log=None):
     state.base_nd = state.nondefault()
     want = lambda c, steps: not only or any(o in c or any(o in n for n, _ in steps) for o in only)  # noqa: E731
     try:
+        booth.home()
+        booth.base_marks = camera.marks(booth.r)
+        booth.walk_state = state
         booth.cmd("set 0 7 5 1 Off")  # no key beeps in the room
         for c, steps in chains():
             if want(c, steps):
@@ -174,6 +178,8 @@ def walk(booth, only=(), log=None):
         notes = []
         booth.r.press("BACK", long=True)
         put = state.restore(notes, state.base_nd)
+        booth.r.press("BACK", long=True)
+        notes += camera.set_marks(booth.r, booth.base_marks)
         left = uitest.dump_diff(state.dump, booth.r.cmd("dump")) + notes
         log(f"put back: {', '.join(put) or 'nothing'}" + (f"; LEFT CHANGED: {'; '.join(left)}" if left else ""))
         booth.left = left
@@ -184,12 +190,30 @@ def run(booth, steps):
     another screen) ends the chain's rest as skipped, then both start level again."""
     try:
         chain(booth, steps)
+        back(booth)
     except (OSError, TimeoutError, booth.lost) as e:
         done = {r["name"] for r in booth.results}
         skip(booth, [n for n, _ in steps if n not in done], f"{type(e).__name__}: {e}")
         time.sleep(1)
         booth.r.press("BACK", long=True)
         booth.resync()
+
+
+def back(booth):
+    """What the chain's keys changed on the slots (off, muted, the active one, a channel) put back on both, so that the
+    next chain starts where the replay does: at the flash read, plus the settings in its steps."""
+    booth.home()
+    st = booth.walk_state
+    if camera.marks(booth.r) == booth.base_marks and st.slot_lines() == st.slots and \
+            camera.marks(booth.sim.r) == booth.base_marks:
+        return
+    left = camera.set_marks(booth.r, booth.base_marks)
+    st.restore_slots(left)
+    booth.r.press("BACK", long=True)
+    left += camera.set_marks(booth.r, booth.base_marks)
+    if left:
+        booth.log(f"  not put back after a chain: {'; '.join(left)}")
+    booth.level()
 
 
 def skip(booth, names, why):

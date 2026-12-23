@@ -192,6 +192,10 @@ def _spots():
     return [np.ones((H, W)), x, y, y * y, x * y, x * x]
 
 
+def _colours(want):
+    return (want @ np.array([65536.0, 256.0, 1.0])).astype(int)
+
+
 class Look:
     """The simulator's picture as the camera sees the panel. The panel's colours change with the angle the camera
     looks from (yellow goes grey and dark greys go black towards the top), so each camera channel is a sum of the
@@ -200,8 +204,9 @@ class Look:
     second fit on the drawing's own slopes and bends takes up what is left at the edges: the lens, the camera's
     sharpening."""
 
-    def __init__(self, blur_px=0.45, coef=None, edge=None, noise=3.0):
+    def __init__(self, blur_px=0.45, coef=None, edge=None, tint=None, noise=3.0):
         self.blur_px, self.noise = blur_px, noise
+        self.tint = {int(k): np.array(v) for k, v in (tint or {}).items()}
         self.coef = None if coef is None else np.array(coef)
         self.edge = None if edge is None else np.array(edge)
 
@@ -276,8 +281,34 @@ class Look:
                 rows[c].append((e[m], (p[..., c] - s[..., c])[m]))
         got = [self._ridge(np.concatenate([a for a, _ in r]), np.concatenate([b for _, b in r]), 1e-3, rounds) for r in rows]
         self.edge = np.array([k for k, _ in got]).T
+        self._tints(pairs)
         self.left = float(np.sqrt(np.mean([np.mean((p - self.draw(w)) ** 2) for p, w in pairs[:: max(1, len(pairs) // 20)]])))
         return self
+
+    def _tints(self, pairs, most=48):
+        """What the formula gets wrong of the theme's own colours (a yellow dot, a purple badge: too few pixels to bend
+        it): per colour an offset and a slope down the panel, over all the screens that have it. One screen with that
+        colour wrong stands out from the others; a colour wrong everywhere would be taken in: `bent()` names those."""
+        self.tint, by = {}, {}
+        y = _place()[1]
+        for i, (p, w) in enumerate(pairs):
+            left, k = p - self.draw(w), _colours(w)
+            c, n = np.unique(k, return_counts=True)
+            for c in c[n >= 12]:
+                m = blur((k == c).astype(float), self.blur_px)
+                at = np.argwhere((k == c) & (m > 0.45))[:: max(1, int((k == c).sum()) // 200)]
+                if len(at):
+                    a, b = at[:, 0], at[:, 1]
+                    by.setdefault(int(c), []).append((y[a, b], left[a, b] / m[a, b][:, None]))
+        for c, got in sorted(by.items(), key=lambda g: -sum(len(a) for a, _ in g[1]))[:most]:
+            at, left = np.concatenate([a for a, _ in got]), np.concatenate([b for _, b in got])
+            if len(at) >= 20:
+                t = np.stack([np.ones(len(at)), at], 1)
+                self.tint[c] = np.array([self._ridge(t, left[:, k], 0.02, 6)[0] for k in range(3)])
+
+    def bent(self, over=40):
+        """Colours the camera sees more than `over` levels from what the formula says, as #rrggbb."""
+        return [f"#{c:06x}" for c, k in self.tint.items() if np.abs(k[:, 0]).max() > over]
 
     def straight(self):
         """Each of the camera's channels sees mostly its own colour of the panel: a panel with red and blue swapped
@@ -291,10 +322,18 @@ class Look:
 
     def draw(self, want):
         s = self._terms(want) @ self.coef
-        return np.clip(np.stack([s[..., c] + self._edges(s[..., c]) @ self.edge[:, c] for c in range(3)], -1), 0, 255)
+        s = np.stack([s[..., c] + self._edges(s[..., c]) @ self.edge[:, c] for c in range(3)], -1)
+        if self.tint:
+            k, y = _colours(want), _place()[1][..., None]
+            for c in np.unique(k):
+                if c in self.tint:
+                    t = self.tint[c]
+                    s = s + blur((k == c).astype(float), self.blur_px)[..., None] * (t[:, 0] + y * t[:, 1])
+        return np.clip(s, 0, 255)
 
     def dump(self):
-        return dict(blur_px=self.blur_px, coef=self.coef.tolist(), edge=self.edge.tolist(), noise=self.noise)
+        return dict(blur_px=self.blur_px, coef=self.coef.tolist(), edge=self.edge.tolist(),
+                    tint={k: v.tolist() for k, v in self.tint.items()}, noise=self.noise)
 
 
 class Looks:
@@ -369,7 +408,8 @@ def excess(panel, seen, noise):
     for ax in (0, 1):
         lo = np.minimum(np.minimum(np.roll(lo, 1, ax), np.roll(lo, -1, ax)), lo)
         hi = np.maximum(np.maximum(np.roll(hi, 1, ax), np.roll(hi, -1, ax)), hi)
-    allow = 2 * noise + 0.3 * (hi - lo) + 0.05 * seen
+    # bright fills carry the stripes of two pixel grids and shine on what is beside them
+    allow = 2 * noise + 0.3 * (hi - lo) + 0.05 * seen + 0.1 * np.maximum(seen - 100, 0) + 0.1 * box(box(seen, 5), 5)
     e = np.sign(d) * np.maximum(np.abs(d) - allow, 0)
     e = blur(e, 1.0)
     for ax in (0, 1):  # the outermost pixels are half bezel in the photo: a difference there must be plain
@@ -390,8 +430,8 @@ def under_rim(panel, want, deep=7):
     y, x = np.mgrid[0:H, 0:W]
     edge = np.minimum(np.minimum(x, W - 1 - x), np.minimum(y, H - 1 - y)) < deep
     pale = box((w < w.max() * 0.9).astype(float), 1) < 0.01  # no text there
-    dark = edge & pale & (g < 0.8 * ref)
-    return box(dark.astype(float), 1) > 0.2  # and the pixels beside it, where the lens mixes the two
+    dark = edge & pale & (g < 0.86 * ref)
+    return box(dark.astype(float), 2) > 0.1  # and the pixels beside it, where the lens mixes the two
 
 
 def compare(panel, seen, noise=3.0, masks=(), rim=None):

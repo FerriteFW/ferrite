@@ -4,7 +4,7 @@
 //! readback replays the same screen later: the battery, GPS, temperature, MCU clock, chips and restart lines, and
 //! each card's signal and squelch.
 //!
-//! What the readback doesn't say stays the simulator's: the band scope's levels, the microphone's level, a scan's
+//! What the readback doesn't say stays the simulator's: the band scope's levels over the radio's noise floor, the microphone's level, a scan's
 //! position at a moment.
 
 use ferrite_core::msg::{CalFault, CalState, Device, GpsState, LiveAll};
@@ -81,6 +81,10 @@ pub struct Twin {
     /// Short wave's level (dBm) and SNR, as its page's `signal` said them (HF-15).
     pub hf: Option<(i16, Option<u8>)>,
     pub dry: bool,
+    /// The active slot, as `state` said it: the squelch page reads back its level without a card.
+    active: usize,
+    /// The band scope's noise floor (dBm), as its scale said it (SCOPE-15).
+    floor: Option<i16>,
 }
 
 /// A short-wave reading ("S5  SNR 12", "S9+40"): the lowest level it stands for, and the SNR.
@@ -113,6 +117,26 @@ impl Twin {
                     let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
                     if let Some(rssi) = level(m, s) {
                         self.slots[i as usize] = Some(Heard { rssi, open: words.num::<u8>("rx") == Some(1) });
+                    }
+                }
+                "state" => self.active = words.one_of("active", "A B C").unwrap_or(self.active),
+                "fox" => {
+                    if let Some(rssi) = words.get("level").and_then(|v| v.strip_suffix(" dBm").unwrap_or(v).trim().parse().ok()) {
+                        let open = self.slots[self.active].is_some_and(|h| h.open);
+                        self.slots[self.active] = Some(Heard { rssi, open });
+                    }
+                }
+                "scope" => {
+                    let lo = words.get("scale").and_then(|v| v.split('/').next()).and_then(|v| v.parse::<i16>().ok());
+                    self.floor = lo.filter(|_| words.num::<u8>("manual") == Some(0)).or(self.floor);
+                }
+                "squelch" | "tsearch" => {
+                    let s = words.get("s").unwrap_or_default();
+                    if let Some(rssi) = (-140..=20).find(|&d| w::s_text(d).as_bytes() == s.as_bytes()) {
+                        // the card's own level stays while it reads the same: finer than an S unit
+                        if self.slots[self.active].is_none_or(|h| w::s_text(h.rssi).as_bytes() != s.as_bytes()) {
+                            self.slots[self.active] = Some(Heard { rssi, open: words.num::<u8>("open") == Some(1) });
+                        }
                     }
                 }
                 "hf" => {
@@ -234,6 +258,11 @@ impl Twin {
             *rssi = dbm;
             *snr = n.unwrap_or(*snr);
         }
+        if let (ferrite_core::msg::ModeLive::Scope { bars, .. }, Some(lo)) = (&mut live.mode, self.floor) {
+            // the simulator's own band, its quietest point at the radio's floor
+            let by = bars.iter().filter(|&&b| b != 0).min().map_or(0, |&b| lo + 160 - b as i16);
+            bars.iter_mut().filter(|b| **b != 0).for_each(|b| *b = (*b as i16 + by).clamp(1, 255) as u8);
+        }
     }
 }
 
@@ -282,12 +311,27 @@ mod tests {
         t.live(&mut l);
         assert_eq!((w::meter_level(l.slots[0].rssi), l.slots[0].squelch_open), (13, true));
         assert_eq!((l.slots[1].rssi, l.slots[1].squelch_open), (-121, false));
+        // the squelch page: the active slot's level, no card
+        t.read("state frame=9 active=B keyed=-\nsquelch level=4 open=0 s=\"S5\" floor=\"\"");
+        t.live(&mut l);
+        assert_eq!((w::s_text(l.slots[1].rssi).as_bytes(), w::meter_level(l.slots[0].rssi)), (&b"S5"[..], 13));
         // short wave's page, its reading at the start of the S unit
         assert_eq!([hf("S0  SNR 0"), hf("S5  SNR 12"), hf("S9"), hf("S9+40  SNR 45")], [Some((-127, Some(0))), Some((-97, Some(12))), Some((-73, None)), Some((-33, Some(45)))]);
         t.read("hf freq=9.58000 band=\"31 m\" signal=\"S5  SNR 12\" entry=\"\" tx=0 seek=0");
         l.mode = ferrite_core::msg::ModeLive::Hf { freq: 958_000, rssi: -20, snr: 1, si4732: true, loading: 255 };
         t.live(&mut l);
         assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { rssi: -97, snr: 12, .. }));
+        // tone search, fox hunt: the active slot's level; the scope: its noise floor
+        t.read("tsearch slot=B found=\"\" open=0 s=\"S6\" ask=0");
+        t.live(&mut l);
+        assert_eq!(w::s_text(l.slots[1].rssi).as_bytes(), b"S6");
+        t.read("fox level=\"-91\" peak=\"-89\"\nscope centre=446.47500 scale=\"-96/-40 dBm\" manual=0 marker=446.47500");
+        let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
+        bars[..4].copy_from_slice(&[40, 33, 0, 90]);
+        l.mode = ferrite_core::msg::ModeLive::Scope { centre: 44_647_500, bars, n: 4, sweeps: 1, listen: 0, open: false };
+        t.live(&mut l);
+        assert_eq!(l.slots[1].rssi, -91);
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Scope { bars: [71, 64, 0, 121, ..], .. }));
         // a later readback replaces what it says and leaves the rest
         t.read("power mv=8000 pct=99 low=0 cutoff=0 spkmic=0");
         t.device(&mut d);

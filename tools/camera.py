@@ -8,6 +8,7 @@
     tools/uitest.py --port black --camera           # a UI test run: every new screen its tests reach is photographed
     tools/camera.py replay DIR [NAME ...]           # a saved run's screens again in the simulator: pictures, no radio
     tools/camera.py redraw --port black "MENU"      # a key's redraw in short exposures: when it starts and ends, tearing
+    tools/camera.py judge DIR                       # a run's saved pictures compared again by today's camlook.py
     tools/camera.py report DIR                      # the report again from a run's folder
 
 For each screen: the keys go to the radio and to a simulator started on the radio's own flash (tools/twin.py); the
@@ -187,6 +188,9 @@ LIVE = {
               dict(box=(72, 248, 122, 262), only="rt950", why="the strongest frequency now"),
               dict(box=(168, 191, 232, 211), only="rt950xl", why="the marker's level"),
               dict(box=(104, 213, 170, 231), only="rt950xl", why="the strongest frequency now")],
+    "Squelch": [dict(box=(13, 152, 227, 166), only="rt950", why="the noise bar: finer than the S unit the radio reads back"),
+                dict(box=(13, 187, 227, 200), only="rt950xl", why="the noise bar: finer than the S unit the radio reads back")],
+    "ToneSearch": [dict(box=(8, 102, 200, 114), why="the S meter: finer than the S unit the radio reads back")],
     "Hf": [dict(box=(155, 104, 240, 119), why="the short-wave chip's S and SNR, changing faster than a photograph"),
            dict(box=(8, 155, 212, 168), why="the short-wave S meter, the same")],
     "Fox": [dict(box=(188, 22, 240, 44), why="the peak level of the last seconds"),
@@ -238,6 +242,92 @@ def set_marks(r, want):
         r.cmd(f"slot {want['active']} active")
     now = marks(r)
     return [f"slot {k}: was {want[k] or 'on'}, now {now.get(k) or 'on'}" for k in want if now.get(k) != want[k]]
+
+
+def verdict(res, c):
+    """A comparison (camlook.compare) as a screen's result."""
+    res["clumps"] = [dict(px=n, box=b) for n, b in c["clumps"]]
+    res["masked"] = [dict(px=n, box=b, why=y) for n, b, y in c["masked"]]
+    res["heat"] = round(float(c["heat"].max()), 1)
+    res["result"] = "match" if c["ok"] else "differ"
+    res.pop("kind", None)
+    # the lists differ though the pictures don't: said, never passed over
+    res["why"] = "same picture, other list: " + res["drawn"][0][:90] if res["drawn"] else ""
+    if not c["ok"]:
+        res["kind"] = "drawn" if res["drawn"] or res["said"] else "panel"
+        n, box = c["clumps"][0]
+        res["why"] = f"{res['kind']}: {len(c['clumps'])} places, the largest {n} px at {tuple(int(v) for v in box)}"
+    elif res.get("earlier"):
+        res["why"] = "; ".join(filter(None, [res["why"], f"matched on try {len(res['earlier']) + 1}, before it: {res['earlier'][0]}"]))
+
+
+def judge_all(pairs, rim, noise, pictures, log):
+    """Every screen of a run, (its result, the photo's panel, the simulator's picture, the masks), judged by a look
+    fitted on all of them. Returns the look and what the comparison catches (caught())."""
+    look = camlook.Looks().fit([(p, w, r["theme"]) for r, p, w, _ in pairs])
+    look.noise = noise
+    log(f"the camera's look over {len(pairs)} screens: left {look.left:.1f} levels")
+    good = []
+    for res, panel, want, masks in pairs:
+        was, seen = res["result"], look.draw(want, res["theme"])
+        c = camlook.compare(panel, seen, noise, masks, rim)
+        verdict(res, c)
+        pictures(res, want, panel, seen, c["heat"])
+        if res["result"] != was:
+            log(f"  [{res['result']:7s}] {res['name']} (was {was}){': ' + res['why'] if res['why'] else ''}")
+        if c["ok"]:
+            good.append((res, panel, want, masks))
+    got = caught(good[:: max(1, len(good) // 60)], look, rim)
+    log("faults put into the simulator's pictures of matching screens, caught: " + ", ".join(f"{k} {a} of {b}" for k, (a, b) in got.items()))
+    return look, got
+
+
+def caught(pairs, look, rim):
+    """How much this run's comparison sees: small faults put into the simulator's picture of screens that match, each
+    compared with the same photograph. {what: [caught, tried]}. A match says no more than this."""
+    rng, out = np.random.default_rng(7), {}
+    for res, panel, want, masks in pairs:
+        plain_ = np.median(want, axis=(0, 1))
+        text = np.argwhere(camlook.box(np.abs(want - plain_).max(-1), 1)[25:295, 12:228] > 100)
+        if not len(text):
+            continue
+        y, x = text[rng.integers(len(text))] + np.array([25, 12])
+        line, spot = rng.integers(30, 290, 2)
+        for what, change in {
+            "a letter gone": lambda s: s.__setitem__((slice(y - 7, y + 7), slice(x - 4, x + 4)), want[y - 7, x - 4]),
+            "20 x 14 px moved by 1": lambda s: s.__setitem__((slice(y - 7, y + 7), slice(x - 10, x + 10)), np.roll(want[y - 7:y + 7, x - 10:x + 10], 1, 1)),
+            "a grey line 120 x 1": lambda s: s.__setitem__((slice(line, line + 1), slice(60, 180)), (90.0, 99.0, 107.0)),
+            "a grey spot 4 x 4": lambda s: s.__setitem__((slice(spot, spot + 4), slice(60, 64)), (156.0, 160.0, 172.0)),
+            "a fill 25 of 255 bluer": lambda s: s.__setitem__((slice(line, line + 14), slice(60, 160)), np.clip(want[line:line + 14, 60:160] + (0, 20, 25), 0, 255)),
+        }.items():
+            s = want.copy()
+            change(s)
+            if np.abs(s - want).max() < 20:
+                continue
+            got = out.setdefault(what, [0, 0])
+            got[0] += not camlook.compare(panel, look.draw(s, res["theme"]), look.noise, masks, rim)["ok"]
+            got[1] += 1
+    return out
+
+
+def judge(folder, log=say):
+    """A finished run's screens judged again from its saved pictures, by the comparison as it is now; no radio."""
+    with open(os.path.join(folder, "results.json")) as f:
+        d = json.load(f)
+    rim = rim_map(d["rim_map"]) if d.get("rim_map") else (saved() or {}).get("rim") and rim_map(saved()["rim"])
+    pairs, read = [], lambda p: np.asarray(Image.open(p).convert("RGB")).astype(np.float32)
+    for r in d["screens"]:
+        p = os.path.join(folder, "shots", r.get("files", "none"))
+        if r["result"] != "skipped" and os.path.exists(p + ".photo.png"):
+            pairs.append((r, read(p + ".photo.png"), read(p + ".sim.png"), r.get("masks", [])))
+    kept = Booth.__new__(Booth)
+    kept.out = folder
+    look, d["caught"] = judge_all(pairs, rim, 1.0, kept._pictures, log)
+    d.update(counts=counts(d["screens"]), look_left=look.left, straight=look.straight())
+    with open(os.path.join(folder, "results.json"), "w") as f:
+        json.dump(d, f, indent=1, default=float)
+    log(counts_line(d["counts"]))
+    return report(folder)
 
 
 class Booth:
@@ -309,6 +399,7 @@ class Booth:
             t.join()
 
     behind = None
+    caught = None
     state = None
     lost = fl.RadioError
 
@@ -363,8 +454,8 @@ class Booth:
                 time.sleep(1.5)
                 continue
             left -= 1
-            if res["result"] != "differ" or left <= 0:
-                break
+            if res["result"] != "differ" or left <= 0 or not (res["said"] or res["drawn"]):
+                break  # (the lists agree: the panel's own fault, another photograph would show it again)
             earlier.append(res["why"])
         res["earlier"] = earlier
         if earlier and res["result"] == "match":
@@ -424,18 +515,7 @@ class Booth:
 
     def _judge(self, res, c):
         self.heat = c["heat"]
-        res["clumps"] = [dict(px=n, box=b) for n, b in c["clumps"]]
-        res["masked"] = [dict(px=n, box=b, why=y) for n, b, y in c["masked"]]
-        res["heat"] = round(float(c["heat"].max()), 1)
-        res["result"] = "match" if c["ok"] else "differ"
-        if not c["ok"]:
-            res["kind"] = "drawn" if res["drawn"] or res["said"] else "panel"
-            n, box = c["clumps"][0]
-            res["why"] = f"{res['kind']}: {len(c['clumps'])} places, the largest {n} px at {tuple(int(v) for v in box)}"
-        else:
-            res.pop("kind", None)
-            # the lists differ though the pictures don't: said, never passed over
-            res["why"] = "same picture, other list: " + res["drawn"][0][:90] if res["drawn"] else ""
+        verdict(res, c)
 
     def refit(self):
         """The camera's look fitted again on every screen of the run, and each judged again by it: colours no
@@ -445,16 +525,7 @@ class Booth:
         pairs = [p for p in self.pairs if id(p[0]) in kept]
         if self.port_sim or len(pairs) < 20:
             return
-        noise = self.look.noise
-        self.look = camlook.Looks().fit([(p, w, r["theme"]) for r, p, w, _ in pairs])
-        self.look.noise = noise
-        self.log(f"the camera's look over {len(pairs)} screens: left {self.look.left:.1f} levels")
-        for res, panel, want, masks in pairs:
-            was, seen = res["result"], self.look.draw(want, res["theme"])
-            self._judge(res, camlook.compare(panel, seen, noise, masks, self.rim))
-            self._pictures(res, want, panel, seen, self.heat)
-            if res["result"] != was:
-                self.log(f"  [{res['result']:7s}] {res['name']} (was {was}){': ' + res['why'] if res['why'] else ''}")
+        self.look, self.caught = judge_all(pairs, self.rim, self.look.noise, self._pictures, self.log)
 
     def _pictures(self, res, want, panel, seen, heat):
         base = re.sub(r"[^A-Za-z0-9._-]+", "-", res["name"])
@@ -473,7 +544,7 @@ class Booth:
         """results.json, the report and the replay folder."""
         self.refit()
         if self.look is not None:
-            info = dict(info, rim=int(self.rim.sum()) if self.rim is not None else 0, straight=self.look.straight(), look_left=getattr(self.look, "left", None))
+            info = dict(info, caught=self.caught, rim_map=self.rim is not None and pack(self.rim) or None, rim=int(self.rim.sum()) if self.rim is not None else 0, straight=self.look.straight(), look_left=getattr(self.look, "left", None))
         slim = [{k: v for k, v in r.items() if k not in ("world",)} for r in self.results]
         with open(os.path.join(self.out, "results.json"), "w") as f:
             json.dump(dict(info, counts=counts(self.results), screens=slim), f, indent=1, default=float)
@@ -582,6 +653,19 @@ CAL_SCREENS = ["BACK:long", "MENU 0", "BACK:long MENU 0 1", "BACK:long MENU 0 7"
                "BACK:long MENU 0 9 8", "RIGHT", "BACK:long HASH", "HASH", "BACK:long MENU", "DOWN DOWN DOWN", "DOWN DOWN DOWN", "BACK:long"]
 
 
+def saved():
+    """The calibration kept from the last `calibrate`, or None (an older kind counts as none)."""
+    if not os.path.exists(CAL):
+        return None
+    with open(CAL) as f:
+        cal = json.load(f)
+    return cal if "rim" in cal else None
+
+
+def pack(rim):
+    return base64.b64encode(np.packbits(rim).tobytes()).decode()
+
+
 def rim_map(s):
     return np.unpackbits(np.frombuffer(base64.b64decode(s), np.uint8)).reshape(camlook.H, camlook.W).astype(bool)
 
@@ -643,7 +727,7 @@ def calibrate(booth, log=say):
     look.noise = float(max(1.0, np.mean(noise)))
     log(f"  the look: left {look.left:.1f} levels, noise {look.noise:.1f}")
     booth.quad, booth.look = quad, look
-    return dict(quad=quad, rim=base64.b64encode(np.packbits(rim).tobytes()).decode(), look=look.dump(), exposure=cam.exposure, focus=cam.focus, gain=cam.gain, crop=CROP,
+    return dict(quad=quad, rim=pack(rim), look=look.dump(), exposure=cam.exposure, focus=cam.focus, gain=cam.gain, crop=CROP,
                 at=datetime.datetime.now().isoformat(timespec="seconds"), score=s, left=look.left)
 
 
@@ -687,6 +771,9 @@ def report(folder):
     out.append("<h2>Masked places</h2>" + ("<table><tr><th>screen<th>x0, y0, x1, y1<th>why<th>screens</tr>" + "".join(
         f"<tr><td>{e(a)}<td>{e(b)}<td>{e(w)}<td>{len(set(n))}</tr>" for (a, b, w), n in sorted(used.items())) + "</table>"
         if used else "<p>None.</p>"))
+    if d.get("caught"):
+        out.append("<p>What a match means here: small faults put into the simulator's pictures of matching screens, and how many this "
+                   "comparison caught: " + ", ".join(f"{e(k)} {a} of {b}" for k, (a, b) in d["caught"].items()) + ".</p>")
     if d.get("rim"):
         out.append(f"<p>{d['rim']} of 76800 pixels at the panel's edge are under the radio's rim, out of the camera's sight: not compared.</p>")
     for r in sorted(d["screens"], key=lambda r: order[r["result"]]):
@@ -775,9 +862,8 @@ class Rig:
                                f"{'the radio' if not self.stand_in else 'a simulator standing in'}", radio=self.radio,
                          build=self.r.build, commit=commit(self.r), bench=self.r.bench, started=datetime.datetime.now().isoformat(timespec="seconds"))
         cal = None
-        if self.stand_in is None and os.path.exists(CAL):
-            with open(CAL) as f:
-                cal = json.load(f)
+        if self.stand_in is None and a.what != "calibrate":
+            cal = saved()
         self.out = out or os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_{self.radio}_{self.r.build}".replace("+", "-"))
         cam = NoCamera() if self.stand_in else Camera(exposure=cal["exposure"], gain=cal["gain"], focus=cal["focus"]) if cal else Camera()
         self.booth = Booth(self.r, twin_exe(self.r, self.radio, self.info["commit"]), cam, cal, self.out, port_sim=self.stand_in)
@@ -797,9 +883,8 @@ def for_tests(r, radio, out=None, log=say):
     """The booth for tools/uitest.py --camera: this radio, the saved calibration (or one made now)."""
     sim = not isinstance(getattr(r, "spec", ""), str) or r.spec.startswith("tcp:")
     cal = None
-    if not sim and os.path.exists(CAL):
-        with open(CAL) as f:
-            cal = json.load(f)
+    if not sim:
+        cal = saved()
     out = os.path.join(out, "camera") if out else os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_uitest_{radio}")
     if STAND_IN:
         return Booth(r, twin_exe(r, radio), NoCamera(), None, out, log=log, port_sim=STAND_IN)
@@ -875,7 +960,7 @@ def replay(folder, names=(), out=None, log=say):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["calibrate", "walk", "replay", "redraw", "report"])
+    ap.add_argument("what", choices=["calibrate", "walk", "replay", "redraw", "report", "judge"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--port", help="the radio: a cable, a name from radios.toml, or `sim`: a simulator stands in (no camera)")
     ap.add_argument("--radio", default="rt950", choices=["rt950", "rt950xl"], help="--port sim: which one")
@@ -883,6 +968,9 @@ def main(argv=None):
     ap.add_argument("--only", help="walk: names with one of these (comma list)")
     ap.add_argument("--out", help="the results folder")
     a = ap.parse_args(argv)
+    if a.what == "judge":
+        say(judge(a.args[0]))
+        return 0
     if a.what == "report":
         say(report(a.args[0]))
         return 0

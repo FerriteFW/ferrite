@@ -228,6 +228,8 @@ def chain(booth, steps):
     for k, (name, keys) in enumerate(steps):
         if keys:
             booth.keys(keys)
+        if name == "scan-off":
+            booth.level()  # each scan stopped at a frequency of its own
         masks = camera.live(booth.r.ui(), booth.radio)
         res = booth.shoot(name, masks=masks)
         if res["result"] == "skipped" and "another screen" in res["why"]:

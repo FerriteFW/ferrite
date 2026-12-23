@@ -24,7 +24,8 @@ FERRITE = os.path.dirname(HERE)
 
 # The simulator's flash image (ferrite_store::sim::IMAGE_LEN): the chip from 0 to the packet mailbox's end, then the
 # event log. Calibration sits inside the first and reads refused (LINK-59): left erased.
-PARTS = ((0x000000, 0x0B0000), (0x2C0000, 0x2E0000))
+# Then the SSTV pictures (SimFlash::from_radio).
+PARTS = ((0x000000, 0x0B0000), (0x2C0000, 0x2E0000), (0x15D000, 0x210000))
 CALIBRATION = (0x00F000, 0x010000)
 IMAGE_LEN = sum(b - a for a, b in PARTS)
 SECTOR = 4096

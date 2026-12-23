@@ -260,6 +260,9 @@ pub struct Sample {
     pos_set: [Cell<Option<PosSet>>; 8],
     no_positions: Cell<bool>,
     pub call: Cell<Option<Buf<10>>>,
+    /// The radio's own heard list ([`Sample::bare`]): what its APRS task keeps in RAM, filled from the stored rows at
+    /// power-on (APRS-4).
+    pub heard: Option<crate::aprs_live::AprsLive>,
     /// ACARS (chapter 27b): the sample traffic, heard just before power-on (ACARS-8).
     pub acars: crate::acars::AcarsLive,
 }
@@ -351,6 +354,7 @@ impl Sample {
             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false, phone_send: false })),
             no_sky: Cell::new(false),
             call: Cell::new(Some(txt("VA7FER-9"))),
+            heard: None,
             pos_set: core::array::from_fn(|_| Cell::new(None)),
             no_positions: Cell::new(false),
             acars: crate::acars::AcarsLive::new(),
@@ -377,6 +381,7 @@ impl Sample {
         s.call.set(None);
         s.no_sky.set(true);
         s.aprs.nothing_sent();
+        s.heard = Some(crate::aprs_live::AprsLive::new());
         s
     }
 
@@ -621,11 +626,20 @@ impl Data for Sample {
         Some(Event { part: 0, src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
     }
 
+    fn row_of(&self, i: u16) -> Option<(u32, u8)> {
+        self.heard.as_ref()?.row_of(i)
+    }
     fn stations(&self) -> u16 {
+        if let Some(h) = &self.heard {
+            return h.stations();
+        }
         let n = self.aprs.stations() + if self.heard_cleared.get() { 0 } else { STATIONS.len() as u16 };
         n.min(crate::aprs::HEARD_MAX)
     }
     fn station(&self, i: u16) -> Option<Station> {
+        if let Some(h) = &self.heard {
+            return h.station(i);
+        }
         if i >= self.stations() {
             return None;
         }

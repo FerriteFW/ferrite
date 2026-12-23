@@ -385,13 +385,23 @@ impl SimCore {
     /// A simulator beside a real radio ([`crate::twin`]): the flash as `img` read from it, none of the sample's data,
     /// no stations on the air but what [`SimCore::twin_read`] says the radio hears.
     pub fn beside(img: Vec<u8>) -> Self {
-        Self::made(1, false, Stored::Image(img), Some(crate::twin::Twin::default()))
+        let s = Self::made(1, false, Stored::Image(img), Some(crate::twin::Twin::default()));
+        s.heard_again(0);
+        s
     }
 
     /// What the radio beside this simulator reads back now ([`crate::twin::Twin::read`]).
     pub fn twin_read(&mut self, text: &str) {
         if let Some(t) = &mut self.twin {
             t.read(text);
+        }
+    }
+
+    /// APRS-4: beside a radio, the heard list from its stored rows, as the firmware does at power-on and again when the
+    /// time is first known.
+    fn heard_again(&self, now_s: u32) {
+        if let Some(h) = &self.store.extra.heard {
+            self.store.heard_rows(ferrite_app::aprs::HEARD_MAX as usize, &mut |s, seq| h.restore(&s, seq, now_s));
         }
     }
 
@@ -408,11 +418,12 @@ impl SimCore {
     fn made(scale: usize, owner_card: bool, stored: Stored, twin: Option<crate::twin::Twin>) -> Self {
         let scale = scale.clamp(1, MAX_SCALE);
         let mut nor = match &stored {
+            Stored::Image(img) if twin.is_some() => SimFlash::from_radio(img), // with its SSTV pictures
             Stored::Image(img) if img.len() == ferrite_store::sim::IMAGE_LEN => SimFlash::from_image(img),
             _ => SimFlash::new(),
         };
         // a kept image from another layout (its length): the sample, as if none was kept
-        let sample = matches!(&stored, Stored::Sample) || matches!(&stored, Stored::Image(img) if !img.is_empty() && img.len() != ferrite_store::sim::IMAGE_LEN);
+        let sample = matches!(&stored, Stored::Sample) || twin.is_none() && matches!(&stored, Stored::Image(img) if !img.is_empty() && img.len() != ferrite_store::sim::IMAGE_LEN);
         let stored = if sample { Stored::Sample } else { stored };
         // ACARS-6: the airline table's test fixture, as Console would write it (the kept image doesn't hold it)
         let mut air = [0u8; ferrite_core::airlines::HEADER + ferrite_core::airlines::FIXTURE.len() * ferrite_core::airlines::ROW];
@@ -539,6 +550,7 @@ impl SimCore {
     pub fn set_clock(&mut self, utc_secs: u64) {
         self.clock0 = utc_secs.saturating_sub(self.now as u64 / 1000);
         self.store.set_time(utc_secs as u32); // the log's and messages' times in UTC from now
+        self.heard_again(self.now / 1000); // their real ages
     }
 
     pub fn scale(&self) -> usize {
@@ -689,7 +701,9 @@ impl SimCore {
             ferrite_app::gpsdata::auto_step(app, store.data(), false, now);
             let gps_on = ferrite_app::gpsdata::cfg(app.settings(), app.gps_auto().powered()).on;
             let set = app.settings();
-            if !gps_on {
+            // GPS-3: with no fix the fixed position stands in, GPS on or off (the sample's module always has one)
+            let searching = self.twin.is_some() && dev.gps != ferrite_core::msg::GpsState::Fix;
+            if !gps_on || searching {
                 let fix = set.fixed_on.then_some(ferrite_app::data::Fix { pos: set.fixed, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: ferrite_app::gpsdata::FIXED_AGE, utc_s: 0, phone: false, phone_send: false });
                 if store.extra.fix.get() != fix {
                     store.extra.fix.set(fix);
@@ -719,6 +733,7 @@ impl SimCore {
             app.sat_clock(Some(sat_t), true, here);
             app.tick(now, &radio.live, store);
             app.sstv_sat_tick(store); // as the UI task does every turn (firmware/src/tasks/sstv.rs)
+            app.sstv_prepare(store); // SSTV-1: the picture slots read once the screen opened
             while let Some(c) = app.pop_cmd() {
                 send(radio, c);
             }
@@ -1547,6 +1562,51 @@ mod tests {
         assert!(s.radio.live.slots[0].squelch_open);
         assert!(s.panel(false) != before, "the radio hears a station: so does the picture");
         assert!(s.panel(false) == s.panel(true), "nothing stale: the same drawn from scratch");
+    }
+
+    /// GPS-3: beside a radio whose GPS is on and searching, the fixed position (0 6 9) stands in as on the radio (found by
+    /// the camera walk, Dec 23, 2026: the zones page said "no position" where the radio's said "within 50 km").
+    #[test]
+    fn beside_a_searching_radio_the_fixed_position_stands_in() {
+        let mut s = SimCore::beside(SimCore::new(1, false).flash_image());
+        s.twin_read("gps state=searching sats=0 clock=1 bt_on=0 bt=0\n");
+        run(&mut s, 0, 1000);
+        let here = ferrite_app::data::Pos { lat: 49_266_670, lon: -123_116_670 };
+        s.app.settings_mut().fixed_on = false;
+        run(&mut s, 1000, 2000);
+        assert_eq!(s.store.data().fix().map(|f| f.pos), None);
+        let set = s.app.settings_mut();
+        (set.fixed_on, set.fixed) = (true, here);
+        run(&mut s, 2000, 3000);
+        assert_eq!(s.store.data().fix().map(|f| f.pos), Some(here));
+    }
+
+    /// APRS-4, SSTV-1, SSTV-4: beside a radio, the stations it has stored are heard here too, their ages known once the
+    /// time is, and its SSTV screen opens on the newest picture it received (the camera walk, Dec 23, 2026: the
+    /// simulator showed "No stations heard yet" and the test card).
+    #[test]
+    fn a_radios_stored_stations_and_pictures_show_beside_it() {
+        use ferrite_core::{layout::SSTV, sstv};
+        let s = SimCore::new(1, false);
+        let mut st = ferrite_app::sample::Sample::new().station(0).unwrap();
+        for call in [&b"VA7E01"[..], b"VA7E02"] {
+            st.call = ferrite_ui::text::Buf::from(call);
+            assert!(s.store.heard_row(&st));
+        }
+        let mut img = s.flash_image();
+        let mut pics = vec![0xFFu8; SSTV.len()];
+        let at = (sstv::slot_addr(sstv::FIRST_RX) - SSTV.start) as usize;
+        let head = sstv::Header { complete: true, lines: Some(240), ..sstv::Header::receiving(8, 1_797_000_000, 44_647_500, 1) };
+        pics[at..at + sstv::HEADER_LEN].copy_from_slice(&head.encode());
+        img.extend(pics);
+        let mut s = SimCore::beside(img);
+        s.set_clock(1_798_000_000);
+        run(&mut s, 0, 3000);
+        assert_eq!(s.store.data().stations(), 2);
+        assert_eq!(s.store.data().station(0).unwrap().call.as_bytes(), b"VA7E02");
+        s.app.open(ferrite_app::screens::nav::Dest::Sstv);
+        run(&mut s, 3000, 3100);
+        assert_eq!(s.app.sstv.view, sstv::FIRST_RX);
     }
 
     /// LINK-58.1: the seeded sample's range presets hold their skipped frequencies, each within its range: none

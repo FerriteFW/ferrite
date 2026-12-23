@@ -189,7 +189,9 @@ LIVE = {
               dict(box=(72, 248, 122, 262), only="rt950", why="the strongest frequency now"),
               dict(box=(168, 191, 232, 211), only="rt950xl", why="the marker's level"),
               dict(box=(104, 213, 186, 231), only="rt950xl", why="the strongest frequency now")],
-    "Squelch": [dict(box=(13, 152, 227, 166), only="rt950", why="the noise bar: finer than the S unit the radio reads back"),
+    "Squelch": [dict(box=(8, 216, 224, 234), only="rt950", why="the noise floor: each radio smooths its own while the page is open (SQL-12)"),
+                dict(box=(8, 214, 232, 236), only="rt950xl", why="the noise floor: each radio smooths its own while the page is open (SQL-12)")],
+    "SquelchLevel": [dict(box=(13, 152, 227, 166), only="rt950", why="the noise bar: finer than the S unit the radio reads back"),
                 dict(box=(13, 187, 227, 200), only="rt950xl", why="the noise bar: finer than the S unit the radio reads back"),
                 dict(box=(80, 202, 93, 216), only="rt950xl", why="the S unit's digit: it moves between the readback and the photograph")],
     "ToneSearch": [dict(box=(8, 102, 200, 114), only="rt950", why="the S meter: finer than the S unit the radio reads back"),
@@ -215,7 +217,7 @@ def live(ui, radio):
     if str(ui.get("bar", {}).get("scan", "0")) == "1" and ui["screen"].get("id") in ("Scan", "Home"):
         return SCANNING
     if ui["screen"].get("title") == "Squelch":
-        return [m for m in LIVE["Squelch"] if m["only"] == radio]
+        return [m for m in LIVE["Squelch" if ui["screen"].get("id") == "Squelch" else "SquelchLevel"] if m["only"] == radio]
     if ui["screen"].get("title") == "System" and ui["screen"].get("id") == "Info":
         return [dict(box=(150, 123, 236, 142) if radio == "rt950" else (120, 134, 236, 156), why="the time since power on: each has its own")]
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]

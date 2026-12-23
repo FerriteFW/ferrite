@@ -74,11 +74,11 @@ def chains():
         ("same", [("same-codes", "MENU 0 4 5 2")]),
         ("fox", [("fox-hunt", "MENU 0 4 7")]),
         ("heard", [("aprs-heard", "MENU 0 5 1"), ("aprs-heard-options", "MENU:long"), ("aprs-options-down", "DOWN"), ("aprs-options-back", "BACK")]),
-        ("traffic", [("aprs-traffic", "MENU 0 5 1 MENU:long 8 MENU")]),
-        ("sent", [("aprs-sent", "MENU 0 5 1 MENU:long 3 MENU")]),
+        ("traffic", [("aprs-traffic", "MENU 0 5 1 MENU:long 8")]),
+        ("sent", [("aprs-sent", "MENU 0 5 1 MENU:long 3")]),
         ("messages", [("messages", "MENU 0 5 2"), ("messages-options", "MENU:long")]),
-        ("quick-messages", [("quick-messages", "MENU 0 5 2 MENU:long 2 MENU"), ("quick-messages-down", "DOWN")]),
-        ("contacts", [("contacts", "MENU 0 5 2 MENU:long 3 MENU")]),
+        ("quick-messages", [("quick-messages", "MENU 0 5 2 MENU:long 2"), ("quick-messages-down", "DOWN")]),
+        ("contacts", [("contacts", "MENU 0 5 2 MENU:long 3")]),
         ("comment", [("aprs-comment", "MENU 0 5 5 3"), ("aprs-comment-typed", "4 4 3 3")]),
         ("fixed", [("fixed-position", "MENU 0 5 5 5"), ("fixed-position-typed", "4 5")]),
         ("smart", [("smart-beacon", "MENU 0 5 6 6"), ("smart-beacon-down", "DOWN")]),
@@ -224,22 +224,47 @@ def skip(booth, names, why):
         booth.log(f"  [skipped] {n}: {why}")
 
 
+# Rows that change what the radio keeps, restart it or transmit, whatever page they are on.
+ACTS = re.compile(r"(?i)\b(mark|delete|clear|reset|erase|wipe|remove|restore|send|sending|resend|beacon now|transmit|key up|run setup|update|install|"
+                  r"power off|restart|start)\b")
+# Where # and * only show something: elsewhere they clear a list's row, a filter or a memory, or start a message.
+PAGES = ("Setup and reset", "Transmit")  # groups: they only list rows, each looked at itself
+HASH_STAR = ("Home", "Info", "Dtmf", "Dialer")
+
+
+def refused(key, ui):
+    """Why the walk doesn't press `key` on the page the readback `ui` shows, or None. It only looks: a row that
+    deletes, clears, resets, sends or transmits is never pressed, nor an options row that opens no page (Dec 23, 2026:
+    a wrong digit pressed "Mark all read" on the bench radio)."""
+    screen = ui["screen"].get("id")
+    if "PTT" in key:
+        return "PTT transmits"
+    k = key.split(":")[0]
+    if k in ("HASH", "STAR"):
+        return None if screen in HASH_STAR else f"{k} can clear or send on {screen}"
+    if k.isdigit():
+        row = next((r for r in ui["rows"] if str(r["num"]) == k), None)
+    elif key in ("MENU", "OK"):
+        row = next((r for r in ui["rows"] if r["sel"]), None)
+    else:
+        return None
+    if row and row["name"] not in PAGES and ACTS.search(row["name"]):
+        return f"{row['name']!r} changes the radio or transmits"
+    if screen == "Options" and (not row or row["value"] != ">"):
+        return f"the options' row {row and row['name']!r} opens no page"
+    return None
+
+
 def press(booth, keys):
-    """A step's keys on both. A row of an options page (`MENU:long 3 MENU`) is opened only if it says it opens a page
-    (">"): the same key on "Mark all read" or a delete changes what the radio keeps (Dec 23, 2026: a wrong digit here
-    marked the bench radio's 24 messages read)."""
-    m = re.fullmatch(r"(.*MENU:long \d) MENU", keys)
-    if not m:
-        return booth.keys(keys)
-    booth.keys(m.group(1))
-    for _ in range(20):  # the page may not be drawn yet
-        row = next((r for r in booth.r.ui()["rows"] if r["sel"]), None)
-        if row:
-            break
-        time.sleep(0.1)
-    if not row or row["value"] != ">":
-        raise OSError(f"{keys}: the options' row {row and row['name']!r} opens no page, left alone")
-    booth.keys("MENU")
+    """A step's keys on both, each looked at first ([`refused`])."""
+    for key in keys.split():
+        k = key.split(":")[0]
+        if k.isdigit() or k in ("MENU", "OK", "HASH", "STAR", "PTT", "PTTB"):
+            booth.settle()
+            why = refused(key, booth.r.ui())
+            if why:
+                raise OSError(f"{keys}: {key} left alone, {why}")
+        booth.keys(key)
 
 
 def chain(booth, steps):

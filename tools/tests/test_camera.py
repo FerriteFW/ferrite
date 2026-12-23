@@ -38,27 +38,58 @@ def photograph(want, quad=QUAD, light=0.0, gain=1.0, seed=1):
     return np.clip(pic + np.random.default_rng(seed).normal(0, 1.5, pic.shape), 0, 255)
 
 
+def page(screen, *rows, sel=0):
+    return dict(screen=dict(id=screen), rows=[dict(num=i + 1, name=n, value=v, sel=i == sel) for i, (n, v) in enumerate(rows)])
+
+
 @unittest.skipIf(np is None, "needs numpy and Pillow")
 class Walk(unittest.TestCase):
-    def test_an_options_row_that_opens_no_page_is_left_alone(self):
-        """The walk only looks: "Mark all read" under a wrong digit isn't pressed."""
+    """The walk only looks: no key that deletes, clears, resets, sends or transmits."""
+
+    def test_every_options_row_that_acts_is_refused(self):
+        """Every row of every options page, from the firmware's own tables: one that opens a page may be pressed, by
+        its digit or OK; any other is refused."""
+        import re
+        import camwalk
+        with open(os.path.join(HERE, "..", "..", "crates", "ferrite-app", "src", "screens", "opts.rs")) as f:
+            text = f.read()
+        rows = re.findall(r'^\s*(?:const \w+: Opt = )?\("([^"]+)", Act::(\w+)', text, re.M) + \
+            re.findall(r'\[\("([^"]+)", Act::(\w+)', text)
+        self.assertGreater(len(rows), 35)
+        acts = [n for n, a in rows if a != "Open"]
+        self.assertTrue({"Mark all read", "Delete all messages", "Clear the log", "Beacon now", "Send again"} <= set(acts), acts)
+        for name, act in rows:
+            ui = page("Options", (name, ">" if act == "Open" else ""))
+            for key in ("1", "MENU"):
+                self.assertEqual(camwalk.refused(key, ui) is None, act == "Open", (name, key))
+
+    def test_rows_that_act_are_refused_on_any_page(self):
+        import camwalk
+        for name in ("Reset", "Reset settings", "Delete", "Clear the skip list", "Send", "Run setup", "Beacon now",
+                     "Start", "Restore", "Transmit test", "Power off", "Install update"):
+            for key in ("1", "MENU"):
+                self.assertTrue(camwalk.refused(key, page("Group", (name, ">"))), name)
+        self.assertIsNone(camwalk.refused("1", page("Group", ("Sounds", ">"), ("Reset", ""))))
+        self.assertIsNone(camwalk.refused("DOWN", page("Group", ("Reset", ""))))
+
+    def test_ptt_and_the_clearing_keys_are_refused(self):
+        import camwalk
+        for screen in ("Home", "Group", "Dialer"):
+            self.assertTrue(camwalk.refused("PTT", page(screen)))
+        for screen in ("Hf", "Msgs", "Skips", "DtmfMem"):
+            for key in ("HASH", "STAR", "HASH:long"):
+                self.assertTrue(camwalk.refused(key, page(screen)), (screen, key))
+        self.assertIsNone(camwalk.refused("HASH", page("Home")))
+
+    def test_a_refused_key_is_not_sent(self):
         import types
         import camwalk
-
-        class Booth:
-            def __init__(self, name, value):
-                self.sent = []
-                self.r = types.SimpleNamespace(ui=lambda: dict(rows=[dict(name="Write a message", value=">", sel=False), dict(name=name, value=value, sel=True)]))
-
-            def keys(self, k):
-                self.sent.append(k)
-        b = Booth("Mark all read", "")
+        sent = []
+        ui = page("Options", ("Write a message", ">"), ("Mark all read", ""))
+        booth = types.SimpleNamespace(r=types.SimpleNamespace(ui=lambda: ui), settle=lambda: None, keys=sent.append)
         with self.assertRaises(OSError):
-            camwalk.press(b, "MENU 0 5 2 MENU:long 4 MENU")
-        self.assertEqual(b.sent, ["MENU 0 5 2 MENU:long 4"])
-        b = Booth("Contacts", ">")
-        camwalk.press(b, "MENU 0 5 2 MENU:long 3 MENU")
-        self.assertEqual(b.sent, ["MENU 0 5 2 MENU:long 3", "MENU"])
+            camwalk.press(booth, "DOWN 2")
+        self.assertEqual(sent, ["DOWN"])
 
 
 @unittest.skipIf(np is None, "needs numpy and Pillow")

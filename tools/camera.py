@@ -54,9 +54,13 @@ RESULTS = os.path.join(ROOT, "bench-results")
 CAMERA = os.environ.get("FERRITE_CAMERA", "infamy@192.168.7.162:/dev/video0")
 CAL = os.path.expanduser("~/.config/ferrite/camera.json")
 # The panel's rectangle in the 1920 x 1080 frame (w, h, x, y), with a few pixels of the bezel round it.
-CROP = (592, 696, 636, 24)
+CROP = (592, 696, 612, 24)
 # The panel's corners in that rectangle as first measured (Dec 23, 2026): where `calibrate` starts looking.
-QUAD = [[56.3, 12.96], [557.1, 20.6], [576.1, 681.1], [13.2, 672.4]]
+QUAD = [[60.5, 15.3], [560.7, 23.1], [579.8, 682.2], [17.2, 673.7]]
+
+SLOWEST = 600  # the longest exposure `calibrate` takes: dark greys show, a full blue row isn't burnt out yet
+# The focus is a little short of the sharpest (65, Dec 23, 2026): there the panel's own pixels make stripes with the
+# camera's in every filled row, 30 levels deep.
 
 
 def say(*a):
@@ -68,7 +72,7 @@ def say(*a):
 class Camera:
     """The panel's rectangle of the camera's picture, streamed: `shot()` the mean of the next whole frames."""
 
-    def __init__(self, where=CAMERA, exposure=333, gain=40, focus=65):
+    def __init__(self, where=CAMERA, exposure=500, gain=40, focus=57):
         self.host, _, self.dev = where.rpartition(":")
         self.focus, self.gain = focus, gain
         self.ctl = ["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=auto", "-o", "ControlPersist=60",
@@ -90,8 +94,8 @@ class Camera:
             raise OSError(f"camera: {r.stderr.strip() or 'no answer'}")
 
     def set_exposure(self, exposure):
-        """In the camera's 0.1 ms steps; at 30 frames a second it takes no more than 333. Everything automatic off, the white balance too (its drift would read as
-        a colour difference)."""
+        """In the camera's 0.1 ms steps (over 333 it sends fewer frames a second). Everything automatic off, the
+        white balance too: its drift would read as a colour difference."""
         self._v4l2(focus_automatic_continuous=0, auto_exposure=1, white_balance_automatic=0)
         self._v4l2(focus_absolute=self.focus, exposure_time_absolute=exposure, gain=self.gain, white_balance_temperature=5000)
         self.exposure = exposure
@@ -202,6 +206,8 @@ def live(ui, radio):
         return STRIP
     if str(ui.get("bar", {}).get("scan", "0")) == "1" and ui["screen"].get("id") in ("Scan", "Home"):
         return SCANNING
+    if ui["screen"].get("title") == "System" and ui["screen"].get("id") == "Info":
+        return [dict(box=(150, 123, 236, 142) if radio == "rt950" else (120, 134, 236, 156), why="the time since power on: each has its own")]
     return [m for m in LIVE.get(ui["screen"].get("id"), ()) if m.get("only", radio) == radio]
 
 
@@ -242,7 +248,8 @@ class Booth:
         self.radio = flavour(r)
         self.port_sim = port_sim  # the simulator standing in for the radio (its panel instead of photos)
         self.quad = cal and cal["quad"]
-        self.look = cal and camlook.Look(**cal["look"])
+        self.rim = cal and rim_map(cal["rim"])
+        self.look = cal and camlook.Looks(**cal["look"])
         self.results, self.steps, self.base, self.pairs = [], [], [], []
         os.makedirs(os.path.join(out, "shots"), exist_ok=True)
         self.flash = twin.read_flash(r, log=log)
@@ -371,6 +378,7 @@ class Booth:
         first = self.settle()
         m = re.match(r'screen (\S+) "([^"]*)"(?: title="([^"]*)")?', first)
         res["screen"], res["title"] = (m.group(1), m.group(3) or m.group(2)) if m else ("?", "")
+        res["theme"] = (re.findall(r" theme=(\d+)", first) or ["0"])[0]
         if " dark=1" in first:
             return dict(res, result="skipped", why="the radio's screen is dark")
         w1 = self.world(first + self.r.ui_text(4))
@@ -408,10 +416,10 @@ class Booth:
             panel, seen, noise = camlook.rgb565(seen_px), want, 0.5
         else:
             dx, dy = camlook.nudge(photo, self.quad, want)
-            panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), self.look.draw(want), self.look.noise
+            panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), self.look.draw(want, res["theme"]), self.look.noise
             res["nudge"] = [dx, dy]
         self.pairs.append((res, panel.astype(np.float32), want.astype(np.float32), masks))
-        self._judge(res, camlook.compare(panel, seen, noise, masks))
+        self._judge(res, camlook.compare(panel, seen, noise, masks, self.rim))
         return self._pictures(res, want, panel, seen, self.heat)
 
     def _judge(self, res, c):
@@ -438,12 +446,12 @@ class Booth:
         if self.port_sim or len(pairs) < 20:
             return
         noise = self.look.noise
-        self.look = camlook.Look().fit([(p, w) for _, p, w, _ in pairs], most=240 * len(pairs) + 24000)
+        self.look = camlook.Looks().fit([(p, w, r["theme"]) for r, p, w, _ in pairs])
         self.look.noise = noise
-        self.log(f"the camera's look over {len(pairs)} screens: left {self.look.left:.1f} levels, blur {self.look.blur_px}")
+        self.log(f"the camera's look over {len(pairs)} screens: left {self.look.left:.1f} levels")
         for res, panel, want, masks in pairs:
-            was, seen = res["result"], self.look.draw(want)
-            self._judge(res, camlook.compare(panel, seen, noise, masks))
+            was, seen = res["result"], self.look.draw(want, res["theme"])
+            self._judge(res, camlook.compare(panel, seen, noise, masks, self.rim))
             self._pictures(res, want, panel, seen, self.heat)
             if res["result"] != was:
                 self.log(f"  [{res['result']:7s}] {res['name']} (was {was}){': ' + res['why'] if res['why'] else ''}")
@@ -465,7 +473,7 @@ class Booth:
         """results.json, the report and the replay folder."""
         self.refit()
         if self.look is not None:
-            info = dict(info, straight=self.look.straight(), look_left=getattr(self.look, "left", None))
+            info = dict(info, rim=int(self.rim.sum()) if self.rim is not None else 0, straight=self.look.straight(), look_left=getattr(self.look, "left", None))
         slim = [{k: v for k, v in r.items() if k not in ("world",)} for r in self.results]
         with open(os.path.join(self.out, "results.json"), "w") as f:
             json.dump(dict(info, counts=counts(self.results), screens=slim), f, indent=1, default=float)
@@ -570,7 +578,12 @@ def save(img, path):
 
 # ---- Calibration ----
 
-CAL_SCREENS = ("BACK:long", "MENU", "BACK:long MENU 0", "BACK:long MENU 0 7", "BACK:long HASH")
+CAL_SCREENS = ["BACK:long", "MENU 0", "BACK:long MENU 0 1", "BACK:long MENU 0 7", "DOWN DOWN", "DOWN DOWN", "DOWN DOWN", "DOWN DOWN",
+               "BACK:long MENU 0 9 8", "RIGHT", "BACK:long HASH", "HASH", "BACK:long MENU", "DOWN DOWN DOWN", "DOWN DOWN DOWN", "BACK:long"]
+
+
+def rim_map(s):
+    return np.unpackbits(np.frombuffer(base64.b64decode(s), np.uint8)).reshape(camlook.H, camlook.W).astype(bool)
 
 
 def calibrate(booth, log=say):
@@ -589,11 +602,11 @@ def calibrate(booth, log=say):
         if 205 <= top <= 240:
             break
         by = 1.6 if top < 120 else 0.6 if top > 252 else (222 / top) ** 2
-        if by > 1 and cam.exposure >= 333 or by < 1 and cam.gain > 40:
+        if by > 1 and cam.exposure >= SLOWEST or by < 1 and cam.gain > 40:
             cam.gain = int(min(160, max(40, cam.gain * by)))
-            cam.set_exposure(333)
+            cam.set_exposure(SLOWEST)
         else:
-            cam.set_exposure(int(min(333, max(80, cam.exposure * by))))
+            cam.set_exposure(int(min(SLOWEST, max(80, cam.exposure * by))))
         time.sleep(0.5)
     quad, s = camlook.fit_quad(cam.shot(n=8), quad, want, log)
     log(f"  the panel's corners: {[[round(v, 1) for v in c] for c in quad]}, {s:.3f}")
@@ -610,13 +623,27 @@ def calibrate(booth, log=say):
         at = camlook.nudge(one, quad, want)
         p, q = camlook.warp(one, quad, *at), camlook.warp(two, quad, *at)
         noise.append(np.abs(p - q).mean() * 1.2533)
-        pairs.append((p, want))
+        pairs.append((p, want, "0"))
     booth.home()
-    look = camlook.Look().fit(pairs)
+    # what the radio's front hides of the panel's edge: from a white screen
+    was = booth.cmd("get 0 7 1 1").split(": ", 1)[1].replace(" (not the default)", "").strip()
+    booth.cmd("set 0 7 1 1 Daylight")
+    booth.keys("MENU 0 7")
+    time.sleep(0.5)
+    booth.world(booth.settle())
+    time.sleep(0.2)
+    rim = camlook.under_rim(camlook.warp(cam.shot(), quad), camlook.rgb565(booth.sim.frame()[0]))
+    booth.home()
+    booth.cmd(f"set 0 7 1 1 {was}")
+    if rim.mean() > 0.04:
+        raise SystemExit(f"{100 * rim.mean():.0f} % of the panel is hidden from the camera: aim it again")
+    log(f"  under the radio's rim: {int(rim.sum())} of {rim.size} pixels, rows {np.nonzero(rim.any(1))[0].tolist()}")
+    booth.rim = rim
+    look = camlook.Looks().fit(pairs)
     look.noise = float(max(1.0, np.mean(noise)))
-    log(f"  the look: blur {look.blur_px} px, left {look.left:.1f} levels, noise {look.noise:.1f}")
+    log(f"  the look: left {look.left:.1f} levels, noise {look.noise:.1f}")
     booth.quad, booth.look = quad, look
-    return dict(quad=quad, look=look.dump(), exposure=cam.exposure, focus=cam.focus, gain=cam.gain, crop=CROP,
+    return dict(quad=quad, rim=base64.b64encode(np.packbits(rim).tobytes()).decode(), look=look.dump(), exposure=cam.exposure, focus=cam.focus, gain=cam.gain, crop=CROP,
                 at=datetime.datetime.now().isoformat(timespec="seconds"), score=s, left=look.left)
 
 
@@ -660,6 +687,8 @@ def report(folder):
     out.append("<h2>Masked places</h2>" + ("<table><tr><th>screen<th>x0, y0, x1, y1<th>why<th>screens</tr>" + "".join(
         f"<tr><td>{e(a)}<td>{e(b)}<td>{e(w)}<td>{len(set(n))}</tr>" for (a, b, w), n in sorted(used.items())) + "</table>"
         if used else "<p>None.</p>"))
+    if d.get("rim"):
+        out.append(f"<p>{d['rim']} of 76800 pixels at the panel's edge are under the radio's rim, out of the camera's sight: not compared.</p>")
     for r in sorted(d["screens"], key=lambda r: order[r["result"]]):
         p = os.path.join(folder, "shots", r.get("files", "none"))
         notes = [f"mask: {tuple(m['box'])}, {m['why']}" for m in r.get("masks", [])]
@@ -739,6 +768,7 @@ class Rig:
             import uitest
             self.port = fl.resolve_port(a.port)
             self.r = uitest.Radio(self.port)
+            twin.set_clock(self.r)
         self.radio = flavour(self.r)
         info = self.r.link.ok(fl.INFO)
         self.info = dict(label=f"{'Ferrite XL ' if self.radio == 'rt950xl' else 'Ferrite '}{fl.text(info)[0]} {self.r.build}, "
@@ -749,7 +779,7 @@ class Rig:
             with open(CAL) as f:
                 cal = json.load(f)
         self.out = out or os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_{self.radio}_{self.r.build}".replace("+", "-"))
-        cam = NoCamera() if self.stand_in else Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera()
+        cam = NoCamera() if self.stand_in else Camera(exposure=cal["exposure"], gain=cal["gain"], focus=cal["focus"]) if cal else Camera()
         self.booth = Booth(self.r, twin_exe(self.r, self.radio, self.info["commit"]), cam, cal, self.out, port_sim=self.stand_in)
 
     def close(self):
@@ -775,7 +805,8 @@ def for_tests(r, radio, out=None, log=say):
         return Booth(r, twin_exe(r, radio), NoCamera(), None, out, log=log, port_sim=STAND_IN)
     if sim:
         raise SystemExit("--camera photographs a radio's screen: camera.py walk --port sim checks the tool itself")
-    booth = Booth(r, twin_exe(r, radio), Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera(), cal, out, log=log)
+    twin.set_clock(r)
+    booth = Booth(r, twin_exe(r, radio), Camera(exposure=cal["exposure"], gain=cal["gain"], focus=cal["focus"]) if cal else Camera(), cal, out, log=log)
     if cal is None:
         calibrate(booth)
     return booth

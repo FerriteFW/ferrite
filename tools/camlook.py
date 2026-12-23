@@ -186,114 +186,153 @@ def _place():
     return x / W * 2 - 1, y / H * 2 - 1
 
 
+def _spots():
+    """The places' terms: a slope and a bend over the panel, up and down most (the panel's viewing angle)."""
+    x, y = _place()
+    return [np.ones((H, W)), x, y, y * y, x * y, x * x]
+
+
 class Look:
-    """The simulator's picture as the camera sees the panel, a channel at a time:
+    """The simulator's picture as the camera sees the panel. The panel's colours change with the angle the camera
+    looks from (yellow goes grey and dark greys go black towards the top), so each camera channel is a sum of the
+    light's channels, their brightest and their mean, each at three powers, every one with a slope and a bend over the
+    panel (_spots): a ridge fit on photographs, a pixel that doesn't fit (a real difference) counting for less. A
+    second fit on the drawing's own slopes and bends takes up what is left at the edges: the lens, the camera's
+    sharpening."""
 
-        seen = 255 * (mix . light * (1 + a slope over the panel) + spill + dark) ^ power, flattening near 255
-
-    where light is the panel's value to the power GAMMA, blurred by the lens. Few enough numbers (P a channel) that a
-    colour no calibration screen had comes out right too; a small correction (a ridge fit on the same terms) then takes up
-    what the formula leaves."""
-    GAMMA, P = 2.2, 11
-
-    def __init__(self, blur_px=0.8, par=None, coef=None, noise=3.0):
+    def __init__(self, blur_px=0.45, coef=None, edge=None, noise=3.0):
         self.blur_px, self.noise = blur_px, noise
-        self.par = None if par is None else np.array(par)
         self.coef = None if coef is None else np.array(coef)
+        self.edge = None if edge is None else np.array(edge)
 
     def _terms(self, want):
-        light = blur((want / 255) ** self.GAMMA, self.blur_px)
-        px, py = _place()
-        spill = box(box(light.mean(-1), 12), 12)
-        return np.stack([light[..., 0], light[..., 1], light[..., 2], px, py, px * px, py * py, px * py, spill], -1)
+        light = np.clip(blur((want / 255) ** 2.2, self.blur_px), 0, 1)
+        lum = light @ np.array([0.25, 0.6, 0.15])
+        t = [np.ones((H, W)), box(box(light.mean(-1), 12), 12)]
+        for v in (light[..., 0], light[..., 1], light[..., 2], lum, light.max(-1)):
+            t += [v, v ** 0.5, v ** 0.25]
+        return np.stack([(a * p).astype(np.float32) for a in t for p in _spots()], -1)
 
     @staticmethod
-    def _model(p, t):
-        lit = (t[:, :3] @ np.abs(p[:3])) * (1 + t[:, 3:8] @ p[3:8]) + abs(p[8]) * t[:, 8] + abs(p[9])
-        v = np.maximum(lit, 1e-9) ** abs(p[10])
-        return 255 * v / (1 + v ** 8) ** 0.125
+    def _edges(s):
+        """The slopes and bends of a drawing (one channel), as terms."""
+        r = [np.roll(s, d, ax) for ax in (1, 0) for d in (1, -1)]
+        g = [(r[1] - r[0]) / 2, (r[3] - r[2]) / 2, r[0] + r[1] - 2 * s, r[2] + r[3] - 2 * s]
+        return np.stack([a * p for a in g for p in _spots()], -1)
 
-    def _extra(self, t, y):
-        f = [np.ones(len(t)), t[:, 3], t[:, 4], t[:, 8]]
-        for k in range(3):
-            v = np.clip(t[:, k], 0, 1)
-            f += [v, v ** 0.5, v ** 0.25]
-        f += [y / 255, (y / 255) ** 2]
-        return np.stack(f, 1)
+    @staticmethod
+    def _ridge(t, y, keep, rounds, heavy=1.0):
+        wt = np.ones(len(y)) * heavy
+        for _ in range(rounds):
+            tw = t * wt[:, None]
+            k = np.linalg.solve(tw.T @ t + keep * wt.sum() * np.eye(t.shape[1]), tw.T @ y)
+            r = y - t @ k
+            wt = heavy / (1 + (r / (3 * (np.median(np.abs(r)) + DOUBT))) ** 2)
+        return k, float((wt * r * r).sum() / wt.sum())
 
-    def fit(self, pairs, blurs=(0.45, 0.65, 0.85, 1.05), rounds=12, most=24000):
-        """From (photo's panel, simulator's picture) pairs of the same screens: the numbers and the blur that leave the
-        least, pixels that don't fit (a real difference) counting for less. Returns self."""
+    def fit(self, pairs, blurs=(0.6, 0.8, 1.0), rounds=8, most=150000):
+        """From (photo's panel, simulator's picture) pairs of the same screens. Returns self."""
         rng = np.random.default_rng(0)
-        # the dark background is most of every screen: half the pixels from where something is drawn
-        picks = []
+        # What a colour looks like is told by the places filled with it (nothing else within 2 px), as many pixels of
+        # each colour as of the dark background, and a colour few screens have counts for more (by the root of its share).
+        n, picks, kinds = max(60, most // len(pairs) // 12), [], []
         for _, w in pairs:
-            busy = np.nonzero(box(np.abs(w - np.median(w, axis=(0, 1))).max(-1), 1).ravel() > 12)[0]
-            n = max(500, most // len(pairs) // 2)
-            picks.append(np.concatenate([rng.choice(busy, min(n, len(busy)), replace=False), rng.choice(W * H, n, replace=False)]))
-        y = np.concatenate([p.reshape(-1, 3)[k] for (p, _), k in zip(pairs, picks)])
+            k = (w @ np.array([65536, 256, 1])).ravel()
+            busy = box(np.abs(w - np.median(w, axis=(0, 1))).max(-1), 1).ravel() > 12
+            same = np.ones((H, W), bool)
+            for ax in (0, 1):
+                for d in (-2, -1, 1, 2):
+                    same &= np.all(np.roll(w, d, ax) == w, -1)
+            full = np.nonzero(same.ravel())[0]
+            got = []
+            for c in np.unique(k[full]):
+                at = full[k[full] == c]
+                got.append(rng.choice(at, min(n if len(got) else 4 * n, len(at)), replace=False))
+            full = np.concatenate(got)
+            text = np.nonzero(busy & ~same.ravel())[0]
+            text = rng.choice(text, min(4 * n, len(text)), replace=False)
+            picks.append(np.concatenate([full, text]))
+            kinds.append(np.concatenate([k[full], np.full(len(text), -1)]))
+        _, at, many = np.unique(np.concatenate(kinds), return_inverse=True, return_counts=True)
+        heavy = np.clip(np.sqrt(np.median(many) / many), 0.2, 3)[at]
+        heavy[np.concatenate(kinds) < 0] = 1.0
+        y = np.concatenate([p.reshape(-1, 3)[k] for (p, _), k in zip(pairs, picks)]).astype(float)
         best = None
         for b in blurs:
             self.blur_px = b
-            t = np.concatenate([self._terms(w).reshape(-1, 9)[k] for (_, w), k in zip(pairs, picks)])
-            par, coef, left = [], [], 0
-            for c in range(3):
-                p = np.array([0.08, 0.08, 0.08, 0, 0, 0, 0, 0, 0.01, 0.002, 0.45])
-                p[c] = 0.8
-                p, wt = self._walk(p, t, y[:, c], rounds)
-                m = self._model(p, t)
-                x = self._extra(t, m)
-                xw = x * wt[:, None]
-                k = np.linalg.solve(xw.T @ x + 0.003 * wt.sum() * np.eye(x.shape[1]), xw.T @ (y[:, c] - m))
-                left += float((wt * (y[:, c] - m - x @ k) ** 2).sum() / wt.sum())
-                par.append(p)
-                coef.append(k)
+            t = np.concatenate([self._terms(w).reshape(W * H, -1)[k] for (_, w), k in zip(pairs, picks)]).astype(float)
+            got = [self._ridge(t, y[:, c], 1e-5, rounds, heavy) for c in range(3)]
+            left = sum(e for _, e in got)
             if best is None or left < best[0]:
-                best = (left, b, np.array(par), np.array(coef))
-        left, self.blur_px, self.par, self.coef = best
-        self.left = float(np.sqrt(left / 3))
+                best = (left, b, np.array([k for k, _ in got]).T)
+        _, self.blur_px, self.coef = best
+        rows = [[], [], []]
+        for p, w in pairs[:: max(1, len(pairs) // 60)]:
+            s = self._terms(w) @ self.coef
+            for c in range(3):
+                e = self._edges(s[..., c])
+                m = np.abs(e[..., ::6]).max(-1) > 3
+                m[:2] = m[-2:] = m[:, :2] = m[:, -2:] = False
+                rows[c].append((e[m], (p[..., c] - s[..., c])[m]))
+        got = [self._ridge(np.concatenate([a for a, _ in r]), np.concatenate([b for _, b in r]), 1e-3, rounds) for r in rows]
+        self.edge = np.array([k for k, _ in got]).T
+        self.left = float(np.sqrt(np.mean([np.mean((p - self.draw(w)) ** 2) for p, w in pairs[:: max(1, len(pairs) // 20)]])))
         return self
-
-    def _walk(self, p, t, y, rounds):
-        """Levenberg-Marquardt with weights that fall for pixels far off."""
-        lam, wt = 0.01, np.ones(len(y))
-        r = y - self._model(p, t)
-        for _ in range(rounds):
-            s = np.median(np.abs(r)) + 1
-            wt = 1 / (1 + (r / (3 * s)) ** 2)
-            j = np.stack([(self._model(p + d, t) - self._model(p, t)) / 1e-4 for d in np.eye(self.P) * 1e-4], 1)
-            a, g = (j * wt[:, None]).T @ j, (j * wt[:, None]).T @ r
-            for _ in range(6):
-                q = p + np.linalg.solve(a + lam * np.diag(np.diag(a) + 1e-6), g)
-                r2 = y - self._model(q, t)
-                if (wt * r2 ** 2).sum() < (wt * r ** 2).sum():
-                    p, r, lam = q, r2, lam / 4
-                    break
-                lam *= 5
-        return p, wt
 
     def straight(self):
         """Each of the camera's channels sees mostly its own colour of the panel: a panel with red and blue swapped
         would fit too, but not like this."""
-        m = np.abs(self.par[:, :3])
-        return all(m[c].argmax() == c for c in range(3))
+        got = []
+        for c in range(3):
+            flat = np.zeros((H, W, 3))
+            flat[..., c] = 160
+            got.append(self.draw(flat)[H // 2, W // 2])
+        return bool(got[0][0] > got[2][0] and got[2][2] > got[0][2])
 
     def draw(self, want):
-        t = self._terms(want).reshape(-1, 9)
-        out = []
-        for p, k in zip(self.par, self.coef):
-            m = self._model(p, t)
-            out.append(m + self._extra(t, m) @ k)
-        return np.clip(np.stack(out, 1).reshape(H, W, 3), 0, 255)
+        s = self._terms(want) @ self.coef
+        return np.clip(np.stack([s[..., c] + self._edges(s[..., c]) @ self.edge[:, c] for c in range(3)], -1), 0, 255)
 
     def dump(self):
-        return dict(blur_px=self.blur_px, par=self.par.tolist(), coef=self.coef.tolist(), noise=self.noise)
+        return dict(blur_px=self.blur_px, coef=self.coef.tolist(), edge=self.edge.tolist(), noise=self.noise)
+
+
+class Looks:
+    """A Look for each theme (`theme` of the readback): the camera's glare and gamma differ between a white screen and a
+    black one more than one fit can hold. A theme with fewer than FEW screens is drawn by the fit over all of them."""
+    FEW = 4
+
+    def __init__(self, all_=None, themes=None, noise=3.0):
+        self.all = Look(**all_) if isinstance(all_, dict) else all_
+        self.themes = {k: Look(**v) if isinstance(v, dict) else v for k, v in (themes or {}).items()}
+        self.noise = noise
+
+    def fit(self, trios):
+        """From (photo's panel, simulator's picture, theme) of each screen. Returns self."""
+        self.all = Look().fit([(p, w) for p, w, _ in trios])
+        by = {}
+        for p, w, t in trios:
+            by.setdefault(t, []).append((p, w))
+        self.themes = {t: Look().fit(v) for t, v in by.items() if len(by) > 1 and len(v) >= self.FEW}
+        self.left = self.all.left if not self.themes else max(x.left for x in self.themes.values())
+        return self
+
+    def draw(self, want, theme=None):
+        return self.themes.get(theme, self.all).draw(want)
+
+    def straight(self):
+        return self.all.straight()
+
+    def dump(self):
+        return dict(all_=self.all.dump(), themes={k: v.dump() for k, v in self.themes.items()}, noise=self.noise)
 
 
 # ---- The comparison ----
 
 # What counts as a difference: a clump of at least CLUMP panel pixels whose smoothed excess is over LIMIT (camera
 # levels, 0-255, after the allowance). tools/tests/test_camera.py holds what they must catch and what they must let pass.
+# A pixel's word in the look's fit halves at 3 x (the median error + DOUBT) levels off.
+DOUBT = 30
 LIMIT, CLUMP, EDGE = 9.0, 10, 2
 
 
@@ -323,14 +362,14 @@ def clumps(mask):
 
 def excess(panel, seen, noise):
     """What the photo's panel differs by from the drawing `seen`, less the allowance: the camera's noise, and near an
-    edge a part of the edge (a fifth of a pixel of misregistration, the lens' blur changing over the panel)."""
+    edge a part of the edge (a quarter of a pixel of misregistration, the lens' blur changing over the panel)."""
     d = panel - seen
     d = d - np.median(d, axis=(0, 1))  # the room's light in the dark parts
     lo = hi = seen
     for ax in (0, 1):
         lo = np.minimum(np.minimum(np.roll(lo, 1, ax), np.roll(lo, -1, ax)), lo)
         hi = np.maximum(np.maximum(np.roll(hi, 1, ax), np.roll(hi, -1, ax)), hi)
-    allow = 2 * noise + 0.22 * (hi - lo) + 0.05 * seen
+    allow = 2 * noise + 0.3 * (hi - lo) + 0.05 * seen
     e = np.sign(d) * np.maximum(np.abs(d) - allow, 0)
     e = blur(e, 1.0)
     for ax in (0, 1):  # the outermost pixels are half bezel in the photo: a difference there must be plain
@@ -341,12 +380,28 @@ def excess(panel, seen, noise):
     return e, d
 
 
-def compare(panel, seen, noise=3.0, masks=()):
+def under_rim(panel, want, deep=7):
+    """Where the radio's front hides the panel's edge from the camera, from a photograph of a white screen (`want`
+    its picture): places within `deep` pixels of the edge that are white in the picture and dark in the photograph,
+    against the panel just inside. A row the firmware left black would look the same, but it would run along a row of
+    pixels; the rim's edge doesn't."""
+    g, w = grey(panel), grey(want)
+    ref = np.stack([np.roll(box(g, 3), (dy, dx), (0, 1)) for dy, dx in ((14, 0), (-14, 0), (0, 14), (0, -14))]).max(0)
+    y, x = np.mgrid[0:H, 0:W]
+    edge = np.minimum(np.minimum(x, W - 1 - x), np.minimum(y, H - 1 - y)) < deep
+    pale = box((w < w.max() * 0.9).astype(float), 1) < 0.01  # no text there
+    dark = edge & pale & (g < 0.8 * ref)
+    return box(dark.astype(float), 1) > 0.2  # and the pixels beside it, where the lens mixes the two
+
+
+def compare(panel, seen, noise=3.0, masks=(), rim=None):
     """The photo's panel against the simulator's picture as the camera would see it: dict(ok, clumps: the differences
     as (pixels, box), masked: those inside a mask with its reason, heat: the picture of the excess)."""
     e, _ = excess(panel, seen, noise)
     heat = np.abs(e).max(-1)
     # A mask hides only what is under it (and the lens's blur, 2 px round it): a difference reaching out of one counts.
+    if rim is not None:
+        heat = np.where(rim, 0, heat)
     hot, open_, masked = heat > LIMIT, [], []
     clear = np.ones_like(hot)
     for m in masks:

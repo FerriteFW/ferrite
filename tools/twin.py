@@ -162,12 +162,18 @@ def radio_clock(r):
         return None
 
 
+def set_clock(r):
+    """The radio's clock set to the computer's (LINK-65): a restart loses it, and the satellite pages need one."""
+    if radio_clock(r) is None:
+        r._ok(fl.CLOCK, struct.pack("<I", int(time.time())))
+
+
 def save(folder, flash, info, screens):
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "flash.bin"), "wb") as f:
         f.write(flash)
     with open(os.path.join(folder, "replay.json"), "w") as f:
-        json.dump(dict(info, screens=screens), f, indent=1)
+        json.dump(dict(info, screens=screens), f, indent=1, default=float)
 
 
 def load(folder):

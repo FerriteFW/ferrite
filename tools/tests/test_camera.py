@@ -44,9 +44,11 @@ class Camera(unittest.TestCase):
     def setUpClass(cls):
         cls.names = ["home", "d1-quick", "d2-more", "d3-settings-group", "d6-status"]
         cls.want = {n: screen(n) for n in cls.names}
+        cls.fits = [np.asarray(Image.open(f).convert("RGB").resize((cl.W, cl.H), 0)).astype(float)
+                    for f in sorted(glob.glob(os.path.join(GOLDEN, "*.png")))[::4][:30]]
         guess = [[x + dx, y + dy] for (x, y), (dx, dy) in zip(QUAD, ((9, -7), (-8, 6), (7, 8), (-6, -9)))]
         cls.quad, cls.score = cl.fit_quad(photograph(cls.want["home"]), guess, cls.want["home"])
-        pairs = [(cl.warp(photograph(w, seed=i), cls.quad), w) for i, w in enumerate(cls.want.values())]
+        pairs = [(cl.warp(photograph(w, seed=i), cls.quad), w) for i, w in enumerate(cls.fits + list(cls.want.values()))]
         cls.look = cl.Look().fit(pairs)
 
     def compare(self, shown, want, masks=(), **how):
@@ -87,8 +89,8 @@ class Camera(unittest.TestCase):
     def test_swapped_colours_are_told(self):
         """Red and blue the wrong way round on the panel (the ST7789's MADCTL BGR bit) can't pass as the camera's look."""
         self.assertTrue(self.look.straight())
-        pairs = [(cl.warp(photograph(w[..., ::-1]), self.quad), w) for w in self.want.values()]
-        self.assertFalse(cl.Look().fit(pairs, blurs=(0.65,)).straight())
+        pairs = [(cl.warp(photograph(w[..., ::-1]), self.quad), w) for w in self.fits]
+        self.assertFalse(cl.Look().fit(pairs, blurs=(0.8,)).straight())
 
     def test_a_mask_says_why(self):
         w = self.want["home"]

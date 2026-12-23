@@ -78,7 +78,20 @@ pub struct Twin {
     /// The readback's lines about the device, applied over the simulator's own at every step.
     lines: Vec<String>,
     pub slots: [Option<Heard>; 3],
+    /// Short wave's level (dBm) and SNR, as its page's `signal` said them (HF-15).
+    pub hf: Option<(i16, Option<u8>)>,
     pub dry: bool,
+}
+
+/// A short-wave reading ("S5  SNR 12", "S9+40"): the lowest level it stands for, and the SNR.
+fn hf(signal: &str) -> Option<(i16, Option<u8>)> {
+    let mut words = signal.split_whitespace();
+    let s = words.next()?.strip_prefix('S')?;
+    let dbm = match s.split_once('+') {
+        Some((_, over)) => -73 + over.parse::<i16>().ok()?,
+        None => (-127 + 6 * s.parse::<i16>().ok()?).min(-73),
+    };
+    Some((dbm, words.nth(1).and_then(|n| n.parse().ok())))
 }
 
 /// The level a card's reading stands for: the readback says the meter's segments and the S-units (or dBm), so any
@@ -100,6 +113,11 @@ impl Twin {
                     let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
                     if let Some(rssi) = level(m, s) {
                         self.slots[i as usize] = Some(Heard { rssi, open: words.num::<u8>("rx") == Some(1) });
+                    }
+                }
+                "hf" => {
+                    if let Some(h) = words.get("signal").and_then(hf) {
+                        self.hf = Some(h);
                     }
                 }
                 "firmware" | "mcu" | "flash" | "cal" | "chips" | "power" | "gps" | "restart" | "bar" => {
@@ -212,6 +230,10 @@ impl Twin {
                 (s.rssi, s.rssi_raw, s.squelch_open, s.carrier) = (h.rssi, h.rssi, h.open, h.open);
             }
         }
+        if let (ferrite_core::msg::ModeLive::Hf { rssi, snr, .. }, Some((dbm, n))) = (&mut live.mode, self.hf) {
+            *rssi = dbm;
+            *snr = n.unwrap_or(*snr);
+        }
     }
 }
 
@@ -260,6 +282,12 @@ mod tests {
         t.live(&mut l);
         assert_eq!((w::meter_level(l.slots[0].rssi), l.slots[0].squelch_open), (13, true));
         assert_eq!((l.slots[1].rssi, l.slots[1].squelch_open), (-121, false));
+        // short wave's page, its reading at the start of the S unit
+        assert_eq!([hf("S0  SNR 0"), hf("S5  SNR 12"), hf("S9"), hf("S9+40  SNR 45")], [Some((-127, Some(0))), Some((-97, Some(12))), Some((-73, None)), Some((-33, Some(45)))]);
+        t.read("hf freq=9.58000 band=\"31 m\" signal=\"S5  SNR 12\" entry=\"\" tx=0 seek=0");
+        l.mode = ferrite_core::msg::ModeLive::Hf { freq: 958_000, rssi: -20, snr: 1, si4732: true, loading: 255 };
+        t.live(&mut l);
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { rssi: -97, snr: 12, .. }));
         // a later readback replaces what it says and leaves the rest
         t.read("power mv=8000 pct=99 low=0 cutoff=0 spkmic=0");
         t.device(&mut d);

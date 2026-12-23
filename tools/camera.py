@@ -405,6 +405,20 @@ class Booth:
         if notes:
             self.log(f"the simulator isn't level with the radio: {'; '.join(notes)[:300]}")
 
+    def scan_ended(self):
+        """Each radio's scan stops where it is: the simulator's slots on the frequencies the radio's stopped at. Only
+        after a scan: any other difference in tuning is a fault to show."""
+        import uitest
+        self.scanned = False
+        for s in "ABC":
+            w, h = (uitest.slot_fields(r.cmd(f"slot {s}").strip()) for r in (self.r, self.sim.r))
+            if w["ch"] is None and h["ch"] is None and w["freq"] != h["freq"]:
+                line = f"slot {s} vfo {w['freq']} {w['mode'].lower()} {w['power']}"
+                self.steps.append(["cmd", line, time.time()])
+                self.sim.r.cmd(line)
+
+    scanned = False
+
     def resync(self):
         """After the two went apart: the radio's flash read again (what changed), a new simulator on it."""
         self.flash = twin.read_flash(self.r, self.flash)
@@ -497,6 +511,10 @@ class Booth:
     def _shoot(self, name, what, masks):
         res = dict(name=name, what=what, steps=list(self.steps), at=time.time(), why="")
         first = self.settle()
+        now = re.search(r"^bar .* scan=1", first, re.M) is not None
+        if self.scanned and not now:
+            self.scan_ended()
+        self.scanned = now
         m = re.match(r'screen (\S+) "([^"]*)"(?: title="([^"]*)")?', first)
         res["screen"], res["title"] = (m.group(1), m.group(3) or m.group(2)) if m else ("?", "")
         res["theme"] = (re.findall(r" theme=(\d+)", first) or ["0"])[0]
@@ -643,6 +661,7 @@ class Watched:
             b.log(f"  {test}: the simulator couldn't be put level: {e}")
 
     def seen(self, u):
+        self.booth.scanned |= str(u.bar.get("scan")) == "1"
         if self.shooting or u.state.get("keyed", "-") != "-":
             return
         bar = {k: v for k, v in u.bar.items() if k in ("lock", "scan", "watch", "lpm", "vox", "sat")}

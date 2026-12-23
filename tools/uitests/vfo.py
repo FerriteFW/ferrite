@@ -324,6 +324,8 @@ def band_follows_the_frequency(t):
     region = t.get("0 9 4")
     wide = region in ("United States", "USA", "Canada", "Latin America", "Americas", "Australia", "New Zealand", "US", "AU", "NZ")
     for f, band, mode in BAND_CASES:
+        if not t.sim:  # a used radio brings back the band's last mode (VFO-1.1): its default is the simulator's to show
+            t.cmd(f"slot A vfo {f} {(mode if mode in ('AM', 'NAM') or wide else 'NFM').lower()}")
         t.cmd(f"slot A vfo {f}")
         u = t.ui()
         a = u.active

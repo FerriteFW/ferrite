@@ -69,6 +69,7 @@ def broadcast_ignores_watch_and_drops_relay_slots(t):
     try:
         t.cmd("slot A vfo 98.1")
         t.cmd("slot B vfo 28.4")
+        t.cmd("slot C sql 9")  # C with its squelch open would have the speaker (BCR-24)
         t.set("0 1 1", "Off")
         # A slot heard just before has the speaker for 2 s more (BCR-24): wait for the broadcast to play.
         u = t.wait(lambda u: u.cards["A"]["state"] == "WFM", timeout=5, what="watch off: A plays")

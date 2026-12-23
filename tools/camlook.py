@@ -299,7 +299,7 @@ class Look:
         self.left = float(np.sqrt(np.mean([np.mean((p - self.draw(w)) ** 2) for p, w in pairs[:: max(1, len(pairs) // 20)]])))
         return self
 
-    def _tints(self, pairs, most=48):
+    def _tints(self, pairs, most=72):
         """What the formula gets wrong of the theme's own colours (a yellow dot, a purple badge: too few pixels to bend
         it): per colour an offset and how it changes over the panel, from all the screens that have it. One screen with that
         colour wrong stands out from the others; a colour wrong everywhere would be taken in: `bent()` names those."""
@@ -307,7 +307,7 @@ class Look:
         for _, w in pairs:
             for c, n in zip(*np.unique(_colours(w), return_counts=True)):
                 if n >= 12:
-                    share[int(c)] = share.get(int(c), 0) + min(int(n), 200)
+                    share[int(c)] = share.get(int(c), 0) + min(int(n), 200) + (5000 if n > 600 else 0)  # (a fill anywhere first)
         top = sorted(share, key=lambda c: -share[c])[:most]
         at_ = _spread()
         for p, w in pairs:

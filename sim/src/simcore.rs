@@ -718,6 +718,9 @@ impl SimCore {
             (dev.clock_min, dev.utc) = (Some(min), utc);
             if let Some(t) = &self.twin {
                 t.device(dev);
+                if let Some(r) = &t.recent {
+                    app.set_recent(r.iter().map(String::as_str));
+                }
             }
             // As the firmware's UI task: Low Power Mode's Auto (PWR-24.3) gets the battery once there is a reading.
             if dev.battery_mv != 0 {

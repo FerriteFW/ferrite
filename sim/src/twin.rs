@@ -7,6 +7,7 @@
 //! What the readback doesn't say stays the simulator's: the band scope's levels over the radio's noise floor, the microphone's level, a scan's
 //! position at a moment.
 
+use ferrite_core::gpspower::GpsPhase;
 use ferrite_core::msg::{CalFault, CalState, Device, GpsState, LiveAll};
 use ferrite_ui::widgets as w;
 
@@ -85,6 +86,27 @@ pub struct Twin {
     active: usize,
     /// The band scope's noise floor (dBm), as its scale said it (SCOPE-15).
     floor: Option<i16>,
+    /// The broadcast on a slot, as its card said it (BCR-26, BCR-24).
+    fm: Option<Fm>,
+    /// More's Recent row, as read (its settings' labels).
+    pub recent: Option<Vec<String>>,
+    /// The GPS module's sleep (GPS-26), as the Status page drew it.
+    gps_sleep: Option<u16>,
+    /// The bar's battery still at its dashes (SBAR-9.3).
+    settling: bool,
+    /// Each card's kind of programme and its state, for its broadcast line.
+    cards: [(String, String); 3],
+}
+
+/// A broadcast as heard by the radio.
+#[derive(Clone, Debug, Default)]
+struct Fm {
+    text: String,
+    stereo: bool,
+    dbuv: u8,
+    snr: u8,
+    pty: u8,
+    heard: bool,
 }
 
 /// A short-wave reading ("S5  SNR 12", "S9+40"): the lowest level it stands for, and the SNR.
@@ -115,9 +137,32 @@ impl Twin {
                 "card" => {
                     let Some(i) = line.as_bytes().get(5).and_then(|c| (*c).checked_sub(b'A')).filter(|i| *i < 3) else { continue };
                     let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
+                    let kind = words.get("head").and_then(|h| h.rsplit(" \u{b7} ").next()).unwrap_or_default();
+                    self.cards[i as usize] = (kind.into(), words.get("state").unwrap_or_default().into());
                     if let Some(rssi) = level(m, s) {
                         self.slots[i as usize] = Some(Heard { rssi, open: words.num::<u8>("rx") == Some(1) });
                     }
+                }
+                "bcast" => {
+                    let Some(i) = line.as_bytes().get(6).and_then(|c| (*c).checked_sub(b'A')).filter(|i| *i < 3) else { continue };
+                    let (kind, state) = &self.cards[i as usize];
+                    let text = line.split('"').nth(1).unwrap_or_default();
+                    if text.starts_with("Broadcast plays on") {
+                        continue; // another slot has it: its own line says what is heard
+                    }
+                    self.fm = Some(Fm {
+                        text: text.into(),
+                        stereo: words.num::<u8>("stereo") == Some(1),
+                        dbuv: words.num("dbuv").unwrap_or(0),
+                        snr: words.num("snr").unwrap_or(0),
+                        pty: (1..32).find(|&p| ferrite_app::bcast::pty_name(p, None) == kind).unwrap_or(0),
+                        heard: state != "muted",
+                    });
+                }
+                "recent" => self.recent = Some(line.split('"').skip(1).step_by(2).map(String::from).collect()),
+                "screen" => {
+                    // what only a drawn text says is told again by this readback's own, or is over
+                    (self.settling, self.gps_sleep) = (false, self.gps_sleep.filter(|_| !line.starts_with("screen Status ")));
                 }
                 "state" => self.active = words.one_of("active", "A B C").unwrap_or(self.active),
                 "fox" => {
@@ -130,6 +175,8 @@ impl Twin {
                     let lo = words.get("scale").and_then(|v| v.split('/').next()).and_then(|v| v.parse::<i16>().ok());
                     self.floor = lo.filter(|_| words.num::<u8>("manual") == Some(0)).or(self.floor);
                 }
+                "t" if line.split(' ').any(|w| w.ends_with(",\"--\"") && w.split(',').nth(1).and_then(|y| y.parse::<u8>().ok()).is_some_and(|y| y < 18)) => self.settling = true,
+                "t" if line.contains("\"Sleep ") => self.gps_sleep = line.split("\"Sleep ").nth(1).and_then(|r| r.split(' ').next()?.parse().ok()),
                 "squelch" | "tsearch" | "t" => {
                     // (the squelch editor over a menu says its level only in what it draws: "Noise S5 · audio opens")
                     let drawn = || line.split("\"Noise ").nth(1).filter(|_| kind == "t").and_then(|r| r.split(' ').next());
@@ -215,10 +262,12 @@ impl Twin {
                     l.flag("low", &mut d.battery_low);
                     l.flag("cutoff", &mut d.battery_cutoff);
                     l.flag("spkmic", &mut d.spkmic);
+                    d.battery_settling = self.settling;
                 }
                 "gps" => {
                     if let Some(i) = l.one_of("state", "off searching fix") {
                         d.gps = [GpsState::Off, GpsState::Searching, GpsState::Fix][i];
+                        d.gps_phase = self.gps_sleep.filter(|_| i > 0).map_or([GpsPhase::Off, GpsPhase::Searching, GpsPhase::Running][i], GpsPhase::Standby);
                     }
                     l.put("sats", &mut d.sats);
                     l.flag("bt", &mut d.bt);
@@ -259,6 +308,13 @@ impl Twin {
         if let (ferrite_core::msg::ModeLive::Hf { rssi, snr, .. }, Some((dbm, n))) = (&mut live.mode, self.hf) {
             *rssi = dbm;
             *snr = n.unwrap_or(*snr);
+        }
+        if let (ferrite_core::msg::ModeLive::Fm { ps, rt, rssi, snr, stereo, pty, heard, .. }, Some(f)) = (&mut live.mode, &self.fm) {
+            // a name (8 at most) or radio text, whichever the card shows (BCR-30)
+            (*ps, *rt) = ([b' '; 8], [0; 64]);
+            let t = f.text.as_bytes();
+            if t.len() <= 8 { ps[..t.len()].copy_from_slice(t) } else { rt[..t.len().min(64)].copy_from_slice(&t[..t.len().min(64)]) }
+            (*rssi, *snr, *stereo, *pty, *heard) = (f.dbuv, f.snr, f.stereo, f.pty, f.heard);
         }
         if let (ferrite_core::msg::ModeLive::Scope { bars, .. }, Some(lo)) = (&mut live.mode, self.floor) {
             // the simulator's own band, its quietest point at the radio's floor
@@ -337,6 +393,23 @@ mod tests {
         t.live(&mut l);
         assert_eq!(l.slots[1].rssi, -91);
         assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Scope { bars: [71, 64, 0, 121, ..], .. }));
+        // a broadcast on slot A: what the radio hears of it, none of the simulator's stations
+        t.read("card A active=1 head=\"VFO \u{b7} Jazz\" state=\"muted\" s=\"\" meter=0 rx=0 scan=0 kind=bcast\nbcast A \"JAZZ FM\" stereo=0 dbuv=9 snr=3\nbcast B \"Broadcast plays on A\" stereo=1 dbuv=0 snr=0");
+        l.mode = ferrite_core::msg::ModeLive::Fm { freq: 9810, ps: [b'x'; 8], rt: [b'y'; 64], rssi: 60, snr: 30, stereo: true, pty: 3, heard: true };
+        t.live(&mut l);
+        let ferrite_core::msg::ModeLive::Fm { ps, rt, rssi: 9, snr: 3, stereo: false, pty, heard: false, .. } = l.mode else { panic!("{:?}", l.mode) };
+        assert_eq!((&ps, rt[0], ferrite_app::bcast::pty_name(pty, None)), (b"JAZZ FM ", 0, "Jazz"));
+        // the module's sleep, as the Status page draws it; More's recent settings
+        t.read("t 8,187,40,13,0,9d15,-,\"GPS\" 155,187,77,13,0,9d15,-,\"Sleep 333 s\"\nrecent \"Watch\" \"Squelch\"");
+        t.device(&mut d);
+        assert_eq!((d.gps_phase, t.recent.clone().unwrap()), (GpsPhase::Standby(333), vec!["Watch".to_string(), "Squelch".into()]));
+        // just started: dashes for the battery until its reading settles, then the number again
+        t.read("screen Info \"About\" title=\"\"\nt 0,18,240,1,2966 209,3,16,13,1,9d15,-,\"--\"");
+        t.device(&mut d);
+        assert!(d.battery_settling);
+        t.read("screen Info \"About\" title=\"\"");
+        t.device(&mut d);
+        assert!(!d.battery_settling);
         // a later readback replaces what it says and leaves the rest
         t.read("power mv=8000 pct=99 low=0 cutoff=0 spkmic=0");
         t.device(&mut d);

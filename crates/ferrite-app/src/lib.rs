@@ -2523,6 +2523,16 @@ impl App {
         }
     }
 
+    /// The settings last changed, newest first (More's Recent row), by their labels: the simulator's beside a radio
+    /// (its readback's `recent` line), whose own may be older than it.
+    pub fn set_recent<'a>(&mut self, labels: impl Iterator<Item = &'a str>) {
+        self.recent = [None; 3];
+        let items = slot::QUICK.iter().chain(&slot::GRID);
+        for (r, l) in self.recent.iter_mut().zip(labels) {
+            *r = items.clone().find(|i| i.label() == l).copied();
+        }
+    }
+
     /// # on a setting: back to its default (MENU-18).
     fn reset(&mut self, item: Item) {
         let cur = match item {

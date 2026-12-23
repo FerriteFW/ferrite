@@ -270,6 +270,14 @@ def several(f, items):
         yield from pool.map(f, items)
 
 
+# Screens the camera's look fits less well, with what more is let pass (levels of 255), and why.
+LOOSE = {"Sstv": (10, "a picture's own colours and shades: the camera's look is learnt from the menus' few")}
+
+
+def loose(res):
+    return LOOSE.get(res.get("screen"), (0, ""))[0] / 2  # (compare allows twice the noise)
+
+
 def judge_all(pairs, rim, noise, pictures, log):
     """Every screen of a run, (its result, the photo's panel, the simulator's picture, the masks), judged by a look
     fitted on all of them. Returns the look and what the comparison catches (caught())."""
@@ -281,7 +289,7 @@ def judge_all(pairs, rim, noise, pictures, log):
     def one(pair):
         res, panel, want, masks = pair
         seen = look.draw(want, res["theme"])
-        return seen, camlook.compare(panel, seen, noise, masks, rim)
+        return seen, camlook.compare(panel, seen, noise + loose(res), masks, rim)
     for (res, panel, want, masks), (seen, c) in zip(pairs, several(one, pairs)):
         was = res["result"]
         verdict(res, c)
@@ -317,8 +325,8 @@ def caught(pairs, look, rim):
             change(s)
             if np.abs(s - want).max() < 20:
                 continue
-            faults.append((what, s, res["theme"], panel, masks))
-    for what, seen in several(lambda f: (f[0], not camlook.compare(f[3], look.draw(f[1], f[2]), look.noise, f[4], rim)["ok"]), faults):
+            faults.append((what, s, res["theme"], panel, masks, look.noise + loose(res)))
+    for what, seen in several(lambda f: (f[0], not camlook.compare(f[3], look.draw(f[1], f[2]), f[5], f[4], rim)["ok"]), faults):
         got = out.setdefault(what, [0, 0])
         got[0] += seen
         got[1] += 1
@@ -437,8 +445,7 @@ class Booth:
     def world(self, text=None):
         """The radio's readback as the simulator's world. Returns the text."""
         text = text or self.r.ui_text() + self.r.ui_text(4)
-        if re.match(r'screen Value .*title="Squelch"', text):
-            text += self.r.ui_text(3)  # the editor's level is only in what it draws
+        text += self.r.ui_text(3)  # some things are only in what it draws: the squelch editor's level, the GPS module's sleep
         self.sim.world(text)
         t = twin.radio_clock(self.r)
         if t:
@@ -527,7 +534,7 @@ class Booth:
             panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), self.look.draw(want, res["theme"]), self.look.noise
             res["nudge"] = [dx, dy]
         self.pairs.append((res, panel.astype(np.float32), want.astype(np.float32), masks))
-        self._judge(res, camlook.compare(panel, seen, noise, masks, self.rim))
+        self._judge(res, camlook.compare(panel, seen, noise + loose(res), masks, self.rim))
         return self._pictures(res, want, panel, seen, self.heat)
 
     def _judge(self, res, c):
@@ -788,6 +795,8 @@ def report(folder):
     out.append("<h2>Masked places</h2>" + ("<table><tr><th>screen<th>x0, y0, x1, y1<th>why<th>screens</tr>" + "".join(
         f"<tr><td>{e(a)}<td>{e(b)}<td>{e(w)}<td>{len(set(n))}</tr>" for (a, b, w), n in sorted(used.items())) + "</table>"
         if used else "<p>None.</p>"))
+    for name in sorted({r["screen"] for r in d["screens"]} & set(LOOSE)):
+        out.append(f"<p>{e(name)}: {LOOSE[name][0]} levels of 255 more let pass, {e(LOOSE[name][1])}.</p>")
     if d.get("caught"):
         out.append("<p>What a match means here: small faults put into the simulator's pictures of matching screens, and how many this "
                    "comparison caught: " + ", ".join(f"{e(k)} {a} of {b}" for k, (a, b) in d["caught"].items()) + ".</p>")

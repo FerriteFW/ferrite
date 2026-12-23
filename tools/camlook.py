@@ -197,6 +197,15 @@ def _spread():
     return np.stack([np.ones_like(x), x, y, x * y, x * x, y * y], -1)
 
 
+def _part(m, by=6):
+    """The part of a mask that has anything in it, `by` px more on each side, and where that is."""
+    r, c = np.flatnonzero(m.any(1)), np.flatnonzero(m.any(0))
+    if not len(r):
+        return m[:0, :0], np.s_[:0, :0]
+    at = np.s_[max(0, r[0] - by):r[-1] + 1 + by, max(0, c[0] - by):c[-1] + 1 + by]
+    return m[at], at
+
+
 def _colours(want):
     return (want @ np.array([65536.0, 256.0, 1.0])).astype(int)
 
@@ -294,18 +303,25 @@ class Look:
         """What the formula gets wrong of the theme's own colours (a yellow dot, a purple badge: too few pixels to bend
         it): per colour an offset and how it changes over the panel, from all the screens that have it. One screen with that
         colour wrong stands out from the others; a colour wrong everywhere would be taken in: `bent()` names those."""
-        self.tint, by = {}, {}
+        self.tint, by, share = {}, {}, {}
+        for _, w in pairs:
+            for c, n in zip(*np.unique(_colours(w), return_counts=True)):
+                if n >= 12:
+                    share[int(c)] = share.get(int(c), 0) + min(int(n), 200)
+        top = sorted(share, key=lambda c: -share[c])[:most]
         at_ = _spread()
-        for i, (p, w) in enumerate(pairs):
+        for p, w in pairs:
             left, k = p - self.draw(w), _colours(w)
-            c, n = np.unique(k, return_counts=True)
-            for c in c[n >= 12]:
-                m = blur((k == c).astype(float), self.blur_px)
-                at = np.argwhere((k == c) & (m > 0.45))[:: max(1, int((k == c).sum()) // 200)]
-                if len(at):
-                    a, b = at[:, 0], at[:, 1]
-                    by.setdefault(int(c), []).append((at_[a, b], left[a, b] / m[a, b][:, None]))
-        for c, got in sorted(by.items(), key=lambda g: -sum(len(a) for a, _ in g[1]))[:most]:
+            for c in top:
+                is_c, at = _part(k == c)
+                if is_c.sum() < 12:
+                    continue
+                m = blur(is_c.astype(float), self.blur_px)
+                some = np.argwhere(is_c & (m > 0.45))[:: max(1, int(is_c.sum()) // 200)]
+                if len(some):
+                    a, b = some[:, 0], some[:, 1]
+                    by.setdefault(c, []).append((at_[at][a, b], left[at][a, b] / m[a, b][:, None]))
+        for c, got in by.items():
             at, left = np.concatenate([a for a, _ in got]), np.concatenate([b for _, b in got])
             if len(at) >= 20:
                 self.tint[c] = np.array([self._ridge(at, left[:, k], 0.02, 6)[0] for k in range(3)])
@@ -329,10 +345,10 @@ class Look:
         s = np.stack([s[..., c] + self._edges(s[..., c]) @ self.edge[:, c] for c in range(3)], -1)
         if self.tint:
             k, at = _colours(want), _spread()
-            for c in np.unique(k):
-                if c in self.tint:
-                    t = self.tint[c]
-                    s = s + blur((k == c).astype(float), self.blur_px)[..., None] * (at @ t.T)
+            for c, t in self.tint.items():
+                is_c, box_ = _part(k == c)
+                if is_c.size:
+                    s[box_] += blur(is_c.astype(float), self.blur_px)[..., None] * (at[box_] @ t.T)
         return np.clip(s, 0, 255)
 
     def dump(self):
@@ -412,8 +428,12 @@ def excess(panel, seen, noise):
     for ax in (0, 1):
         lo = np.minimum(np.minimum(np.roll(lo, 1, ax), np.roll(lo, -1, ax)), lo)
         hi = np.maximum(np.maximum(np.roll(hi, 1, ax), np.roll(hi, -1, ax)), hi)
-    # bright fills carry the stripes of two pixel grids and shine on what is beside them
-    allow = 2 * noise + 0.3 * (hi - lo) + 0.05 * seen + 0.1 * np.maximum(seen - 100, 0) + 0.1 * box(box(seen, 5), 5)
+    # bright fills carry the stripes of two pixel grids, whichever channel they are bright in, and shine on what is
+    # beside them; the front's edge shades the panel's outer pixels
+    top = seen.max(-1, keepdims=True)
+    x, y = _place()
+    shade = np.maximum(np.clip(1 - (1 - np.abs(x)) * W / 24, 0, 1), np.clip(1 - (1 - np.abs(y)) * H / 24, 0, 1))  # within 12 px
+    allow = 2 * noise + 0.3 * (hi - lo) + 0.05 * top + 0.1 * np.maximum(top - 100, 0) + 0.1 * box(box(seen, 5), 5) + 0.1 * shade[..., None] * top
     e = np.sign(d) * np.maximum(np.abs(d) - allow, 0)
     e = blur(e, 1.0)
     for ax in (0, 1):  # the outermost pixels are half bezel in the photo: a difference there must be plain
@@ -455,5 +475,6 @@ def compare(panel, seen, noise=3.0, masks=(), rim=None):
         under[part] = hot[part]
         masked += [(n, box, m["why"]) for n, box in clumps(under & clear) if n >= CLUMP]
         clear[part] = False
-    open_ = [(n, box) for n, box in clumps(hot & clear) if n >= CLUMP]
+    # one pixel wide is the side of a line drawn where it should be: a line gone or moved is wider through the lens
+    open_ = [(n, b) for n, b in clumps(hot & clear) if n >= CLUMP and min(b[2] - b[0], b[3] - b[1]) > 1]
     return dict(ok=not open_, clumps=open_, masked=masked, heat=heat)

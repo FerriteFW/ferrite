@@ -232,7 +232,11 @@ def press(booth, keys):
     if not m:
         return booth.keys(keys)
     booth.keys(m.group(1))
-    row = next((r for r in booth.r.ui()["rows"] if r["sel"]), None)
+    for _ in range(20):  # the page may not be drawn yet
+        row = next((r for r in booth.r.ui()["rows"] if r["sel"]), None)
+        if row:
+            break
+        time.sleep(0.1)
     if not row or row["value"] != ">":
         raise OSError(f"{keys}: the options' row {row and row['name']!r} opens no page, left alone")
     booth.keys("MENU")

@@ -861,6 +861,17 @@ def last_times():
     return times
 
 
+def own_sim(t):
+    """A test that resets the radio: no satellites and a callsign would be left for the tests after it."""
+    return "reset" in (t.needs or ())
+
+
+def never_ran(sel, done):
+    """The tests no worker reported on (its thread died, or none could start): errors, so the run can't pass."""
+    seen = {n for tag, names, _ in done if not tag.endswith("-start") for n in names}
+    return [t for t in sel if t.name not in seen]
+
+
 def run_parallel(a, sel):
     """--sim auto -j N: N headless simulators kept up for the run; N workers take units (a test, or a SHARE group)
     from one queue, slowest first by the last runs' times, each running a uitest subprocess on its own simulator."""
@@ -914,7 +925,7 @@ def run_parallel(a, sel):
             tag = f"w{w}-{k}"
             extra = next((t.sim_args for t in u if t.sim_args), ())
             own = None
-            if extra or any("reset" in t.needs for t in u):
+            if extra or any(own_sim(t) for t in u):
                 # The state the test needs (sim_args), or a factory reset, which leaves no satellites and a callsign for
                 # the tests after it: a simulator of its own, for this unit alone.
                 try:
@@ -977,6 +988,7 @@ def run_parallel(a, sel):
         ran = sum(1 for tag, _, _ in done if not tag.endswith("-start"))
         if ran < total:
             say(f"warning: {total - ran} of {total} units never ran (see the worker lines above)")
+            lost += never_ran(sel, done)
         if merged is None:
             sys.exit("no unit produced results")
         for t in lost:

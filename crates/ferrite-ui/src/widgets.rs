@@ -65,6 +65,16 @@ pub fn fit<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
     &s[..end]
 }
 
+/// A text [`field`] may cut to its own width and font, on purpose: `field` does the cutting, so the radio measures
+/// it once; the clip checker gets it cut already. Not for a name font ([`crate::names::usable`] may swap it).
+#[cfg(not(feature = "clipcheck"))]
+#[inline(always)]
+pub fn cut_ok<'a>(s: &'a [u8], _: &Font4, _: i32) -> &'a [u8] {
+    s
+}
+#[cfg(feature = "clipcheck")]
+pub use fit as cut_ok;
+
 /// A line too long for `w` split in two for two lines (an e-mail, SETUP-11): before its '@' when both parts fit,
 /// else where the first line is full; the second is cut to `w` too. Short enough: the line and nothing.
 pub fn two_lines<'a>(s: &'a [u8], f: &Font4, w: i32) -> (&'a [u8], &'a [u8]) {

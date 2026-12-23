@@ -239,14 +239,14 @@ impl Radio {
                 if let Some((s, f)) = self.tuned[n as usize] {
                     if retune && self.path.keyed().is_none() {
                         let w = self.sqcal.rx_word(f);
-                        let mut bk = self.chip(n);
+                        let bk = self.chip(n);
                         bk.set_freq(w * 10);
                         bk.rx_on();
                         self.own.retuned(n); // TX-49.4: receive started again
                     }
                     let level = self.slots.get(s as usize).map_or(self.slots[self.active as usize].sq, |sl| sl.sq);
                     let regs = self.sqcal.regs(f, level);
-                    radio_chip::squelch(&mut self.chip(n), regs);
+                    radio_chip::squelch(self.chip(n), regs);
                     self.sq_regs[n as usize] = Some(regs);
                 }
             }
@@ -278,7 +278,7 @@ impl Radio {
             // given. The APRS slot keeps its own over the chip's bit (SQL-18.4, SQL-19).
             let aprs = self.aprs_slots & 1 << s != 0;
             let soft = (!ferrite_core::softsq::chip_decides() && !self.slots[s as usize].am && !aprs).then_some(()).and(self.sq_regs[n as usize]);
-            let mut bk = self.chip(n);
+            let bk = self.chip(n);
             let (raw, st) = (bk.rssi(), bk.status());
             let noise = if soft.is_some() { bk.noise() } else { 0 };
             let rssi = raw as i16 / 2 - 160;
@@ -400,7 +400,7 @@ impl Radio {
                 let heard = radio_chip::heard_tone(c, d, &ferrite_app::slot::CTCSS, &ferrite_app::slot::DCS);
                 if heard.is_some_and(|w| self.hints[s as usize].found(now, w) == HintAct::Restore) {
                     let sl = self.slots[s as usize];
-                    radio_chip::subtone(&mut self.chip(n), sl.rx_tone, sl.rx_tail);
+                    radio_chip::subtone(self.chip(n), sl.rx_tone, sl.rx_tail);
                 }
             }
         }
@@ -615,8 +615,8 @@ impl Radio {
         let sl = self.slots[i];
         let eligible = audio == Some(s) && !self.scans[i].running() && self.monitor & 1 << s == 0;
         match self.hints[i].tick(now, sl.freq, sl.rx_tone, sq[n as usize], toned[n as usize], eligible) {
-            HintAct::Start => radio_chip::tone_probe(&mut self.chip(n)),
-            HintAct::Restore => radio_chip::subtone(&mut self.chip(n), sl.rx_tone, sl.rx_tail),
+            HintAct::Start => radio_chip::tone_probe(self.chip(n)),
+            HintAct::Restore => radio_chip::subtone(self.chip(n), sl.rx_tone, sl.rx_tail),
             HintAct::None => {}
         }
     }

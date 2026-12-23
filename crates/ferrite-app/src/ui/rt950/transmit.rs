@@ -172,7 +172,7 @@ pub(super) fn render_transmit(this: Transmit, app: &mut App, lcd: &mut impl Pane
                 w::badge(lcd, 12, ry + 2, o, false, BG);
                 let t = row(app, o);
                 // a long channel name cut on purpose, to the room the state leaves
-                w::field(lcd, 32, 152, ry, ry + 17, ry + 13, w::fit(t.as_bytes(), &UI_12, 152), const { &w::st(&UI_12, DIM, BG, Align::Left) });
+                w::field(lcd, 32, 152, ry, ry + 17, ry + 13, w::cut_ok(t.as_bytes(), &UI_12, 152), const { &w::st(&UI_12, DIM, BG, Align::Left) });
                 let watched = app.watch_mask() & 1 << o != 0;
                 let st: &[u8] = if watched { b"paused" } else { b"off" };
                 w::field(lcd, 184, 44, ry, ry + 17, ry + 13, st, const { &w::st(&UI_12, DIM, BG, Align::Right) });

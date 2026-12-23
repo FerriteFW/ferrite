@@ -97,7 +97,7 @@ pub(crate) fn position(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix
         }
     }
     // The nearest waypoint (GPS-15): name, distance and bearing, a small arrow.
-    let near = nearest(data, f);
+    let near = nearest(app, data, f);
     let key = near.map(|((m, d), wp)| (m, d, wp.name));
     if app.dirty(R_NOTE, Mix::new().h(&key).h(&units).get()) {
         let y = NEAR_Y;

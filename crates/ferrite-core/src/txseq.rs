@@ -219,15 +219,23 @@ impl TxSeq {
     pub fn key_gated(&mut self, r: &Req, mic_off: bool, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
         let mic_off = mic_off && r.person && r.kind == Kind::Voice;
         self.check(r, path, now)?;
-        path.key_up_gated(Sel::tx(r.tx), mic_off, now, out).map_err(|b| match b {
-            Blocked::Keyed => Refusal::InProgress,
-            Blocked::NeedsRelay | Blocked::TooOften => Refusal::RelayMismatch,
-        })?;
+        let k = path.key_up_gated(Sel::tx(r.tx), mic_off, now, out);
+        self.begun(r, k, now)?;
         // TX audit F6: a data burst (APRS, KISS: AFSK from DAC1) with the audio stage on, as stock sets PB8 before
         // its AFSK (0x080091BC); it stays on to the unkey.
         if r.kind == Kind::Data {
             out.push(Act::Stage);
         }
+        Ok(())
+    }
+
+    /// What the path machine said to a key-up: the refusal it is to the user, or the transmission begun.
+    #[inline(never)]
+    fn begun(&mut self, r: &Req, k: Result<(), Blocked>, now: u32) -> Result<(), Refusal> {
+        k.map_err(|b| match b {
+            Blocked::Keyed => Refusal::InProgress,
+            Blocked::NeedsRelay | Blocked::TooOften => Refusal::RelayMismatch,
+        })?;
         self.since = Some((now, r.kind));
         self.weight = DUTY_WEIGHT[r.power.min(2) as usize] as u8;
         (self.alerted, self.duty_warned, self.batt_low) = (false, false, None);
@@ -241,28 +249,16 @@ impl TxSeq {
     /// repeater asks for it, and is refused on an emergency frequency.
     pub fn key_xb(&mut self, r: &Req, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
         self.check(r, path, now)?;
-        path.key_up_xb(Sel::rx(r.rx), Sel::tx(r.tx), now, out).map_err(|b| match b {
-            Blocked::Keyed => Refusal::InProgress,
-            Blocked::NeedsRelay | Blocked::TooOften => Refusal::RelayMismatch,
-        })?;
-        self.since = Some((now, r.kind));
-        self.weight = DUTY_WEIGHT[r.power.min(2) as usize] as u8;
-        (self.alerted, self.duty_warned, self.batt_low) = (false, false, None);
-        Ok(())
+        let k = path.key_up_xb(Sel::rx(r.rx), Sel::tx(r.tx), now, out);
+        self.begun(r, k, now)
     }
 
     /// Satellite mode's full-duplex key-up (SAT-11): the same checks, then the path machine's full-duplex key-up,
     /// the downlink's chip left receiving (`r.rx`, its receiver selected first). A person's voice key-up.
     pub fn key_fd(&mut self, r: &Req, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
         self.check(r, path, now)?;
-        path.key_up_fd(Sel::rx(r.rx), Sel::tx(r.tx), now, out).map_err(|b| match b {
-            Blocked::Keyed => Refusal::InProgress,
-            Blocked::NeedsRelay | Blocked::TooOften => Refusal::RelayMismatch,
-        })?;
-        self.since = Some((now, r.kind));
-        self.weight = DUTY_WEIGHT[r.power.min(2) as usize] as u8;
-        (self.alerted, self.duty_warned, self.batt_low) = (false, false, None);
-        Ok(())
+        let k = path.key_up_fd(Sel::rx(r.rx), Sel::tx(r.tx), now, out);
+        self.begun(r, k, now)
     }
 
     /// Every PTT input released (TX-25): unkey if keyed, and a timed-out PTT may key again.

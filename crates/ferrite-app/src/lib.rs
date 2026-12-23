@@ -584,7 +584,9 @@ pub struct App {
     pub(crate) drawn: Drawn,
     /// The zones page's Nearby row (CHAN-29): the nearest positioned channel, found again only when the fix moved
     /// about 100 m or the channels changed. 12 bytes.
-    pub(crate) near: screens::zones::NearCache,
+    pub(crate) near: core::cell::Cell<screens::zones::NearCache>,
+    /// The nearest waypoint (GPS-15.4), found once per fix.
+    pub(crate) near_wp: core::cell::Cell<screens::gps::NearWp>,
     /// The active channel's place on home (HOME-19), found again only when the fix, the channel or a record changed.
     pub(crate) place: screens::home::PlaceCache,
     /// The S-meter's held peak ([`screens::home::MeterPeak`]).
@@ -738,7 +740,8 @@ impl App {
             text: Buf::new(),
             contact_call: Buf::new(),
             back: [None; BACK_DEPTH],
-            near: screens::zones::NearCache::NONE,
+            near: core::cell::Cell::new(screens::zones::NearCache::NONE),
+            near_wp: core::cell::Cell::new(screens::gps::NearWp::NONE),
             place: screens::home::PlaceCache::NONE,
             meter_peak: screens::home::MeterPeak::NONE,
             near_list: screens::zones::NearList::NONE,

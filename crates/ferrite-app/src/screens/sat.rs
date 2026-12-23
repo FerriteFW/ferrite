@@ -177,7 +177,13 @@ fn s_level(live: &LiveAll) -> (i16, bool) {
 }
 
 /// `secs` as m:ss after what `b` holds.
+#[inline(always)]
 fn mmss_after<const N: usize>(b: &mut Buf<N>, secs: u32) {
+    b.push(mmss_or_h(secs).as_bytes());
+}
+
+#[inline(never)]
+fn mmss_or_h(secs: u32) -> Buf<8> {
     let mut m = Buf::<8>::new();
     if secs >= 3600 {
         // SAT-17.1: an hour or more as hours and minutes ("1h03"): "62:45" was cut off in the pointing page's field
@@ -186,7 +192,7 @@ fn mmss_after<const N: usize>(b: &mut Buf<N>, secs: u32) {
     } else {
         crate::screens::activity::mmss(secs, &mut m);
     }
-    b.push(m.as_bytes());
+    m
 }
 
 fn tone(t: u16, b: &mut Buf<12>) {

@@ -306,6 +306,11 @@ impl<B: Bus> Bk4829<B> {
         Bk4829 { bus }
     }
 
+    /// The bus it talks through.
+    pub fn bus(&mut self) -> &mut B {
+        &mut self.bus
+    }
+
     pub fn release(self) -> B {
         self.bus
     }

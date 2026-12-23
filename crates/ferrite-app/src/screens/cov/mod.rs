@@ -238,6 +238,12 @@ impl T {
         rec.0.join(" ")
     }
 
+    /// Drawn with another store, as [`T::draw`]: the checks see it ([`T::texts_in`] only lists the words).
+    pub fn draw_in(&mut self, store: &impl crate::chan::ChannelStore) {
+        ferrite_ui::clipcheck::context(self.name());
+        self.app.render(&mut self.fb, &self.live, &self.dev, store);
+    }
+
     /// A tap with another store, drawn with it.
     pub fn tap_in(&mut self, k: Key, store: &impl crate::chan::ChannelStore) {
         self.app.key_down(k, self.t, store);

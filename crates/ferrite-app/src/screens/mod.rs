@@ -166,8 +166,10 @@ pub(crate) const STUCK_HEAD: &[u8] = b"PTT stuck";
 /// Which screen is up, with its state. One variant per screen module.
 /// No `PartialEq` outside the tests (ferrite#470: the derived one was built twice, about 3 KB, for a handful of
 /// comparisons): compare a variant with `matches!`.
+/// `repr(u8)` fixes the layout: the variant's byte, then the state at its own alignment ([`state`] reads it there).
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
+#[repr(u8)]
 pub enum Screen {
     /// Home (chapter 6): stateless, so a plain variant.
     Home,
@@ -411,17 +413,65 @@ pub(crate) fn knob_rows(app: &mut App, d: i32, store: &impl ChannelStore) {
     }
 }
 
+/// The state of a screen known to be `V`'s, read where `repr(u8)` puts a variant's one field: after the variant's byte,
+/// at its own alignment.
+///
+/// # Safety
+/// `s` must be the variant that holds a `V` (or, for home, which has no state, any).
+#[inline(always)]
+unsafe fn state<V: View>(s: &Screen) -> V {
+    const { assert!(align_of::<V>() + size_of::<V>() <= size_of::<Screen>()) };
+    // SAFETY: the caller's; a `repr(u8)` enum's variants are laid out as `repr(C)` structs of the byte and the field.
+    unsafe { (s as *const Screen).cast::<u8>().add(align_of::<V>()).cast::<V>().read() }
+}
+
 /// One screen's drawing, never inlined into [`Screen::render`]'s dispatch (SAFE-8.3).
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
 #[inline(never)]
-fn view_render<V: View>(s: V, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-    s.render(app, lcd, cx)
+unsafe fn view_render<V: View, P: Panel, S: ChannelStore>(s: &Screen, app: &mut App, lcd: &mut P, cx: &Cx<S>) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.render(app, lcd, cx)
 }
 
 /// One screen's keys, in a frame of its own as [`view_render`]: inlined into one [`Screen::key`] they were a 38 KB
 /// function, its registers spilled and its constants out of the short loads' reach.
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
 #[inline(never)]
-fn view_key<V: View>(s: V, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
-    s.key(app, e, store)
+unsafe fn view_key<V: View, S: ChannelStore>(s: &Screen, app: &mut App, e: KeyEvent, store: &S) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.key(app, e, store)
+}
+
+/// [`view_render`], [`view_key`] and [`view_knob`] for the type of a screen's state: what [`Screen::render`], [`Screen::key`]
+/// and [`Screen::knob`] pick by the variant, a table of addresses in flash (a call written out for each of the 56
+/// screens was 21 bytes). The three are functions of their own: `tools/stackcheck.py` follows the table by their names.
+#[inline(always)]
+fn render_of<V: View, P: Panel, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, &mut P, &Cx<S>) {
+    view_render::<V, P, S>
+}
+
+#[inline(always)]
+fn key_of<V: View, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, KeyEvent, &S) {
+    view_key::<V, S>
+}
+
+/// One screen's knob, as [`view_key`].
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
+#[inline(never)]
+unsafe fn view_knob<V: View, S: ChannelStore>(s: &Screen, app: &mut App, d: i32, store: &S) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.knob(app, d, store)
+}
+
+#[inline(always)]
+fn knob_of<V: View, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, i32, &S) {
+    view_knob::<V, S>
 }
 
 impl Screen {
@@ -441,8 +491,11 @@ impl Screen {
         each!(self, s => s.timeout())
     }
 
-    pub(crate) fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
-        each!(self, s => view_key(s, app, e, store))
+    #[inline(never)]
+    pub(crate) fn key<S: ChannelStore>(self, app: &mut App, e: KeyEvent, store: &S) {
+        let f = each!(self, s => key_of::<_, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, e, store) }
     }
 
     pub(crate) fn options(self, app: &mut App) -> bool {
@@ -473,8 +526,11 @@ impl Screen {
         each!(self, s => s.raw(app, key, code, down))
     }
 
-    pub(crate) fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
-        each!(self, s => s.knob(app, d, store))
+    #[inline(never)]
+    pub(crate) fn knob<S: ChannelStore>(self, app: &mut App, d: i32, store: &S) {
+        let f = each!(self, s => knob_of::<_, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, d, store) }
     }
 
     pub(crate) fn ptt(self, app: &mut App, down: bool) {
@@ -488,8 +544,11 @@ impl Screen {
     /// SAFE-8.3 (Hiram's finding, Dec 2026): each screen drawn in a frame of its own ([`view_render`]), this one only
     /// the dispatch. With the screens inlined here its frame was the largest screen's (1.5 KB, 1.8 KB in Ferrite XL),
     /// held under every screen's drawing, home's too: the UI task's deepest path.
-    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        each!(self, s => view_render(s, app, lcd, cx))
+    #[inline(never)]
+    fn render<P: Panel, S: ChannelStore>(self, app: &mut App, lcd: &mut P, cx: &Cx<S>) {
+        let f = each!(self, s => render_of::<_, P, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, lcd, cx) }
     }
 
     /// The hint bar's pairs (KEY-9): the screen's packed set, or the list the few screens that build theirs make.

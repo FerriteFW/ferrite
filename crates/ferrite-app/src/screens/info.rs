@@ -20,7 +20,7 @@ use ferrite_core::msg::{CalState, Device};
 use ferrite_core::VERSION;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
-use ferrite_ui::text::{Buf, Zero};
+use ferrite_ui::text::{Buf, Hex, Zero};
 use ufmt::uwrite;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -126,7 +126,7 @@ const ABOUT: [InfoRow; 9] = [
             (0, _) => fixed(b, "Not read", SUB),
             (_, true) => fixed(b, "AT32F403A", TEXT),
             (id, false) => {
-                let _ = uwrite!(b, "Unknown {:08X}", id);
+                let _ = uwrite!(b, "Unknown {}", Hex::caps(id, 8));
                 RED
             }
         }
@@ -138,7 +138,7 @@ const ABOUT: [InfoRow; 9] = [
         if t.flash_id == 0 {
             return fixed(b, "No answer", RED);
         }
-        let _ = uwrite!(b, "{} MB \u{b7} {:06X}", t.flash_mb, t.flash_id);
+        let _ = uwrite!(b, "{} MB \u{b7} {}", t.flash_mb, Hex::caps(t.flash_id, 6));
         TEXT
     }),
     ("Calibration", |Ctx { dev: d, .. }, b| fixed(b, super::groups::cal_label(&d.selftest), if d.selftest.cal == CalState::Ok { TEXT } else { AMBER })),
@@ -257,7 +257,7 @@ const SYSTEM: [InfoRow; 7] = [
 fn grouped(b: &mut Buf<40>, n: u32) {
     if n >= 1000 {
         grouped(b, n / 1000);
-        let _ = uwrite!(b, ",{}{}{}", n / 100 % 10, n / 10 % 10, n % 10);
+        let _ = uwrite!(b, ",{}", Zero(n % 1000, 3));
     } else {
         let _ = uwrite!(b, "{}", n);
     }

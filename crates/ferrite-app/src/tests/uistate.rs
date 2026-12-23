@@ -10,7 +10,7 @@ use crate::App;
 use ferrite_core::msg::LiveAll;
 use crate::screens::nav::{Dest, ALL, MENU0};
 use crate::term::cmd::Line;
-use crate::uistate::{self, id, key_code, key_line, key_name, line, line_all, status_line};
+use crate::uistate::{self, each_line, id, key_code, key_line, key_name, line, line_all, status_line};
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{Device, GpsState};
 use std::string::String;
@@ -46,6 +46,15 @@ fn ui_texts(t: &mut T, texts: bool) -> Vec<String> {
         i += 1;
         assert!(i < 200, "the readback never ends");
     }
+    // LINK-47: Live View's one description gives the same lines (read again: the screen's first draw above can
+    // settle something, as compose's address book does)
+    let mut again = Vec::new();
+    while line_all(&mut t.app, &s, &dev, &t.live, texts, again.len() as u16, &mut l) {
+        again.push(String::from_utf8_lossy(l.as_bytes()).into_owned());
+    }
+    let mut all = Vec::new();
+    each_line(&mut t.app, &s, &dev, &t.live, texts, &mut l, &mut |x| all.push(String::from_utf8_lossy(x).into_owned()));
+    assert_eq!(all, again);
     v
 }
 

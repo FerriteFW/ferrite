@@ -503,10 +503,11 @@ fn opened(app: &mut App, lcd: &mut impl Panel, top: &Row2, ago_s: u32, (l, v, c)
     let (mut age, mut b) = (Buf::<12>::new(), Buf::<40>::new());
     age_text(ago_s, &mut age);
     let y = app.kv(lcd, 0, DETAIL_Y, 0, &w::KV_DETAIL, b"Age", if ago_s == crate::data::AGO_UNKNOWN { &b"Before restart"[..] } else { ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())) }, TEXT, false);
-    app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false);
-    if app.dirty(R_NOTE, Mix::new().h(text).get()) {
-        ferrite_ui::canvas::banded(lcd, 0, TEXT_Y0, W, w::HINT_Y - TEXT_Y, BG, move |b| {
-            wrap(b, 8, TEXT_Y, W - 16, w::HINT_Y - 4, text.as_bytes(), TEXT);
+    // (the text under both: on Ferrite XL "Before restart" takes two lines)
+    let y = app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false).max(TEXT_Y0);
+    if app.dirty(R_NOTE, Mix::new().h(text).h(&y).get()) {
+        ferrite_ui::canvas::banded(lcd, 0, y, W, w::HINT_Y - y, BG, move |b| {
+            wrap(b, 8, y + TEXT_Y - TEXT_Y0, W - 16, w::HINT_Y - 4, text.as_bytes(), TEXT);
         });
     }
 }

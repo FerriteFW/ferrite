@@ -49,11 +49,12 @@ pub struct Cx<'a, S: ChannelStore> {
 /// One rule: a screen lists its three most important, in the order they show; what it leaves out first is the
 /// universal (BACK Back, which every screen has), then the least used of its own keys.
 ///
-/// A hint set is fixed text: [`hints!`] packs it into one `&'static str` ("OK|Open|BACK|Back|"), so a screen's `hints`
-/// hands back one pointer and length, not six (ferrite#470). The few sets put together at run time (home's, the
+/// A hint set is fixed text: [`hints!`] packs it into one string ("OK|Open|BACK|Back|" and a [`HINT_END`]), so a screen's
+/// `hints` hands back one pointer (ferrite#470), and choosing between two sets chooses no length (0.5 KB over the
+/// screens). The few sets put together at run time (home's, the
 /// entry pads') are a [`HintList`] made by the screen's own `hint_list` ([`super::Screen::hints`]).
 #[derive(Clone, Copy, Debug)]
-pub struct Hints(&'static str);
+pub struct Hints(*const u8);
 
 /// A hint set as its pairs.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +81,8 @@ impl HintList {
 
 /// A packed hint set's separator: never in a key or a label.
 pub(crate) const HINT_SEP: u8 = b'|';
+/// A packed hint set's last byte. Not a NUL: the compiler puts C strings in a section of their own, in the fast flash.
+const HINT_END: u8 = 0x7F;
 
 /// The key as [`hints!`] takes it: `LR`, `UD` and `ARROWS` for the arrow glyphs, else the literal.
 #[macro_export]
@@ -169,25 +172,24 @@ static HINT_COMMON: [(&str, &str); 13] = [
 #[macro_export]
 macro_rules! hints {
     ($($k:tt $l:tt),+ $(,)?) => {
-        $crate::screens::Hints::packed(const { $crate::screens::Hints::check(concat!($($crate::hint_pair!($k $l)),+)) })
+        const { $crate::screens::Hints::check(concat!($($crate::hint_pair!($k $l)),+, '\x7f')) }
     };
 }
 
 impl Hints {
     /// No hints (the power-off pages; a screen whose set is a [`HintList`]).
-    pub const NONE: Hints = Hints("");
+    #[allow(clippy::useless_concat)] // a string literal with the end byte would read as text the screens draw
+    pub const NONE: Hints = const { Hints::check(concat!('\x7f')) };
 
-    #[inline(always)]
-    pub const fn packed(s: &'static str) -> Self {
-        Hints(s)
-    }
-
-    /// A [`hints!`] set, checked when the build makes it: whole pairs, at most three (KEY-9).
-    pub const fn check(s: &'static str) -> &'static str {
+    /// A [`hints!`] set, checked when the build makes it: whole pairs, at most three (KEY-9), and [`HINT_END`] at its end
+    /// and nowhere else ([`Hints::list`] stops there).
+    pub const fn check(s: &'static str) -> Hints {
         let b = s.as_bytes();
+        assert!(b[b.len() - 1] == HINT_END);
         let (mut seps, mut pairs) = (0, 0);
         let mut i = 0;
-        while i < b.len() {
+        while i < b.len() - 1 {
+            assert!(b[i] != HINT_END);
             if b[i] == HINT_SEP {
                 seps += 1;
                 if seps % 2 == 0 {
@@ -199,14 +201,21 @@ impl Hints {
             i += 1;
         }
         assert!(seps % 2 == 0 && pairs <= w::HINT_MAX, "at most three hints (KEY-9)");
-        s
+        Hints(s.as_ptr())
     }
 
     /// The pairs, in the order they show.
     #[inline(never)]
     pub fn list(self) -> HintList {
         let mut l = HintList { items: [("", ""); w::HINT_MAX], n: 0 };
-        let mut rest = self.0;
+        // SAFETY: `check` is the only maker: a static string with one end byte, its last.
+        let mut rest = unsafe {
+            let mut n = 0;
+            while *self.0.add(n) != HINT_END {
+                n += 1;
+            }
+            core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.0, n))
+        };
         while let Some(&c) = rest.as_bytes().first() {
             let pair = if let Some(&p) = HINT_COMMON.get((c as usize).wrapping_sub(1)) {
                 rest = &rest[1..];

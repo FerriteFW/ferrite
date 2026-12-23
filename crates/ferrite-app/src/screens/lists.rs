@@ -13,7 +13,7 @@ use core::hash::Hash;
 use ferrite_ui::fonts::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::{Panel, W};
-use ferrite_ui::text::Buf;
+use ferrite_ui::text::{Buf, Zero};
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 pub(crate) use crate::screens::geometry::lists::*;
@@ -459,7 +459,12 @@ pub(crate) fn head(lcd: &mut impl Panel, left: &[u8], right: &[u8]) {
 pub(crate) struct Txt<'a>(pub &'a [u8]);
 impl ufmt::uDisplay for Txt<'_> {
     fn fmt<W: ufmt::uWrite + ?Sized>(&self, f: &mut ufmt::Formatter<'_, W>) -> Result<(), W::Error> {
-        f.write_str(ferrite_core::strtab::utf8(self.0).unwrap_or("?"))
+        /// One copy, not one for each buffer size.
+        #[inline(never)]
+        fn text(b: &[u8]) -> &str {
+            ferrite_core::strtab::utf8(b).unwrap_or("?")
+        }
+        f.write_str(text(self.0))
     }
 }
 
@@ -698,7 +703,7 @@ pub fn clock_text(now_min: Option<u16>, ago_s: u32, b: &mut Buf<12>) {
     match now_min.filter(|_| ago_s != crate::data::AGO_UNKNOWN) {
         Some(n) => {
             let t = (n as i32 - (ago_s / 60) as i32).rem_euclid(1440);
-            let _ = uwrite!(b, "{}:{}{}", t / 60, if t % 60 < 10 { "0" } else { "" }, t % 60);
+            let _ = uwrite!(b, "{}:{}", t / 60, Zero((t % 60) as u32, 2));
         }
         None => b.set(b"--:--"),
     }
@@ -723,16 +728,16 @@ pub fn pos_text(p: Pos, fmt: u8, b: &mut Buf<32>) {
         let _ = match fmt {
             0 => {
                 let f = (a % 10_000_000 / 100) as u32;
-                uwrite!(b, "{}.{}{}\u{b0}{}", deg, Z5(f), f, h)
+                uwrite!(b, "{}.{}\u{b0}{}", deg, Zero(f, 5), h)
             }
             2 => {
                 let s = ((a % 10_000_000) * 3600 / 10_000_000) as u32; // whole seconds
-                uwrite!(b, "{}\u{b0}{}{}'{}{}\"{}", deg, z(s / 60), s / 60, z(s % 60), s % 60, h)
+                uwrite!(b, "{}\u{b0}{}'{}\"{}", deg, Zero(s / 60, 2), Zero(s % 60, 2), h)
             }
             _ => {
                 let mm = ((a % 10_000_000) * 60_000 / 10_000_000) as u32; // thousandths of a minute
                 let (mi, f) = (mm / 1000, mm % 1000);
-                uwrite!(b, "{}\u{b0}{}{}.{}{}{}'{}", deg, z(mi), mi, f / 100, f / 10 % 10, f % 10, h)
+                uwrite!(b, "{}\u{b0}{}.{}'{}", deg, Zero(mi, 2), Zero(f, 3), h)
             }
         };
     }
@@ -747,37 +752,19 @@ pub(crate) fn coord(v: i32, pos: &str, neg: &str, fmt: u8, b: &mut Buf<24>) {
     let _ = match fmt {
         0 => {
             let f = (a % 10_000_000 / 100) as u32; // 5 decimals
-            uwrite!(b, "{}.{}{}\u{b0} {}", deg, Z5(f), f, h)
+            uwrite!(b, "{}.{}\u{b0} {}", deg, Zero(f, 5), h)
         }
         2 => {
             let ds = (a % 10_000_000) * 36_000 / 10_000_000; // tenths of a second
             let (mi, se) = ((ds / 600) as u32, (ds % 600) as u32);
-            uwrite!(b, "{}\u{b0}{}{}'{}{}.{}\" {}", deg, z(mi), mi, z(se / 10), se / 10, se % 10, h)
+            uwrite!(b, "{}\u{b0}{}'{}.{}\" {}", deg, Zero(mi, 2), Zero(se / 10, 2), se % 10, h)
         }
         _ => {
             let mm = (a % 10_000_000) * 60_000 / 10_000_000; // thousandths of a minute
             let (mi, f) = ((mm / 1000) as u32, (mm % 1000) as u32);
-            uwrite!(b, "{}\u{b0}{}{}.{}{}{}' {}", deg, z(mi), mi, f / 100, f / 10 % 10, f % 10, h)
+            uwrite!(b, "{}\u{b0}{}.{}' {}", deg, Zero(mi, 2), Zero(f, 3), h)
         }
     };
-}
-
-/// Zeros in front of a five-digit fraction.
-struct Z5(u32);
-impl ufmt::uDisplay for Z5 {
-    fn fmt<W: ufmt::uWrite + ?Sized>(&self, f: &mut ufmt::Formatter<'_, W>) -> Result<(), W::Error> {
-        let mut d = 10_000;
-        while d > 1 && self.0 < d {
-            f.write_str("0")?;
-            d /= 10;
-        }
-        Ok(())
-    }
-}
-
-/// "0" before a single digit.
-pub(crate) fn z(v: u32) -> &'static str {
-    if v < 10 { "0" } else { "" }
 }
 
 /// The Maidenhead grid square, six characters ("FN25dk"). GPS-3.2: a position off the globe is taken at its edge, and

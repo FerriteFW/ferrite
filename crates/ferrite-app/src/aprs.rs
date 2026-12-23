@@ -28,7 +28,8 @@ pub const APRS_SLOT: u8 = 2;
 pub const HEARD_MAX: u16 = 50; // 20 until decision 246
 
 /// The APRS settings kept with the APRS store (0 5 6 1 - 0 5 6 4, 0 5 9 1, 0 5 4, 0 5 9 5, 0 5 7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(clippy::derived_hash_with_manual_eq)] // equal means the same fields the hash takes
+#[derive(Clone, Copy, Debug, Eq, Hash)]
 pub struct AprsCfg {
     /// The frequency in 5 kHz units; 0 = the region's (APRS-15). Above 16 bits for 70 cm (APRS-15.4): the store and
     /// the link keep the low 16 bits where they always were and the top byte after the rest.
@@ -87,6 +88,21 @@ pub struct AprsCfg {
     pub sb_preset: u8,
     /// APRS-24.2: the Custom values, [`SB_N`] of them in [`SB_LIMITS`]' units and order; kept while a preset is in use.
     pub sb: [u8; SB_N],
+}
+
+/// As derived, but one body: the compiler built the comparison into each caller.
+impl PartialEq for AprsCfg {
+    #[inline(never)]
+    fn eq(&self, o: &AprsCfg) -> bool {
+        // every field by name: a new one doesn't compile until it is here
+        let AprsCfg { f5k, beacon, power, path, digi, after_voice, custom, ssid, fx25, sound, symbol, txdelay, tx_level, comment, ambiguity, mic_e, telemetry, text_every, reply, reply_to, reply_text, retries, sb_preset, sb } = self;
+        *f5k == o.f5k && *beacon == o.beacon && *power == o.power && *path == o.path
+            && *digi == o.digi && *after_voice == o.after_voice && *custom == o.custom && *ssid == o.ssid
+            && *fx25 == o.fx25 && *sound == o.sound && *symbol == o.symbol && *txdelay == o.txdelay
+            && *tx_level == o.tx_level && *comment == o.comment && *ambiguity == o.ambiguity && *mic_e == o.mic_e
+            && *telemetry == o.telemetry && *text_every == o.text_every && *reply == o.reply && *reply_to == o.reply_to
+            && *reply_text == o.reply_text && *retries == o.retries && *sb_preset == o.sb_preset && *sb == o.sb
+    }
 }
 
 /// APRS-24.2: SmartBeaconing's values, as they are set and kept: slow speed (km/h), slow rate (min), fast speed

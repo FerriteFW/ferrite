@@ -122,7 +122,7 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
                     // BCR-26.9: right after "MHz" (21 px) and a gap, to the card's edge; cut to fit
                     let x = x2 + 5 + 21 + 10;
                     let wd = 226 - x;
-                    w::field(lcd, x, wd, y + 44, y + 61, y + 57, w::fit(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
+                    w::field(lcd, x, wd, y + 44, y + 61, y + 57, w::cut_ok(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
                 }
             });
         }
@@ -161,14 +161,14 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
                     lcd.text4(x2 + 5, y + 45, b"MHz", &UI_12B, SUB, SURFACE);
                     let x = x2 + 5 + 21 + 10;
                     let wd = 226 - x;
-                    w::field(lcd, x, wd, y + 25, y + 50, y + 45, w::fit(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
+                    w::field(lcd, x, wd, y + 25, y + 50, y + 45, w::cut_ok(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
                 }
             });
         }
         // One line: as much of the text as fits.
         if app.dirty(R_SUB + p, Mix::new().b(text).n(tc as u32).get()) {
             canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, move |lcd| {
-                w::field(lcd, 15, 211, y + 51, y + 65, y + 61, w::fit(text, &UI_12, 211), &w::st(&UI_12, tc, SURFACE, Align::Left));
+                w::field(lcd, 15, 211, y + 51, y + 65, y + 61, w::cut_ok(text, &UI_12, 211), &w::st(&UI_12, tc, SURFACE, Align::Left));
             });
         }
     }
@@ -236,7 +236,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
                 if msg {
                     w::field(lcd, 15, 18, y + 69, y + 86, y + 82, b"", const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                     w::envelope(lcd, 15, y + 73, VIOLET);
-                    w::field(lcd, 33, 193, y + 69, y + 86, y + 82, w::fit(mt.as_bytes(), &UI_12, 193), const { &w::st(&UI_12, VIOLET, SURFACE, Align::Left) });
+                    w::field(lcd, 33, 193, y + 69, y + 86, y + 82, w::cut_ok(mt.as_bytes(), &UI_12, 193), const { &w::st(&UI_12, VIOLET, SURFACE, Align::Left) });
                 } else if k.rows_n > 1 && !kiss && !tracker {
                     station_row(lcd, y + 69, &k.rows[1], false);
                 }
@@ -259,7 +259,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
                 match &row3 {
                     Some(r) => station_row(lcd, y + 86, r, false),
                     None => {
-                        w::field(lcd, 15, 211, y + 86, y + 103, y + 99, w::fit(ft, &UI_12, 211), &w::st(&UI_12, fc, SURFACE, Align::Left));
+                        w::field(lcd, 15, 211, y + 86, y + 103, y + 99, w::cut_ok(ft, &UI_12, 211), &w::st(&UI_12, fc, SURFACE, Align::Left));
                     }
                 }
                 bottom_row(lcd, y + 103, k.bottom.as_bytes(), bc, k.fix_note, k.power);
@@ -303,7 +303,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
                 if text4_width(l, &UI_12) > lw {
                     l = l.strip_prefix(b"Last ").unwrap_or(l);
                 }
-                w::field(lcd, 15, lw, y + 51, y + 65, y + 61, w::fit(l, &UI_12, lw), &w::st(&UI_12, lc, SURFACE, Align::Left));
+                w::field(lcd, 15, lw, y + 51, y + 65, y + 61, w::cut_ok(l, &UI_12, lw), &w::st(&UI_12, lc, SURFACE, Align::Left));
                 w::field(lcd, 226 - pw_w, pw_w, y + 51, y + 65, y + 61, pw, &w::st(&UI_12, pc, SURFACE, Align::Right));
             });
         }
@@ -317,7 +317,7 @@ fn station_row(lcd: &mut impl Panel, y0: i32, r: &crate::aprs_card::Row, newest:
     let b = y0 + 13;
     w::field(lcd, 15, 85, y0, y0 + 17, b, w::fit(r.call.as_bytes(), f, 80), &w::st(f, c, SURFACE, Align::Left));
     w::field(lcd, 100, 52, y0, y0 + 17, b, r.age.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-    w::field(lcd, 152, 74, y0, y0 + 17, b, w::fit(r.right.as_bytes(), &UI_12, 74), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+    w::field(lcd, 152, 74, y0, y0 + 17, b, w::cut_ok(r.right.as_bytes(), &UI_12, 74), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
 }
 
 /// APRS-17.2.1, APRS-17.2.5: the large APRS card's beacon row: the beacon's state, "no fix" (amber) without a
@@ -329,7 +329,7 @@ fn bottom_row(lcd: &mut impl Panel, y0: i32, t: &[u8], c: u16, fix_note: bool, p
     let nb: &[u8] = if fix_note { b"no fix" } else { b"" };
     let nw = text4_width(nb, &UI_12);
     let lw = 211 - pw_w - nw - 16;
-    w::field(lcd, 15, lw, y0, y0 + 17, b, w::fit(t, &UI_12, lw), &w::st(&UI_12, c, SURFACE, Align::Left));
+    w::field(lcd, 15, lw, y0, y0 + 17, b, w::cut_ok(t, &UI_12, lw), &w::st(&UI_12, c, SURFACE, Align::Left));
     w::field(lcd, 15 + lw, 211 - lw - pw_w - 8, y0, y0 + 17, b, nb, const { &w::st(&UI_12, AMBER, SURFACE, Align::Right) });
     w::field(lcd, 226 - pw_w, pw_w, y0, y0 + 17, b, pw, const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
 }
@@ -454,7 +454,7 @@ fn off_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, s
         let ow = text4_width(b"Off", &UI_12);
         let hw = 226 - ow - 8 - 34;
         lcd.fill(28, hy, 6, 17, BG);
-        w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, DIM, BG, Align::Left) });
+        w::field(lcd, 34, hw, hy, hy + 17, hb, w::cut_ok(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, DIM, BG, Align::Left) });
         w::field(lcd, 34 + hw, ow + 8, hy, hy + 17, hb, b"Off", const { &w::st(&UI_12, SUB, BG, Align::Right) });
     }
 }
@@ -568,10 +568,10 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             let rest = if clr.is_empty() { rest } else { b"" };
             let ww0 = text4_width(word, &UI_12B).min(hw);
             lcd.fill(34, hy, hw, 17, SURFACE);
-            w::field(lcd, 34, ww0, hy, hy + 17, hb, w::fit(word, &UI_12B, ww0), const { &w::st(&UI_12B, VIOLET, SURFACE, Align::Left) });
-            w::field(lcd, 34 + ww0, hw - ww0, hy, hy + 17, hb, w::fit(rest, &UI_12, hw - ww0), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+            w::field(lcd, 34, ww0, hy, hy + 17, hb, w::cut_ok(word, &UI_12B, ww0), const { &w::st(&UI_12B, VIOLET, SURFACE, Align::Left) });
+            w::field(lcd, 34 + ww0, hw - ww0, hy, hy + 17, hb, w::cut_ok(rest, &UI_12, hw - ww0), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
         } else {
-            w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+            w::field(lcd, 34, hw, hy, hy + 17, hb, w::cut_ok(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
         }
         if wide {
             let top = if big { y + 6 } else { hy };

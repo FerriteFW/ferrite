@@ -461,3 +461,57 @@ fn notices_above_the_inbox() {
     assert_eq!(t.s.messages(), n - 1);
     assert_eq!(t.s.notices(), 1, "the notice stays");
 }
+
+/// A store with one message.
+struct One(crate::data::Message);
+
+impl Data for One {
+    fn fix(&self) -> Option<crate::data::Fix> {
+        None
+    }
+    fn messages(&self) -> u16 {
+        1
+    }
+    fn message(&self, i: u16) -> Option<crate::data::Message> {
+        (i == 0).then_some(self.0)
+    }
+}
+
+impl crate::chan::ChannelStore for One {
+    fn data(&self) -> &dyn Data {
+        self
+    }
+    fn zones(&self) -> crate::chan::ZoneId {
+        1
+    }
+    fn zone_name(&self, _: crate::chan::ZoneId) -> Option<crate::chan::Name> {
+        None
+    }
+    fn zone_len(&self, _: crate::chan::ZoneId) -> u16 {
+        0
+    }
+    fn zone_at(&self, _: crate::chan::ZoneId, _: u16) -> Option<crate::chan::Channel> {
+        None
+    }
+    fn count(&self) -> u16 {
+        0
+    }
+}
+
+/// APRS-6.5: a message opened, whole: how long ago, a sent one's state, and the longest text under them (on Ferrite XL
+/// "Before restart" takes two lines, and the text was drawn over the state).
+#[test]
+fn an_opened_message_keeps_its_state() {
+    let long = "WWWWWWWW WWWWWWWW WWWWWWWW WWWWWWWW WWWWWWWW WWWWWWWW WWWWWWWW WWWW";
+    for ago_s in [60, crate::data::AGO_UNKNOWN] {
+        for (inbound, state) in [(false, MsgState::Failed), (true, MsgState::Read)] {
+            let s = One(crate::data::Message { inbound, peer: Buf::from(b"VE3KPW-15"), text: Buf::from(long.as_bytes()), ago_s, state, to: Buf::new() });
+            let mut t = T::new();
+            t.app.screen = Screen::Msgs(Msgs { open: true, cur: Default::default() });
+            t.draw_in(&s);
+            let d = t.texts_in(&s);
+            assert_eq!(d.contains("State"), !inbound, "{d}");
+            assert!(d.contains("Age") && d.contains("WWWW"), "{d}");
+        }
+    }
+}

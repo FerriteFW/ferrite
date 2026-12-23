@@ -59,7 +59,7 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
                 w::field(lcd, PX, 160, PY, PY + 3 * PH, PY + 31, b"No tone", const { &w::st(&BODY, DIM, BG, Align::Center) });
             } else {
                 let (lo, n) = mode_range(m);
-                picker(lcd, PX, PY, 160, 3, PH, tone_index(t) - lo, n, |i, b| text(tone_at(lo + i), b), BG);
+                picker(lcd, PX, PY, 160, 3, PH, tone_index(t) - lo, n, &|i, b| text(tone_at(lo + i), b), BG);
             }
         });
     }
@@ -136,7 +136,7 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
     let (v, n) = ch_value(app, this.row);
     let end = this.row == 2;
     if app.dirty(R_SUB, Mix::new().h(&1u8).h(&this.row).h(&v).get()) {
-        picker(lcd, PX, CY, 160, if w::SHORT { 3 } else { 5 }, PH, v as i32, n as i32, |i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
+        picker(lcd, PX, CY, 160, if w::SHORT { 3 } else { 5 }, PH, v as i32, n as i32, &|i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
     }
     if app.dirty(R_NOTE, Mix::new().h(&1u8).h(&end).get()) {
         // the radio's own setting for this row: End tone 0 8 4, Tail removal 0 8 8 2

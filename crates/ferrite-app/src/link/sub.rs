@@ -310,15 +310,7 @@ impl Session {
             p[0] = ev::UI;
             let texts = self.sub.texts;
             let mut l = Line::new();
-            let n = t.update(
-                |i, b| {
-                    crate::uistate::line_all(app, st, dev, live, texts, i, &mut l).then(|| {
-                        b[..l.len()].copy_from_slice(l.as_bytes());
-                        l.len()
-                    })
-                },
-                &mut p[1..],
-            );
+            let n = t.update(|f| crate::uistate::each_line(app, st, dev, live, texts, &mut l, f), &mut p[1..]);
             if let Some(n) = n {
                 self.sub.ui_more = p[2] & MORE != 0;
                 self.emit(&p[..1 + n], out); // room was checked: it goes

@@ -528,6 +528,7 @@ version = "0.9.18"
 dependencies = [
  "ferrite-app",
  "ferrite-core",
+ "ferrite-fuzzkit",
  "ferrite-store",
  "ferrite-ui",
  "libc",

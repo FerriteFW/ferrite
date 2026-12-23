@@ -40,10 +40,6 @@ pub const fn scope_rx(mode: u8) -> (bool, bool) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioCmd {
-    /// Receive on a frequency (the Radio task picks the chip and path from the band).
-    Tune(Freq10),
-    /// Squelch level 0-9.
-    Squelch(u8),
     /// Battery Save: the receiver sleep cycle.
     BatterySave(crate::rxsleep::Level),
     /// A key or knob: counts as activity for receiver sleep.
@@ -381,7 +377,6 @@ pub enum DspCmd {
     /// the DSP task sends its blocks. The `AUDIO` request's mode: 0 off, 1 the 12 kHz µ-law stream, 2 or 3 the bench's
     /// raw stream (LINK-13.9, [`crate::rawaudio`]).
     Audio(u8),
-    Beep { hz: u16, ms: u16 },
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed) or off; the capture runs for it too.
     /// Only a bench build sends it.
     Meter(bool),
@@ -413,6 +408,8 @@ pub const AFTER_TX_MS: u32 = 5000;
 pub enum DecoderKind {
     Off,
     Afsk,
+    /// Not in the radio yet (`decoders::Decoder::Dsc`).
+    #[cfg(not(target_os = "none"))]
     Dsc,
     /// DEC-25: keyed-tone Morse on the slot heard ([`DspCmd::Cw`]); never while APRS wants the slot (DEC-18).
     Cw,
@@ -475,7 +472,7 @@ pub struct SlotLive {
 }
 
 /// All three slots, published by the Radio task as one snapshot; [`Live`] stays the single-receiver view.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct LiveAll {
     pub slots: [SlotLive; SLOTS],
     pub rx_asleep: bool,
@@ -501,6 +498,25 @@ pub struct LiveAll {
     /// position, 0 for none (so the default is none); the UI answers with [`RadioCmd::ScanEntry`]. Read it with
     /// [`LiveAll::wanted`].
     pub want: u16,
+}
+
+impl PartialEq for LiveAll {
+    /// Field by field, as derived, in one place: 730 B of code each time it was inlined.
+    #[inline(never)]
+    fn eq(&self, o: &LiveAll) -> bool {
+        let LiveAll { slots, rx_asleep, chips, tx, dropped, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want } = self;
+        *slots == o.slots
+            && *rx_asleep == o.rx_asleep
+            && *chips == o.chips
+            && *tx == o.tx
+            && *dropped == o.dropped
+            && *aprs_sq == o.aprs_sq
+            && *mode == o.mode
+            && *lease_drops == o.lease_drops
+            && *relay_held == o.relay_held
+            && *bcast_heard == o.bcast_heard
+            && *want == o.want
+    }
 }
 
 /// Transmit now (TX-22).

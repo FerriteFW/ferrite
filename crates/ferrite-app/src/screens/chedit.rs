@@ -71,7 +71,9 @@ impl Cell {
 }
 
 /// Changes the active slot's channel (keeping undo), moves the slot with it and saves it (EDIT-4, EDIT-5).
-pub(crate) fn edit(app: &mut App, f: impl FnOnce(&mut Channel)) {
+/// One body for its six callers.
+#[inline(never)]
+pub(crate) fn edit(app: &mut App, f: &mut dyn FnMut(&mut Channel)) {
     let a = app.active;
     let Some(old) = app.slots[a as usize].ch.filter(|_| app.slots[a as usize].on_channel()) else { return };
     app.keep_undo();
@@ -104,7 +106,7 @@ fn apply(app: &mut App, store: &impl ChannelStore, f: ChField, op: Op) {
         set_home(app, home.is_some());
     }
     let moved = app.slots[app.active as usize].ch.is_some_and(|o| o.zone != c.zone);
-    edit(app, |x| *x = c);
+    edit(app, &mut |x| *x = c);
     if moved {
         place(app, store);
     }
@@ -215,7 +217,7 @@ impl View for ChEdit {
                     .map(|k| (ch.num as i32 + d.signum() * k).rem_euclid(MAX_CHANNELS as i32) as u16)
                     .find(|&n| store.get(n).is_none());
                 if let Some(n) = free {
-                    edit(app, |c| c.num = n);
+                    edit(app, &mut |c| c.num = n);
                     place(app, store);
                 }
             }

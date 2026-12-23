@@ -587,7 +587,7 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
             if let Some(Err(r)) = ch.map(|c| crate::chfield::check_edit(&crate::chan::Channel { rx: f, ..c })) {
                 return app.refusal_toast(r);
             }
-            super::chedit::edit(app, |c| c.rx = f);
+            super::chedit::edit(app, &mut |c| c.rx = f);
             app.back();
         }
         EntryFor::Repeater => {

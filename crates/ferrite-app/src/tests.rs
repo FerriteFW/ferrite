@@ -203,7 +203,8 @@ fn ram_is_small() {
     // The RM-08's keys: when home was last left, for short EXIT's A/B on a settled home (4 bytes), 8 with padding.
     // Fox hunt (MENU 0 4 7): its history (one byte a graph column, 224) and the rest (the column filling, the peak,
     // the level now, two times: 13): 240 with padding.
-    let most = 2664 + 680 + 240 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 8 } else { 0 };
+    // The nearest waypoint kept per fix (GPS-15.4: 14 bytes), 8 more with the padding there was.
+    let most = 2664 + 680 + 240 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 8 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

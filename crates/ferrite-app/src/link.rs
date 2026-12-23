@@ -1219,10 +1219,10 @@ fn key<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8], o: &m
     let res = match (p.first().copied(), p.get(1).copied(), p.len()) {
         // the keypad's codes, and the RM-08's own past the PTTs' (never 22-26: remote PTT is LINK-20's)
         (Some(c), Some(a), 2) if c <= k::LAST_CODE || OWN_KEYS && c > ferrite_core::keys::CODE_PTT_VFO && c <= k::LAST_REMOTE => match Press::of(a) {
-            Some(how) => keypad(app, st, |app| app.remote_press(c, how, by, now, st)),
+            Some(how) => keypad(app, st, &mut |app| app.remote_press(c, how, by, now, st)),
             None => Err(KeyRefusal::Invalid("")),
         },
-        (Some(k::KNOB), Some(n), 2) => keypad(app, st, |app| app.remote_knob(n as i8, now, st)),
+        (Some(k::KNOB), Some(n), 2) => keypad(app, st, &mut |app| app.remote_knob(n as i8, now, st)),
         (Some(k::PTT), ..) => return remote_ptt(app, st, by, now, p, o),
         _ => return Status::BadArg,
     };
@@ -1238,7 +1238,8 @@ fn key<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8], o: &m
 
 /// A remote key waits for the store as every other request does (a key may write a channel); `KEY` alone is
 /// handled without waiting for it (LINK-20's keepalives), so the wait is a `busy` here.
-fn keypad<S: ChannelStore>(app: &mut App, st: &S, f: impl FnOnce(&mut App) -> Result<(), crate::remote::KeyRefusal>) -> Result<(), crate::remote::KeyRefusal> {
+#[inline(never)]
+fn keypad<S: ChannelStore>(app: &mut App, st: &S, f: &mut dyn FnMut(&mut App) -> Result<(), crate::remote::KeyRefusal>) -> Result<(), crate::remote::KeyRefusal> {
     if app.write_pending() || st.data().busy() {
         return Err(crate::remote::KeyRefusal::Busy);
     }

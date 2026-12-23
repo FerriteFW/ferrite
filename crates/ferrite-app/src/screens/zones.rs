@@ -191,28 +191,18 @@ pub(crate) fn nearest(store: &impl ChannelStore, here: Pos, hidden: bool, out: &
 }
 
 /// The Nearby row (CHAN-29): the nearest listed channel with a position, with a fix; None hides the row. Found
-/// again only when [`near_key`] changed.
-pub(crate) fn nearby(app: &mut App, store: &impl ChannelStore) -> Option<Near> {
+/// again only when [`near_key`] changed, whoever asks: the readback asks once a line, so Live View on this page
+/// searched every channel for each of its lines (12 s on a full radio, a watchdog restart: found by the soak).
+pub(crate) fn nearby(app: &App, store: &impl ChannelStore) -> Option<Near> {
     let here = here(store)?;
     let key = near_key(here, store, app.set.show_hidden);
-    if app.near.key != key {
+    if app.near.get().key != key {
         let mut one = [None];
         nearest(store, here, app.set.show_hidden, &mut one);
         let n = one[0].unwrap_or(Near { num: u16::MAX, m: 0, deg: 0 });
-        app.near = NearCache { key, m: n.m, num: n.num, deg: n.deg };
+        app.near.set(NearCache { key, m: n.m, num: n.num, deg: n.deg });
     }
-    app.near.near()
-}
-
-/// [`nearby`] without the App's cache (the readback, LINK-19): the cached answer when it is current.
-pub(crate) fn nearby_now(app: &App, store: &impl ChannelStore) -> Option<Near> {
-    let here = here(store)?;
-    if app.near.key == near_key(here, store, app.set.show_hidden) {
-        return app.near.near();
-    }
-    let mut one = [None];
-    nearest(store, here, app.set.show_hidden, &mut one);
-    one[0]
+    app.near.get().near()
 }
 
 // ---- the list's rows ----

@@ -357,7 +357,7 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
     let t = app.text;
     match to {
         TextFor::ContactCall | TextFor::ContactName => return super::contacts::typed(app, to, t.as_bytes(), store),
-        TextFor::ChannelName => super::chedit::edit(app, |c| c.set_name(t.as_bytes())),
+        TextFor::ChannelName => super::chedit::edit(app, &mut |c| c.set_name(t.as_bytes())),
         TextFor::Channel(n) => {
             if let Some(mut c) = store.get(n) {
                 c.set_name(t.as_bytes());

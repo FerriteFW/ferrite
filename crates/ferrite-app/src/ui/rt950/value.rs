@@ -102,7 +102,7 @@ pub(super) fn render(this: Value, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
                     w::field(b, 14, W - 28, y + 4, y + 21, y + 17, why.as_bytes(), const { &w::st(&BODY, AMBER, BG, Align::Center) });
                 });
             }
-            None => picker(lcd, W / 2 - 80, y, 160, 5, 16, v, n, |i, b| text_of(app, item, i, b), BG),
+            None => picker(lcd, W / 2 - 80, y, 160, 5, 16, v, n, &|i, b| text_of(app, item, i, b), BG),
         }
     }
     // The next quick rows, under the box (the mock-up's 2-5).

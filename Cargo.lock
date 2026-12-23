@@ -443,6 +443,7 @@ dependencies = [
  "uafsk",
  "udsc",
  "udsp",
+ "ufx25",
  "upocsag",
  "usstv",
 ]

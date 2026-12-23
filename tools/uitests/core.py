@@ -238,6 +238,8 @@ class T:
         self.last = self.stable()
         if not self._homing and self.last.id:
             self.visited.add(self.last.id)
+        if hasattr(self.r, "seen"):  # uitest.py --camera: this screen photographed beside the simulator's
+            self.r.seen(self.last)
         return self.last
 
     def stable(self, timeout=STABLE_S):

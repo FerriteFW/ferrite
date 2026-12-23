@@ -171,6 +171,19 @@ def plain(text, texts=False):
     return out
 
 
+# Live pictures the simulator has no copy of: masked, with the reason. By the readback's screen id.
+LIVE = {
+    "Scope": [dict(box=(0, 24, 240, 296), why="the band's levels, off the air")],
+}
+
+
+def live(ui):
+    """The masks for the screen a readback shows (LIVE, and home's band strip while it sweeps)."""
+    if ui.get("state", {}).get("mode") == "strip":
+        return [dict(box=(0, 198, 240, 236), why="the band strip's levels, off the air")]
+    return LIVE.get(ui["screen"].get("id"), ())
+
+
 class Booth:
     """The radio, the simulator beside it and the camera: `shoot` compares the screen shown now."""
 
@@ -192,6 +205,27 @@ class Booth:
             self.sim.close()
         self.sim = twin.Sim(self.exe, self.flash)
         self.world()
+        self.level()
+
+    def level(self):
+        """What the radio holds in RAM and hasn't saved yet (settings and slots are written some seconds after a
+        change), given to the simulator."""
+        import uitest
+        if self.state is None:
+            self.state = uitest.State(self.r)
+        st, notes = self.state, []
+        st.r = self.r
+        nd, st.slots = st.nondefault(), st.slot_lines()
+        st.r = self.sim.r
+        try:
+            for path, value in nd.items():
+                st.paths[path] = value
+            st.restore(notes, nd)
+        finally:
+            st.r = self.r
+        self.sim.r.press("BACK", long=True)
+        if notes:
+            self.log(f"the simulator isn't level with the radio: {'; '.join(notes)[:300]}")
 
     def resync(self):
         """After the two went apart: the radio's flash read again (what changed), a new simulator on it."""
@@ -215,6 +249,8 @@ class Booth:
             t.join()
 
     behind = None
+    state = None
+    lost = fl.RadioError
 
     def keys(self, seq, long=False):
         self.steps.append(["long" if long else "keys", seq])
@@ -328,7 +364,8 @@ class Booth:
         """The camera's look fitted again on every screen of the run, and each judged again by it: colours no
         calibration screen had are in now. A fault on some screens can't bend it (pixels that don't fit count less),
         and a panel whose channels are swapped fails outright (Look.straight)."""
-        pairs = [p for p in self.pairs if p[0] in self.results]
+        kept = {id(r) for r in self.results}  # a first try that was shot again isn't
+        pairs = [p for p in self.pairs if id(p[0]) in kept]
         if self.port_sim or len(pairs) < 20:
             return
         noise = self.look.noise
@@ -371,6 +408,70 @@ class Booth:
         if self.sim:
             self.sim.close()
         self.cam.close()
+
+
+class Watched:
+    """The radio as tools/uitest.py --camera gives it to the tests: their keys, knob and settings go to the simulator
+    too, and each screen a test reads back that this run hasn't photographed yet is shot (core.T.ui calls `seen`).
+    A shot takes about a second, so a test that counts on something shown for less can fail in such a run: its verdict
+    is the screens', not the tests'."""
+
+    def __init__(self, booth):
+        self.booth, self.shown, self.test, self.shooting = booth, set(), "", False
+
+    def __getattr__(self, name):
+        return getattr(self.booth.r, name)
+
+    def press(self, name, long=False):
+        self.booth.keys(name + (":long" if long else ""))
+
+    def down(self, name):
+        self.booth.keys(name + ":down")
+
+    def up(self, name):
+        self.booth.keys(name + ":up")
+
+    def keys(self, seq, long=False):
+        self.booth.keys(seq, long=long)
+
+    def knob(self, n):
+        self.booth.knob(n)
+
+    def cmd(self, line):
+        w = line.split()
+        if w[:1] == ["set"] or w[:1] == ["slot"] and len(w) > 2:
+            return self.booth.cmd(line)
+        return self.booth.r.cmd(line)
+
+    def begin(self, test):
+        """Before a test: both on the same home, or the simulator started again on the radio's flash."""
+        self.test, b = test, self.booth
+        try:
+            b.home()
+            b.world()
+            time.sleep(0.1)
+            if plain(b.r.ui_text()) != plain(b.sim.r.ui_text()) or b.r.cmd("get") != b.sim.r.cmd("get"):
+                b.resync()
+        except (OSError, TimeoutError, fl.RadioError) as e:
+            b.log(f"  {test}: the simulator couldn't be put level: {e}")
+
+    def seen(self, u):
+        if self.shooting or u.state.get("keyed", "-") != "-":
+            return
+        bar = {k: v for k, v in u.bar.items() if k in ("lock", "scan", "watch", "lpm", "vox", "sat")}
+        sign = (u.id, u.title, tuple(u.names()), u.sel and u.sel["name"], str(u.toast), str(u.popup), len(u.qmenu or ()),
+                u.state.get("theme"), tuple(sorted(bar.items())), tuple(c.get("state") for c in u.cards.values()))
+        if sign in self.shown or u.id in ("", "Boot"):
+            return
+        self.shown.add(sign)
+        self.shooting = True
+        try:
+            self.booth.shoot(f"{self.test}-{len(self.shown):03d}-{u.id}", masks=live(u.d), tries=1)
+        except (OSError, TimeoutError, fl.RadioError) as e:
+            self.booth.results.append(dict(name=f"{self.test}-{u.id}", what="", steps=list(self.booth.steps), at=time.time(),
+                                           screen=u.id, title=u.title, result="skipped", why=f"{type(e).__name__}: {e}"))
+        finally:
+            self.shooting = False
 
 
 def diff_lines(theirs, mine, most=8):
@@ -541,6 +642,27 @@ class Rig:
             self.stand_in.close()
         else:
             self.r.close()
+
+
+STAND_IN = None  # a twin.Sim in the radio's place: the check of this tool on itself (no camera)
+
+
+def for_tests(r, radio, out=None, log=say):
+    """The booth for tools/uitest.py --camera: this radio, the saved calibration (or one made now)."""
+    sim = not isinstance(getattr(r, "spec", ""), str) or r.spec.startswith("tcp:")
+    cal = None
+    if not sim and os.path.exists(CAL):
+        with open(CAL) as f:
+            cal = json.load(f)
+    out = os.path.join(out, "camera") if out else os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_uitest_{radio}")
+    if STAND_IN:
+        return Booth(r, sim_exe(radio), NoCamera(), None, out, log=log, port_sim=STAND_IN)
+    if sim:
+        raise SystemExit("--camera photographs a radio's screen: camera.py walk --port sim checks the tool itself")
+    booth = Booth(r, sim_exe(radio), Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera(), cal, out, log=log)
+    if cal is None:
+        calibrate(booth)
+    return booth
 
 
 def sample_flash(exe):

@@ -8,6 +8,7 @@ slots are put back at the end, checked against the snapshot (uitest.State).
 """
 import time
 
+import camera
 import camlook
 
 # What a walk leaves out, said in every report.
@@ -18,12 +19,6 @@ NOT_COVERED = [
     "FM broadcast and monitor: the speaker would play",
     "Popups of things heard (a message, an alert, a page, DTMF, CW): nothing is sent to the radio",
 ]
-
-# Live pictures the simulator has no copy of: masked, with the reason. By the readback's screen id; boxes cover both
-# layouts (standard and XL) unless a flavour is given.
-LIVE = {
-    "Scope": [dict(box=(0, 24, 240, 296), why="the band's levels, off the air")],
-}
 
 GROUPS = {  # MENU 0 path: rows to step over with DOWN (none: only its list)
     "1": 6, "1 6": 4, "2": 6, "2 6": 4, "3": 8, "3 1": 6, "4": 8, "4 2": 6, "4 5": 2, "5": 9, "5 5": 7, "5 6": 6, "5 7": 3,
@@ -104,16 +99,15 @@ def chains():
 
 
 # Themes and layouts: each with these chains, so the colours of the parts are seen in every theme.
-LOOKS = [("0 7 1 1", t) for t in ("Daylight", "Night red", "Cyberpunk", "Colour")] + [("0 7 2", t) for t in ("Activity", "Single")]
+LOOKS = [("0 7 1 1", t) for t in ("Daylight", "Night red", "Cyberpunk", "Colour")] + [("0 7 2", t) for t in ("Watch + activity", "Single + scope")]
 LOOK_CHAINS = [("look", [("home", ""), ("quick", "MENU"), ("menu", "BACK:long MENU:long"), ("group", "7"), ("about", "BACK:long MENU 0 9 8")])]
 
 
 def redraw(booth, args):
-    """Placeholder until the timing of a redraw is measured (camera.py redraw)."""
-    from camera import say
+    """`camera.py redraw KEYS`: three times the keys' redraw measured."""
     key = " ".join(args) or "MENU"
     for times in measure(booth, key):
-        say(times)
+        booth.log(times)
     return 0
 
 
@@ -165,7 +159,7 @@ def walk(booth, only=(), log=None):
             if want(c, steps):
                 run(booth, steps)
         for path, value in LOOKS:
-            sets = [(c, [(f"{value.lower().replace(' ', '-')}-{n}", k) for n, k in steps]) for c, steps in LOOK_CHAINS]
+            sets = [(c, [(f"{value.lower().replace(' + ', '-').replace(' ', '-')}-{n}", k) for n, k in steps]) for c, steps in LOOK_CHAINS]
             if not any(want(c, steps) for c, steps in sets):
                 continue
             booth.home()
@@ -188,16 +182,31 @@ def walk(booth, only=(), log=None):
 def run(booth, steps):
     """One chain from home, a photograph after each step's keys. A step the two answer differently (the simulator on
     another screen) ends the chain's rest as skipped, then both start level again."""
+    try:
+        chain(booth, steps)
+    except (OSError, TimeoutError, booth.lost) as e:
+        done = {r["name"] for r in booth.results}
+        skip(booth, [n for n, _ in steps if n not in done], f"{type(e).__name__}: {e}")
+        time.sleep(1)
+        booth.r.press("BACK", long=True)
+        booth.resync()
+
+
+def skip(booth, names, why):
+    for n in names:
+        booth.results.append(dict(name=n, what="", steps=list(booth.steps), at=time.time(), result="skipped", screen="?", title="", why=why))
+        booth.log(f"  [skipped] {n}: {why}")
+
+
+def chain(booth, steps):
     booth.home()
     for k, (name, keys) in enumerate(steps):
         if keys:
             booth.keys(keys)
-        masks = LIVE.get(booth.r.ui()["screen"].get("id"), ())
+        masks = camera.live(booth.r.ui())
         res = booth.shoot(name, masks=masks)
         if res["result"] == "skipped" and "another screen" in res["why"]:
-            for left, _ in steps[k + 1:]:
-                booth.results.append(dict(name=left, what="", steps=list(booth.steps), at=time.time(), result="skipped", screen="?",
-                                          title="", why=f"not reached: the two went apart at {name}"))
+            skip(booth, [n for n, _ in steps[k + 1:]], f"not reached: the two went apart at {name}")
             booth.r.press("BACK", long=True)
             booth.resync()
             return

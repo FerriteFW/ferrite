@@ -626,7 +626,7 @@ def run(a, port, sim, tests, sess_dir=None, log=say):
             left = [f"final check: {type(e).__name__}: {e}"]
         if booth is not None:
             page = booth.finish(dict(label=f"UI tests, {jobs.RADIOS[a.radio]} {version} {build}", radio=a.radio, build=build,
-                                     started=started.isoformat(timespec="seconds")))
+                                     bench=r.bench, started=started.isoformat(timespec="seconds")))
             log(camera.counts_line(camera.counts(booth.results)) + f"\ncamera report: {page}")
             booth.close()
         r.close()

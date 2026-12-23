@@ -33,6 +33,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -174,6 +175,9 @@ def plain(text, texts=False):
 # Live pictures the simulator has no copy of: masked, with the reason. By the readback's screen id.
 LIVE = {
     "Scope": [dict(box=(0, 24, 240, 296), why="the band's levels, off the air")],
+    "Hf": [dict(box=(130, 102, 240, 120), why="the short-wave chip's S and SNR, changing faster than a photograph"),
+           dict(box=(0, 151, 240, 172), why="the short-wave S meter, the same")],
+    "Fox": [dict(box=(0, 24, 240, 296), why="the level and its graph: ten seconds of the air")],
 }
 
 
@@ -599,10 +603,46 @@ def report(folder):
 
 # ---- The commands ----
 
-def sim_exe(radio):
-    """The simulator this build is compared with: with the bench features when the radio's build has them."""
+def sim_exe(radio, build=None, bench=False):
+    """The simulator a radio is compared with: its flavour, saying its build ID (About shows it), with the bench
+    features when its build has them (a bench build has menu rows a user's hasn't)."""
     import uitest
-    return uitest.build_sim(radio)
+    was = os.environ.get("FERRITE_COMMIT")
+    if build:
+        os.environ["FERRITE_COMMIT"] = build
+    keep = uitest.SIM_FEATURES[radio]
+    if bench:
+        f = [x for x in keep if x != "--features"]
+        uitest.SIM_FEATURES[radio] = ["--features", ",".join(f + ["ferrite-sim/bench"])]
+    try:
+        exe = uitest.build_sim(radio)
+        # its own copy: another build of the simulator goes over the file while a run lasts
+        own = f"{exe}-twin{'-bench' if bench else ''}"
+        shutil.copy2(exe, own + ".new")
+        os.replace(own + ".new", own)
+        return own
+    finally:
+        uitest.SIM_FEATURES[radio] = keep
+        if build:
+            os.environ.pop("FERRITE_COMMIT")
+            if was is not None:
+                os.environ["FERRITE_COMMIT"] = was
+
+
+def twin_exe(r, radio, build=None):
+    return sim_exe(radio, build or commit(r), r.bench)
+
+
+def commit(r):
+    """The build ID the radio's About page says (SELF-5); no request or command gives it."""
+    r.press("BACK", long=True)
+    r.keys("MENU 0 9 8")
+    time.sleep(0.3)
+    m = re.search(r"v\d+\.\d+\.\d+\S* ([0-9a-f]{7,}\+?|unknown)", r.ui_text() + r.ui_text(3))
+    r.press("BACK", long=True)
+    if not m:
+        say("the radio's build ID isn't on its About page as read back: the simulator says its own")
+    return m and m.group(1)
 
 
 def flavour(r):
@@ -627,14 +667,14 @@ class Rig:
         info = self.r.link.ok(fl.INFO)
         self.info = dict(label=f"{'Ferrite XL ' if self.radio == 'rt950xl' else 'Ferrite '}{fl.text(info)[0]} {self.r.build}, "
                                f"{'the radio' if not self.stand_in else 'a simulator standing in'}", radio=self.radio,
-                         build=self.r.build, started=datetime.datetime.now().isoformat(timespec="seconds"))
+                         build=self.r.build, commit=commit(self.r), bench=self.r.bench, started=datetime.datetime.now().isoformat(timespec="seconds"))
         cal = None
         if self.stand_in is None and os.path.exists(CAL):
             with open(CAL) as f:
                 cal = json.load(f)
         self.out = out or os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_{self.radio}_{self.r.build}".replace("+", "-"))
         cam = NoCamera() if self.stand_in else Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera()
-        self.booth = Booth(self.r, sim_exe(self.radio), cam, cal, self.out, port_sim=self.stand_in)
+        self.booth = Booth(self.r, twin_exe(self.r, self.radio, self.info["commit"]), cam, cal, self.out, port_sim=self.stand_in)
 
     def close(self):
         self.booth.close()
@@ -656,10 +696,10 @@ def for_tests(r, radio, out=None, log=say):
             cal = json.load(f)
     out = os.path.join(out, "camera") if out else os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_uitest_{radio}")
     if STAND_IN:
-        return Booth(r, sim_exe(radio), NoCamera(), None, out, log=log, port_sim=STAND_IN)
+        return Booth(r, twin_exe(r, radio), NoCamera(), None, out, log=log, port_sim=STAND_IN)
     if sim:
         raise SystemExit("--camera photographs a radio's screen: camera.py walk --port sim checks the tool itself")
-    booth = Booth(r, sim_exe(radio), Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera(), cal, out, log=log)
+    booth = Booth(r, twin_exe(r, radio), Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera(), cal, out, log=log)
     if cal is None:
         calibrate(booth)
     return booth
@@ -684,11 +724,11 @@ def replay(folder, names=(), out=None, log=say):
     flash, d = twin.load(folder)
     out = out or os.path.join(folder, "pictures")
     os.makedirs(out, exist_ok=True)
-    exe, got = sim_exe(d.get("radio", "rt950")), {}
-    with twin.Sim(exe, flash) as s:
-        for sc in d["screens"]:
-            if names and sc["name"] not in names:
-                continue
+    exe, got = sim_exe(d.get("radio", "rt950"), d.get("commit"), d.get("bench", False)), {}
+
+    def one(sc):
+        # a simulator for each: what another screen's keys left (the active slot, a theme) isn't in this one's way
+        with twin.Sim(exe, flash) as s:
             s.r.press("BACK", long=True)
             for how, what in sc["steps"]:
                 if how == "cmd":
@@ -702,9 +742,15 @@ def replay(folder, names=(), out=None, log=say):
             if sc.get("clock"):
                 s.clock(sc["clock"])
             time.sleep(0.3)
-            got[sc["name"]] = camlook.rgb565(s.frame()[0])
+            return camlook.rgb565(s.frame()[0])
+
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [sc for sc in d["screens"] if not names or sc["name"] in names]
+    with ThreadPoolExecutor(8) as pool:
+        for sc, pic in zip(todo, pool.map(one, todo)):
+            got[sc["name"]] = pic
             path = os.path.join(out, re.sub(r"[^A-Za-z0-9._-]+", "-", sc["name"]) + ".png")
-            save(got[sc["name"]], path)
+            save(pic, path)
             log(path)
     missing = set(names) - set(got)
     if missing:

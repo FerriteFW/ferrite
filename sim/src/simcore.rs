@@ -1521,6 +1521,33 @@ mod tests {
         }
     }
 
+    /// LINK-19.6: a simulator beside a real radio starts from the radio's flash and takes its world from the radio's
+    /// readback: the battery and a slot's signal as read, none of the sample's stations, the same picture each time.
+    #[test]
+    fn beside_a_radio_only_its_readback_is_heard() {
+        let img = SimCore::new(1, false).flash_image();
+        let go = |lines: &str| {
+            let mut s = SimCore::beside(img.clone());
+            s.twin_read(lines);
+            s.set_clock(1_798_000_000);
+            run(&mut s, 0, 6000);
+            s
+        };
+        let quiet = "power mv=7400 pct=37 low=0 cutoff=0 spkmic=0\ngps state=searching sats=0 clock=1 bt_on=0 bt=0\n\
+                     card A active=1 s=\"-121 dBm\" meter=1 rx=0 scan=0 kind=slot\n\
+                     card B active=0 s=\"-121 dBm\" meter=1 rx=0 scan=0 kind=slot\n";
+        let mut s = go(quiet);
+        assert_eq!(s.dev.battery_pct, 37);
+        assert!(s.radio.live.slots.iter().all(|l| !l.squelch_open), "no station of the sample's is on the air");
+        assert!(go(quiet).panel(false) == s.panel(false), "two runs, one picture");
+        let before = s.panel(false);
+        s.twin_read("card A active=1 s=\"S9\" meter=17 rx=1 scan=0 kind=slot\n");
+        run(&mut s, 6000, 7000);
+        assert!(s.radio.live.slots[0].squelch_open);
+        assert!(s.panel(false) != before, "the radio hears a station: so does the picture");
+        assert!(s.panel(false) == s.panel(true), "nothing stale: the same drawn from scratch");
+    }
+
     /// LINK-58.1: the seeded sample's range presets hold their skipped frequencies, each within its range: none
     /// left blank (erased flash), so `what` 11 sends what the sample has.
     #[test]

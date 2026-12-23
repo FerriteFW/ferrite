@@ -98,8 +98,14 @@ pub fn dialog(lcd: &mut impl Panel, y: i32, h: i32, title: &[u8], c: u16) {
         card(lcd, 10, y, W - 20, h, c);
         lcd.fill_r(11, y + 1, W - 22, 24, 2, c);
         lcd.fill(11, y + 14, W - 22, 11, c);
-        lcd.text4_rows(19, y + 18, title, &BODY_B, WHITE, c, y + 2, y + 25);
+        lcd.text4_rows(19, y + 18, title, &BODY_B, title_ink(c), c, y + 2, y + 25);
     });
+}
+
+/// A dialog's title ink on its bar of colour `c`: dark on amber (white on it was 1.6:1 in dark, DISP-8; BLUE_FG is
+/// the dark ink on a filled colour, white in daylight, where AMBER is dark), else white.
+pub fn title_ink(c: u16) -> u16 {
+    if c == AMBER { BLUE_FG } else { WHITE }
 }
 
 /// A key chip like the hint bar's ("MENU 0 8 8"), blue outlined; returns its width.

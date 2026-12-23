@@ -1197,10 +1197,13 @@ fn kv_large(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], va
     let vx = value_from(st, label);
     let vw = W - 8 - vx;
     let y1 = y + h - st.line as i32;
-    let base = y + if st.base == 0 { h / 2 + BODY_MID } else { st.base as i32 + (BODY_ASC - 13) };
+    let mut v = fit(value, &BODY, vw);
+    // a centred style's value on two lines: the first centred in the row's first line (in the whole row, the
+    // second's baseline was past the row's end and only the tops of its letters showed)
+    let mid = if st.wrap && v.len() < value.len() { h.min(KV_LINE) } else { h };
+    let base = y + if st.base == 0 { mid / 2 + BODY_MID } else { st.base as i32 + (BODY_ASC - 13) };
     lcd.fill(0, y, W, y1 - y, bg);
     lcd.text4_rows(8, base, label, &BODY, lc, bg, y, y1);
-    let mut v = fit(value, &BODY, vw);
     let mut rest: &[u8] = b"";
     if crate::fonts::KV_WORDS && st.wrap && v.len() < value.len() {
         match kv_words(value, vw, vw).or_else(|| kv_words(value, vw, W - 32).map(|b| b | 1 << 15)) {
@@ -2034,6 +2037,23 @@ mod tests {
         // (Ferrite XL's About lays a long value under its label: ui/rt950xl/info.rs)
         assert!(crate::fonts::SBAR_SQUEEZE || text4_width(b"v0.9.10 1234567+", &BODY) <= kv_value_w(&KV_STATUS, b"Unofficial"));
         assert_eq!(kv_value_w(&KV_DETAIL, b"Any label at all"), W - 8 - KV_DETAIL.vx as i32, "a fixed column's room");
+    }
+
+    /// A centred row's value on two lines (Ferrite XL's Status page, "Scan  C: 120.150 \u{b7} Airband") has its second
+    /// line whole: the capitals end above the row's rule.
+    #[test]
+    fn kv_centred_second_line_whole() {
+        if !crate::fonts::LARGE {
+            return; // (kv_large's rows)
+        }
+        let st = KvStyle { wrap: true, ..KV_STATUS };
+        let value: &[u8] = b"C: 120.150 MHZ AIRBAND AND MORE";
+        let h = kv_h(&st, value, 20);
+        assert_eq!(h, KV_LINE2);
+        let mut fb = FrameBuffer::new();
+        kv(&mut fb, 40, h, &st, b"Scan", value, GREEN, false, Cue::default());
+        assert!((0..W).any(|x| fb.at(x, 40 + h - 6) == GREEN), "the second line");
+        assert!((0..W).all(|x| fb.at(x, 40 + h - 2) == BG), "the second line runs into the rule");
     }
 
     #[test]

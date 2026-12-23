@@ -121,11 +121,19 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.peek(num)[1] == 0xFF
     }
 
+    /// Few of the channel slots hold one, so a pass over them all looks before it reads a record; with most of them
+    /// held the look is only a second read each (CHAN-29.2).
+    pub(crate) fn sparse(&self) -> bool {
+        self.count.get() < MAX_CHANNELS / 4
+    }
+
     /// Channel `num`'s record, if it holds a channel under `key` (a zone, no zone, or [`ALL`]).
     pub(crate) fn member(&self, key: ZoneId, num: u16) -> Option<[u8; CH_LEN]> {
-        let [lo, sq] = self.peek(num);
-        if sq == 0xFF || key != ALL && lo != key as u8 {
-            return None;
+        if key != ALL || self.sparse() {
+            let [lo, sq] = self.peek(num);
+            if sq == 0xFF || key != ALL && lo != key as u8 {
+                return None;
+            }
         }
         let b = self.read_ch(num);
         (ch_valid(&b) && (key == ALL || zkey(ch_zone(&b)) == key)).then_some(b)

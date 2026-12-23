@@ -108,9 +108,10 @@ pub(super) fn record<S: ChannelStore>(st: &S, w: u8, idx: u16, win: &mut Window)
 /// LINK-58.1: preset `i`'s skipped frequencies as stored, each to `put`, blank entries (erased flash's 0xFFFFFFFF, or
 /// 0: never a frequency) left out; how many went.
 fn preset_skips(d: &dyn crate::data::Data, i: u8, mut put: impl FnMut(u32)) -> usize {
-    let n = d.preset(i).map_or(0, |p| p.skips.min(PRESET_SKIPS_MAX as u8));
+    let mut list = [0; PRESET_SKIPS_MAX];
+    let n = d.preset_skip_list(i, &mut list);
     let mut k = 0;
-    for f in (0..n).filter_map(|j| d.preset_skip(i, j)).filter(|&f| f != u32::MAX && f != 0) {
+    for &f in list[..n].iter().filter(|&&f| f != u32::MAX && f != 0) {
         put(f);
         k += 1;
     }
@@ -225,7 +226,8 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
             if (0..n).any(|j| (0..j).any(|k| f(k) == f(j))) {
                 return o.invalid(txt!("skip: each frequency once"));
             }
-            if p.skips as usize == n && (0..n).all(|j| d.preset_skip(idx as u8, j as u8) == Some(f(j))) {
+            let mut list = [0; PRESET_SKIPS_MAX];
+            if p.skips as usize == n && d.preset_skip_list(idx as u8, &mut list) == n && (0..n).all(|j| list[j] == f(j)) {
                 return Status::Ok;
             }
             let mut at = 0;

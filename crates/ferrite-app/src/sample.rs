@@ -451,6 +451,11 @@ impl Sample {
         self.chans.iter().find(|c| c.get().is_some_and(|c| c.num == num))
     }
 
+    /// A GPS sentence came: on the radio each moves [`Data::version`], several a second (CHAN-29.2).
+    pub fn gps_sentence(&self) {
+        self.bump();
+    }
+
     fn bump(&self) -> bool {
         self.version.set(self.version.get().wrapping_add(1));
         true

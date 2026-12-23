@@ -1836,7 +1836,7 @@ fn held<S: ChannelStore>(st: &S, w: u8, i: u16) -> bool {
     match w {
         // LINK-53: a stored channel; whether it has a position is its record's (read by `READ_MANY` only)
         what::CHANNEL | what::POSITION => st.zone_of(i).is_some(),
-        what::ZONE => st.zone_name(i).is_some(),
+        what::ZONE => st.has_zone(i),
         what::CONTACT => i < st.data().contacts(),
         what::LIST_HASH => true,
         what::QUICK | what::WAYPOINT | what::DTMF | what::PAGER_NAME | what::PRESET_SKIPS | what::SAT | what::SAT_INFO => lists::held(st, w, i),

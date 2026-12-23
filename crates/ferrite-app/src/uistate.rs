@@ -44,6 +44,10 @@ use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
+/// The structured lines of the screens other than home (`row`, `sat`, `setup`, ...) are for the PC's UI tests: bench
+/// builds and the simulator have them. A user build's Live View reads the drawn texts (LINK-19.5), so it leaves them out.
+const SCREEN_LINES: bool = cfg!(any(feature = "bench", not(target_os = "none")));
+
 /// Line `i` of the description into `out`; false past the last.
 #[cfg(not(feature = "pixel-mirror"))]
 pub fn line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &LiveAll, i: u16, out: &mut Line) -> bool {
@@ -569,7 +573,11 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
     }
     if !d.bare {
-        body(app, cx, d);
+        if SCREEN_LINES {
+            body(app, cx, d);
+        } else if matches!(app.screen, Screen::Home) {
+            home_lines(app, cx, d);
+        }
     }
     if let Some(l) = d.ln() {
         l.push(b"hints");
@@ -616,18 +624,20 @@ fn table<S: ChannelStore>(app: &App, cx: &Cx<S>, t: &screens::table::Table<()>, 
     }
 }
 
+fn home_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
+    for s in 0..SLOTS as u8 {
+        card(app, cx, s, d);
+        bcast_line(app, cx, s, d);
+    }
+    aprs_card_line(app, cx, d);
+    aprs_sq_line(app, cx, d);
+}
+
 /// What each screen adds: the same values its `render` draws.
 fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     use screens::*;
     match app.screen {
-        Screen::Home => {
-            for s in 0..SLOTS as u8 {
-                card(app, cx, s, d);
-                bcast_line(app, cx, s, d);
-            }
-            aprs_card_line(app, cx, d);
-            aprs_sq_line(app, cx, d);
-        }
+        Screen::Home => home_lines(app, cx, d),
         Screen::Quick(qk) => {
             if quick::fm_rows(app) {
                 // BCR-28, BCR-31: FM's own rows, then the saved stations and More
@@ -817,11 +827,11 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kq(l, "note", note.as_bytes());
             }
         }
-        Screen::ToneSearch(ts) => {
+        Screen::Probe(ts) if !ts.count => {
             // TSRCH-2: the tone found ("" while searching), the slot's signal, the question, the last hits
             if let Some(l) = d.ln() {
                 let mut t = Buf::<16>::new();
-                crate::slot::tone_text(ts.shown(app, cx.live), &mut t);
+                crate::slot::tone_text(ts.shown(app, cx.live).tone, &mut t);
                 l.push(b"tsearch");
                 slot_word(l, ts.slot);
                 kq(l, "found", t.as_bytes());
@@ -854,14 +864,25 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "length", fx.secs() as u32);
             }
         }
-        Screen::Counter(c) => {
-            // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held
+        Screen::Probe(c) => {
+            // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held;
+            // TSRCH-18: its tone ("" not known, "none"), and whether it asks about TX
             if let Some(l) = d.ln() {
-                let (f, rssi, now) = c.shown(app, cx.live);
+                let sh = c.shown(app, cx.live);
+                let (f, rssi, now) = (sh.f, sh.rssi, sh.now);
                 l.push(b"counter freq=");
                 mhz(l, f);
                 kq(l, "s", if f == 0 { Buf::new() } else { w::s_text(rssi) }.as_bytes());
                 kns(l, "meter live hold", &[if f == 0 { 0 } else { w::meter_level(rssi) as u32 }, now as u32, c.hold as u32]);
+                let mut t = Buf::<16>::new();
+                match sh.word() {
+                    Some(w) => crate::slot::tone_text(w, &mut t),
+                    None if sh.tone != 0 => t.set(b"none"),
+                    None => {}
+                }
+                kq(l, "tone", t.as_bytes());
+                kn(l, "ask", c.ask_tx as u32);
+                kn(l, "raw", c.measured(cx.live)); // as measured, 10 Hz units (0: nothing live, or held)
             }
         }
         Screen::Permit(p) => {
@@ -1581,8 +1602,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Emergency(_) => "Emergency",
         Screen::Scan(_) => "Scan",
         Screen::Scope(_) => "Scope",
-        Screen::ToneSearch(_) => "ToneSearch",
-        Screen::Counter(_) => "Counter",
+        Screen::Probe(p) => if p.count { "Counter" } else { "ToneSearch" },
         Screen::Crossband(_) => "Crossband",
         Screen::Squelch(_) => "Squelch",
         Screen::Permit(_) => "Permit",

@@ -44,8 +44,11 @@ pub struct Acars {
 
 crate::screens::shared::mix_fields!(Acars { cur, detail, strip, line, air });
 
-/// ACARS-1: the list, on the newest message.
-pub fn open(_app: &mut App) -> Screen {
+/// ACARS-1: the list, on the newest message; refused with the active slot on 18-64 MHz (ACARS-11.3).
+pub fn open(app: &mut App) -> Screen {
+    if app.relay_refuses(super::activity::Mode::Acars) {
+        return app.screen;
+    }
     Screen::Acars(Acars { cur: Cursor::default(), detail: false, strip: false, line: 0, air: UNCHECKED })
 }
 

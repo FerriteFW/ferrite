@@ -624,6 +624,18 @@ mod tests {
         assert!((74..=82).contains(&metres(wp, east)), "{}", metres(wp, east));
     }
 
+    /// GPS-12: the alarm fires for a waypoint just across the date line (Taveuni, Fiji: the 180th meridian crosses
+    /// the island): 0.0002 degrees of longitude at 16.8 S is about 21 m, not most of the way round the world.
+    #[test]
+    fn arrival_across_the_date_line() {
+        let wp = Pos { lat: -168_000_000, lon: 1_799_999_000 };
+        let mut a = Arrival::default();
+        a.target(Some((3, wp)));
+        let (i, d) = a.check(Pos { lat: -168_000_000, lon: -1_799_999_000 }, 50).expect("within 50 m");
+        assert_eq!(i, 3);
+        assert!((19..=23).contains(&d), "{d}");
+    }
+
     /// GPS-26 to GPS-28: who needs the module: GPS off, a GPS screen or the alarm, smart beaconing, the next
     /// timed beacon (APRS mode on only); GPS-34.3: the position or satellites page asks for GSV every fix.
     #[test]

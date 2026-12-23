@@ -38,6 +38,9 @@ fn band_scan_as_drawn() {
     t.shows("scanning");
     t.shows("None yet");
     t.shows("Band VHF");
+    if !ferrite_ui::widgets::SHORT {
+        t.shows("156 MHz"); // the position, its unit whole (the short screen's half-width rows fit it)
+    }
     t.reads("hints \"^v\" \"Direction\" \"OK\" \"Hits\" \"SIDE2\" \"Stop\"");
     t.live.slots[a as usize].squelch_open = true;
     t.live.slots[a as usize].rssi = -70;
@@ -51,6 +54,17 @@ fn band_scan_as_drawn() {
     t.live.slots[a as usize].scanning = false;
     t.wait(100);
     t.shows("stopped");
+}
+
+/// SCAN-7: on the RM-08's half-width rows a band scan's position has its unit ("137 to 156 MHz" lost it).
+#[test]
+fn band_position_with_its_unit_rm08() {
+    if !(ferrite_ui::widgets::SHORT && ferrite_ui::fonts::LARGE) {
+        return;
+    }
+    let mut t = T::ready();
+    scanning(&mut t);
+    t.shows("Range 137-156 MHz");
 }
 
 /// SCAN-16: on a hit, the hint bar offers skip and go on; \u{25b2}\u{25bc} leave it ("Skipped").

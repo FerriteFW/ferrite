@@ -38,6 +38,7 @@ pub struct SpiBits {
 
 impl Font4 {
     /// The glyph for a code point, if the font has it.
+    #[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
     pub fn glyph(&self, c: u32) -> Option<&Glyph4> {
         self.glyphs.get(self.index(c)?)
     }
@@ -155,6 +156,7 @@ impl<'a> MaskRows<'a> {
     }
 
     /// The next row's pixels (0-15) into out[..w].
+    #[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
     pub fn next_row(&mut self, out: &mut [u8]) {
         let w = (self.m.w as usize).min(out.len());
         let bits = self.m.bits;
@@ -172,6 +174,7 @@ impl<'a> MaskRows<'a> {
 
 /// One run-length encoded row (the format [`Mask4`] names) from `bits` at byte `pos` into out[..w], `pos` moved
 /// to the next row. Damaged data reads as empty pixels.
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 pub fn rle_row(bits: &[u8], pos: &mut usize, w: usize, out: &mut [u8]) {
     let nib = |k: usize| bits.get(k >> 1).map_or(0, |&b| if k & 1 == 0 { b >> 4 } else { b & 15 });
     let mut x = 0;

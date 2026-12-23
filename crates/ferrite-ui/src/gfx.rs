@@ -55,6 +55,7 @@ fn mix(b: i32, f: i32, a: u8) -> i32 {
 }
 
 /// Blend fg over bg by a/15, through 8-bit channels; identical to gfx_blend in C and to tools/fontgen.py.
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 pub fn blend(bg: u16, fg: u16, a: u8) -> u16 {
     if a == 0 {
         return bg;
@@ -98,6 +99,7 @@ impl Iterator for Chars<'_> {
 }
 
 /// The glyph for c, or '?', or (a digits-only font) its first glyph.
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn glyph4(f: &Font4, c: u32) -> &Glyph4 {
     f.glyph(c).filter(|g| g.adv != 0).or_else(|| f.glyph('?' as u32)).unwrap_or(&f.glyphs[0])
 }
@@ -110,6 +112,7 @@ const RLE_CHARS: usize = 32;
 /// The most bytes one glyph of a font on the SPI part takes (a test checks it).
 pub(crate) const GLYPH_MAX: usize = 256;
 
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn nib(bits: &[u8], k: usize) -> u8 {
     let b = bits[k >> 1];
     if k & 1 != 0 { b & 15 } else { b >> 4 }
@@ -120,6 +123,7 @@ pub fn text4_width(s: &[u8], f: &Font4) -> i32 {
 }
 
 /// A glyph's first and last columns with any ink (the fonts store whole cells, blank columns included).
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn glyph_cols(f: &Font4, g: &Glyph4) -> Option<(i32, i32)> {
     // a font on the SPI part (ferrite#463): the glyph's rows read in one go (a test bounds a glyph's bytes)
     let mut tmp = [0u8; GLYPH_MAX];
@@ -175,6 +179,7 @@ pub struct RleAt {
 /// of the glyphs over each pixel, through `lut`. Not generic: the same code for every panel.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 pub(crate) fn text_row(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, x: i32, x0: i32, baseline: i32, row: i32, rle: &mut RleAt, mut win: Option<&mut Win>) {
     let n = line.len();
     let x1 = x0 + n as i32;
@@ -233,6 +238,7 @@ pub(crate) fn text_row(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, x
 /// live in this frame alone (not inlined into each panel's copy of [`Gfx::text4_rows_at`]).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn text_rows_part(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, (x, x0, baseline): (i32, i32, i32), (y0, y1): (i32, i32), at: &mut RleAt, push: &mut dyn FnMut(&[u16])) {
     let mut slot = core::mem::MaybeUninit::uninit();
     let win = Win::zeroed_in(&mut slot);
@@ -244,6 +250,7 @@ fn text_rows_part(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, (x, x0
 }
 
 pub trait Gfx: Panel {
+    #[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
     fn fill(&mut self, mut x: i32, mut y: i32, mut w: i32, mut h: i32, c: u16) {
         if let Some(r) = self.rec() {
             return r.fill(x, y, w, h, c); // DISP-29
@@ -416,9 +423,15 @@ pub trait Gfx: Panel {
         if x1 <= x0 || y1 <= y0 {
             return w;
         }
+        #[cfg(feature = "contrast")]
+        let given = (fg, bg);
         // themed before blending, so the anti-aliasing runs between the colours actually shown
         let bg = crate::theme::map_bg(bg);
         let fg = crate::theme::ink_on(crate::theme::map(fg), bg); // DISP-18: black on night red's solid red
+        #[cfg(feature = "contrast")]
+        if crate::contrast::on() && text4_ink(s, f).is_some() {
+            crate::contrast::note(crate::contrast::Kind::Text, s, x, baseline, given, (fg, bg));
+        }
         let mut lut = [0u16; 16];
         for (a, v) in lut.iter_mut().enumerate() {
             *v = blend(bg, fg, a as u8);
@@ -477,8 +490,12 @@ pub trait Gfx: Panel {
         if x1 <= x0 || y1 <= y0 {
             return;
         }
+        #[cfg(feature = "contrast")]
+        let given = (c1, bg);
         let bg = crate::theme::map_bg(bg);
         let (c1, m2) = (crate::theme::ink_on(crate::theme::map(c1), bg), m2.map(|(m, c)| (m, crate::theme::ink_on(crate::theme::map(c), bg))));
+        #[cfg(feature = "contrast")]
+        crate::contrast::note(crate::contrast::Kind::Icon, b"(mask)", x, y, given, (c1, bg));
         let mut lut = [0u16; 16];
         for (a, v) in lut.iter_mut().enumerate() {
             *v = blend(bg, c1, a as u8);
@@ -530,8 +547,12 @@ fn sym_icon_now(p: &mut (impl Panel + ?Sized), x: i32, y: i32, alternate: bool, 
     if x1 <= x0 || y1 <= y0 {
         return;
     }
+    #[cfg(feature = "contrast")]
+    let given = (c, bg);
     let bg = crate::theme::map_bg(bg);
     let c = crate::theme::ink_on(crate::theme::map(c), bg);
+    #[cfg(feature = "contrast")]
+    crate::contrast::note(crate::contrast::Kind::Icon, &[b'(', code, b')'], x, y, given, (c, bg));
     let mut lut = [0u16; 16];
     for (a, v) in lut.iter_mut().enumerate() {
         *v = blend(bg, c, a as u8);

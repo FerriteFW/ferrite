@@ -93,6 +93,8 @@ pub struct RadioUi {
     /// The scope's centre, kept between openings.
     pub centre: Freq10,
     pub hits: [Hit; HIT_LIST],
+    /// The counter's tone on the newest hit (TSRCH-18; 0 not known).
+    pub probe_tone: u16,
     /// The scan hit count ([`ferrite_core::msg::SlotLive::hits`]) last counted into the list.
     pub hits_seen: u8,
     /// Scan: zones 0-15 added with digits (SCAN-3).
@@ -185,6 +187,7 @@ impl RadioUi {
             t0: 0,
             centre: 0,
             hits: [Hit { what: 0, at_s: 0, from_s: 0, dbm: 0, n: 0 }; HIT_LIST],
+            probe_tone: 0,
             hits_seen: 0,
             dtmf_seen: 0,
             xb_on: false,
@@ -302,10 +305,9 @@ impl App {
         for s in core::iter::once(self.screen).chain(under) {
             return Some(match s {
                 // PWR-24.4: no scope, counter, tone search, broadcast, HF mode or crossband in Low Power Mode
-                Screen::Scope(_) | Screen::Counter(_) | Screen::ToneSearch(_) if self.low_power() => continue,
+                Screen::Scope(_) | Screen::Probe(_) if self.low_power() => continue,
                 Screen::Scope(_) => Mode::Scope,
-                Screen::ToneSearch(_) => Mode::Tone,
-                Screen::Counter(_) => Mode::Counter,
+                Screen::Probe(p) => if p.count { Mode::Counter } else { Mode::Tone },
                 Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) if self.low_power() => continue, // PWR-24.4 (ferrite#133)
                 Screen::Hf(_) => Mode::Hf,
                 Screen::Sat(_) => Mode::Sat,
@@ -319,8 +321,18 @@ impl App {
         None
     }
 
+    /// SAT-1.1, ACARS-11.3 (ferrite#758): these two listen above 64 MHz and never move the band relay (SAFE-20), which
+    /// the active slot holds on the HF side while it is on 18-64 MHz: they would hear nothing. Refused then, saying why.
+    pub(crate) fn relay_refuses(&mut self, m: Mode) -> bool {
+        let held = matches!(m, Mode::Sat | Mode::Acars) && crate::chanscan::relay(self);
+        if held {
+            self.show_toast(if m == Mode::Sat { b"Satellites" } else { b"ACARS" }, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
+        }
+        held
+    }
+
     /// TX-51 (HF-6, SCOPE-13, SAT-14; ferrite#131): automatic transmissions (APRS frames, KISS) wait while HF
-    /// mode, the band scope, the counter, tone search or the satellite screen runs, also through a person's
+    /// mode, the band scope, the counter, tone search, the satellite screen or ACARS runs, also through a person's
     /// key-up (which stops the mode meanwhile). Home's scope strip doesn't hold them (it stops for the key-up).
     pub fn auto_tx_paused(&self) -> bool {
         self.auto_tx_pause().is_some()
@@ -334,6 +346,7 @@ impl App {
             Mode::Counter => Some("counter"),
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
+            Mode::Acars => Some("ACARS"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -386,6 +399,11 @@ impl App {
         }
         if !self.screen_or_under(|s| matches!(s, Screen::Crossband(_))) {
             self.radio.xb_on = false; // left the repeater's screen: it doesn't start again on return
+        }
+        // SAT-1.1, ACARS-11.3: the active slot went to 18-64 MHz under one of them (the link's SLOT, a channel): it
+        // would hear nothing from here on, so it closes, saying why
+        if self.radio.keyed.is_none() && self.screen_mode().is_some_and(|m| self.relay_refuses(m)) {
+            self.go_home();
         }
         let want = self.wanted_mode();
         // The broadcast: in its own mode, or beside the strip (MODE-5). Stopped before, started after the mode's
@@ -479,7 +497,7 @@ impl App {
     /// The slot the tone search up (or under the screen up) searches.
     fn screen_or_under_tone(&self) -> Option<u8> {
         core::iter::once(&self.screen).chain(self.back.iter().flatten()).find_map(|s| match s {
-            Screen::ToneSearch(t) => Some(t.slot),
+            Screen::Probe(p) if !p.count => Some(p.slot),
             _ => None,
         })
     }

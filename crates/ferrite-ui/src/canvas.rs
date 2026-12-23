@@ -408,6 +408,7 @@ impl<'a> Rd<'a> {
     }
 
     /// The next primitive (None at the end, or at the end of a nested region).
+    #[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
     fn op(&mut self) -> Option<Op<'a>> {
         if self.0.is_empty() {
             return None;
@@ -449,6 +450,7 @@ impl<'a> Rd<'a> {
 
 /// Draw a recording ([`Rec`]) into `p`. Into a band (each primitive clips to its rows) a nested region is its
 /// background and drawing, as [`banded`] draws inside a canvas; onto the panel (`bands`) it goes in bands.
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn replay(rec: &[u8], p: &mut dyn Panel, bands: bool, at: &mut RleCache) {
     // Each band replays the whole recording: anything outside its rows is skipped here, before any work (a text's
     // width, a fill's theming). Most of a SLOT redraw's 35 ms of replay went on that (Oct 23, 2026).
@@ -639,6 +641,7 @@ fn band_hook() {
 
 /// The region in bands of `px`, each sent to `lcd` once; on the host a last pass for the text hints.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
 fn bands(lcd: &mut dyn Panel, px: &mut [u16], x: i32, y: i32, w: i32, h: i32, bg: u16, mut src: Src) {
     let w = w.min(px.len() as i32);
     let rows = (px.len() as i32 / w).max(1);

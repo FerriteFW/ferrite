@@ -47,8 +47,8 @@ pub(super) fn render(this: ChEdit, app: &mut App, lcd: &mut impl Panel, cx: &Cx<
     // VFO-18.2: on the airband with the 8.33 kHz step, the channel name (VFO-18.3: unless 0 7 3 4 says frequency)
     let rx = app.label_step(ch.cfg.step, ch.rx);
     if app.dirty(R_SUB, Mix::new().h(&rx).h(&(cell == FREQ)).get()) {
-        w::freq(lcd, 7, 232, 102, rx, &DIG_46, &DIG_28, TEXT, SUB, BG);
-        lcd.fill(7, 104, 225, 2, if cell == FREQ { BLUE } else { BG });
+        w::freq(lcd, 7, 232, 103, rx, &DIG_46, &DIG_28, TEXT, SUB, BG);
+        lcd.fill(7, 105, 225, 2, if cell == FREQ { BLUE } else { BG });
     }
     for (i, c) in CELLS.into_iter().enumerate() {
         let mut v = Buf::<16>::new();

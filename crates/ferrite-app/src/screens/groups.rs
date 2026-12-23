@@ -176,7 +176,7 @@ const G2: Items = items!(
     "Add repeater||", txtc!("Frequency, shift, tone, name."),
     "Zones||", txtc!("Name, scan options, priority channels."),
     "Channel shows|Name|", txtc!("Name, number or frequency on home."),
-    "Local zone|50 km|", txtc!("A zone of the channels within this range of you, nearest first. Needs a GPS fix or the fixed position (0 6 9)."),
+    "Local zone|50 km|", txtc!("Channels this near to you, nearest first (GPS or 0 6 9)."),
     "FM broadcast||", txtc!("Step, AGC, radio monitor, sleep timer."),
 );
 const G3: Items = items!(
@@ -196,9 +196,9 @@ const G4: Items = items!(
     "DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."),
     "Popups|On|", txtc!("A 3 s toast for each decode."),
     "Weather alerts|On|", txtc!("SAME and your location codes."),
-    "CW decode|Off|", txtc!("A repeater's Morse ID, on the slot's card. Uses more battery."),
+    "CW decode|Off|", txtc!("A repeater's Morse ID on the card. Uses more battery."),
     "Fox hunt||", txtc!("The signal level, big, with its peak and history."),
-    "Message card|On|", txtc!("An APRS message to you: a card over home, or a 3 s toast."),
+    "Message card|On|", txtc!("APRS messages to you: a card over home, or a 3 s toast."),
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),
@@ -220,7 +220,7 @@ const G6: Items = items!(
     "Time zone|UTC|", txtc!("The clock's offset from UTC."),
     "Clock|24 h|", txtc!("12 or 24 h, from GPS; OK sets it by hand.", rm08 = "12 or 24 h, from GPS; Push or MENU sets it by hand."),
     "Waypoints||", txtc!("Marked places; go to one."),
-    "GPS off during|Never|", txtc!("Turn the GPS off while receiving, transmitting or both."),
+    "GPS off during|Never|", txtc!("GPS off while receiving, transmitting or both."),
     "Fixed position|None|", txtc!("Used when there is no fix."),
 );
 const G7: Items = items!(
@@ -309,7 +309,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Power|Low|", txtc!("Beacon and message power."),
         "Telemetry|Off|", txtc!("Battery, temperature, power in the comment."),
         "Text rate|All|", txtc!("How often timed beacons carry your beacon text."),
-        "Smart beacon|Walking|", txtc!("Walking, cycling, driving, or your own speeds, rates and turns. OK opens it."),
+        "Smart beacon|Walking|", txtc!("Walking, cycling, driving or your own speeds. OK opens it."),
     )),
     ((5, 7), items!(
         "Digipeat|Off|", txtc!("Relay others' packets."),
@@ -323,9 +323,9 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Deviation|Mid|", txtc!("How wide your packets swing; power is 0 5 6 3."),
         "FX.25 on TX|16 bytes|", txtc!("Error correction on what you send."),
         "Mute speaker|On|", txtc!("Mute packets on the speaker."),
-        "Shared VHF|APRS first|", txtc!("When A or B shares C's VHF chip: APRS first gives C long turns and A and B short looks; A·B first gives A and B their usual turns, and C misses more packets."),
-        "Decode log|Off|", txtc!("Packets heard but not decoded (bad checksum) go to the event log, with the sender's best guess. For finding missed packets."),
-        "Auto reply|Off|", txtc!("Answer messages while you're away: who, after how long, and what. OK opens it.", rm08 = "Answer messages while you're away: who, after how long, and what. Push or MENU opens it."),
+        "Shared VHF|APRS first|", txtc!("Who gets more time when A or B shares C's VHF chip."),
+        "Decode log|Off|", txtc!("Logs packets that failed to decode, with a likely sender."),
+        "Auto reply|Off|", txtc!("Replies while you're away. OK opens it: who, when and what.", rm08 = "Replies while you're away. Push opens it: who, when and what."),
     )),
     // DISP-18.2: the Colour theme's colour beside the theme
     ((7, 1), items!(
@@ -337,7 +337,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Power-on text|Callsign|", txtc!("Off, callsign or text."),
         "Boot screen|Logo|", txtc!("Logo, or the owner card."),
         // VFO-18.3: at the group's end, so the numbers above keep theirs
-        "Airband 8.33|ICAO name|", txtc!("At 8.33 kHz on the airband: ICAO channel names (118.010) or the frequency (118.008 33)."),
+        "Airband 8.33|ICAO name|", txtc!("8.33 kHz airband as ICAO name 118.010 or frequency 118.008."),
         ; drive_row!()
     )),
     ((7, 4), items!(
@@ -357,8 +357,8 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Message sound|Packet|", txtc!("Sound for a message to you."),
         "Message volume|Max|", txtc!("How loud the message sound is."),
         "Talk permit|Off|", txtc!("Tones on your speaker as you key up; never sent."),
-        "Permit volume|+0|", txtc!("Talk permit louder or quieter than Beep volume, about 6 dB a step."),
-        "RX noise gate|On|", txtc!("Off: no gate on received FM voice; less pumping, a little more hiss."),
+        "Permit volume|+0|", txtc!("Talk permit, relative to Beep volume, about 6 dB a step."),
+        "RX noise gate|On|", txtc!("Off: received FM isn't gated: less pumping, some more hiss."),
     )),
     ((7, 7), items!(
         "Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."),
@@ -372,7 +372,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
     )),
     // VOX-15, VOX-15.4: each mic's gain
     ((8, 3), items!(
-        "Radio mic|8|", txtc!("Higher is louder on air: 1-12. 10-12 are for quiet mics."),
+        "Radio mic|8|", txtc!("1-12, higher is louder on air (10-12 for quiet mics)."),
         "Speaker mic|9|", txtc!("A speaker mic's own gain: 1-12, higher is louder."),
     )),
     ((8, 5), items!(
@@ -799,6 +799,25 @@ pub(crate) fn typed(p: &[u8]) -> Option<&'static str> {
         [5, 9, 2] => "one or two entries like WIDE1-1,WIDE2-1, or None",
         _ => return None,
     })
+}
+
+/// How many values setting `p` takes ([`choice`]).
+#[cfg(test)]
+pub(crate) fn choices(app: &App, p: &[u8]) -> u8 {
+    (0..u8::MAX).find(|&i| !choice(app, p, i, &mut Buf::new())).unwrap_or(u8::MAX)
+}
+
+/// Setting `p` on its `i`-th value (tests: every value drawn). A `Special` one is turned there from where it is.
+#[cfg(test)]
+pub(crate) fn put_choice(app: &mut App, p: &[u8], i: u8) {
+    let Some(r) = row(p) else { return };
+    match r.kind {
+        Kind::Special => (0..i).for_each(|_| {
+            change(app, p, 1);
+        }),
+        Kind::Level(lo, _, step, _) => r.set(app.set, &mut app.aprs, lo + i * step),
+        _ => r.set(app.set, &mut app.aprs, i),
+    }
 }
 
 /// Every value each setting can show, with its menu path (tests: the menus' widths).
@@ -1721,9 +1740,7 @@ impl View for Group {
             b.set(SHORT[(self.g as usize).clamp(1, 9) - 1].as_bytes());
         } else {
             // The list's own name, whole words that fit.
-            let n = items(self.g, 0).get(self.sub as usize - 1).map_or("", |e| e.name()).as_bytes();
-            let cut = if n.len() <= 10 { n.len() } else { n[..11].iter().rposition(|&c| c == b' ').unwrap_or(10) };
-            b.set(&n[..cut]);
+            b.set(super::bar_title(items(self.g, 0).get(self.sub as usize - 1).map_or("", |e| e.name()).as_bytes()));
         }
     }
 

@@ -2929,6 +2929,50 @@ fn aprs_mute_follows_the_setting_and_star() {
     assert!(t.app.set.aprs_mute, "the setting untouched without APRS mode");
 }
 
+/// APRS-2, APRS-15.2 (ferrite#832): Mute speaker holds in KISS and Tracker as in APRS mode, going from one to another
+/// too; \* on C there is kept; Pager and Off leave C heard, and a mute made with nothing on C stays.
+#[test]
+fn mute_speaker_in_kiss_and_tracker() {
+    let mut t = ready();
+    let c = 1 << crate::aprs::APRS_SLOT;
+    t.app.set.bt = true;
+    let to = |t: &mut T, v: u8| {
+        t.app.set_aprs_select(v);
+        t.wait(100);
+        assert_eq!(t.app.set.aprs_select(), v);
+        t.app.mute & c != 0
+    };
+    for (v, muted) in [(3, true), (1, true), (2, true), (3, true), (4, false), (1, true), (0, false)] {
+        assert_eq!(to(&mut t, v), muted, "0 5 3 at {v}");
+    }
+    t.app.active = crate::aprs::APRS_SLOT;
+    for v in [3, 1] {
+        to(&mut t, v);
+        t.tap(Key::Star);
+        assert!(t.app.mute & c == 0 && !t.app.set.aprs_mute, "\\* is the setting at {v}");
+        to(&mut t, 0);
+        assert!(!to(&mut t, v), "kept: heard at {v}");
+        crate::screens::groups::change(&mut t.app, &[5, 9, 6], 1);
+        assert_ne!(t.app.mute & c, 0, "the menu mutes C at once at {v}");
+    }
+    to(&mut t, 0);
+    t.tap(Key::Star);
+    assert!(t.app.mute & c != 0 && t.app.set.aprs_mute);
+    assert!(to(&mut t, 4), "Pager leaves C's own mute");
+}
+
+/// APRS-15.2 (ferrite#832): the radio comes up with C muted in KISS, before a packet can be heard.
+#[test]
+fn powered_up_in_kiss_c_is_muted() {
+    for (mute, want) in [(true, 1 << crate::aprs::APRS_SLOT), (false, 0)] {
+        let set = crate::tests::set();
+        (set.kiss_port, set.aprs_mute) = (1, mute);
+        let mut app = App::new(set, crate::tests::alert());
+        app.c_settled(); // as the kept state's load ends
+        assert_eq!(app.mute, want);
+    }
+}
+
 /// DEC-6.1, LINK-19: DTMF heard on a slot takes its card's state word, in green ("DTMF 101#"), ahead of a tone
 /// hint; gone again when the Radio task clears it. 0 4 3 is on by default, off in Low Power Mode (DEC-6).
 #[test]

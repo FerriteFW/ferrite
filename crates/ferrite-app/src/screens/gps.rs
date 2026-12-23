@@ -115,7 +115,13 @@ impl View for Gps {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
-        app.page(lcd, self.page);
+        // DISP-31: "No such waypoint" and "No satellites in view" are pages of their own, not drawn between the rows
+        let gone = match self.page {
+            Page::Go => data.waypoint(self.cur.sel).is_none(),
+            Page::Satellites => data.sats() == 0,
+            _ => false,
+        };
+        app.page(lcd, (self.page, gone));
         let fix = data.fix().filter(|_| cx.dev.gps == GpsState::Fix);
         let set = (app.set.units, app.set.coord_fmt, app.set.tz, app.set.clock);
         if !app.gate((self, data.version(), cx.dev.gps as u8, cx.dev.clock_min, fix, set)) {
@@ -202,7 +208,7 @@ fn status_line(gps: GpsState, fix: Option<Fix>, seen: u8) -> (Buf<40>, Buf<12>) 
         }
         (_, Some(f)) => {
             let m = ((f.hdop_x10 as u32 * 5 + 5) / 10).max(1);
-            let _ = uwrite!(l, "{} fix \u{b7} {}/{} sats \u{b7} \u{b1}{} m", if f.three_d { "3D" } else { "2D" }, f.used, seen, m);
+            let _ = uwrite!(l, "{} \u{b7} {}/{} sats \u{b7} \u{b1}{} m", layout::FIX[f.three_d as usize], f.used, seen, m);
             let _ = uwrite!(age, "{} s", f.age_s);
         }
     }
@@ -336,7 +342,8 @@ fn waypoints(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<F
     let rows = cur.rows(n, ROWS2, &ALL, |row, i| {
         if let Some(wp) = data.waypoint(i) {
             let (mut d, mut p) = (Buf::<16>::new(), Buf::<32>::new());
-            pos_text(wp.pos, app.set.coord_fmt, &mut p);
+            // (Ferrite XL: the grid square, so the distance has room beside it; the coordinates are on its page)
+            pos_text(wp.pos, if const { ferrite_ui::fonts::SBAR_SQUEEZE } { 3 } else { app.set.coord_fmt }, &mut p);
             let arrow = fix.map(|f| {
                 let (m, deg) = dist_bearing(f.pos, wp.pos);
                 dist_u(m, units, &mut d);

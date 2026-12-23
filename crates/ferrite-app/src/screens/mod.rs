@@ -111,6 +111,7 @@ pub mod link;
 pub(crate) mod lists;
 pub mod log;
 pub mod lowpower;
+pub mod map;
 pub mod msgcard;
 pub mod msgs;
 pub mod nav;
@@ -133,6 +134,8 @@ pub mod scan;
 pub mod scanlists;
 pub mod scope;
 pub mod setup;
+#[doc(hidden)]
+pub mod hintplan;
 pub(crate) mod shared;
 pub mod shortcut;
 pub mod squelch;
@@ -217,6 +220,8 @@ pub enum Screen {
     Aprs(aprs::Aprs),
     AprsSent(aprs::Sent),
     AprsTraffic(aprs::Traffic),
+    /// APRS-60: the map, stations and channels around you.
+    Map(map::Map),
     Msgs(msgs::Msgs),
     Compose(msgs::Compose),
     QuickMsgs(msgs::QuickMsgs),
@@ -290,6 +295,7 @@ macro_rules! each {
             Screen::Aprs($s) => $e,
             Screen::AprsSent($s) => $e,
             Screen::AprsTraffic($s) => $e,
+            Screen::Map($s) => $e,
             Screen::Msgs($s) => $e,
             Screen::Compose($s) => $e,
             Screen::QuickMsgs($s) => $e,
@@ -554,11 +560,11 @@ impl Screen {
     /// The hint bar's pairs (KEY-9): the screen's packed set, or the list the few screens that build theirs make.
     pub(crate) fn hints(self, app: &App) -> HintList {
         match self {
-            Screen::Home => home::Home.hint_list(app),
+            Screen::Home if app.lpm_home() => home::Home.hint_list(app), // (Low Power Mode's band fits them its own way)
+            Screen::Home => home::Home.hint_list(app).fitted(),
             Screen::Entry(s) => s.hint_list(),
             Screen::Text(s) => s.hint_list(app),
             Screen::Compose(s) => s.hint_list(app),
-            Screen::Pin(s) => s.hint_list(),
             _ => each!(self, s => s.hints(app)).list(),
         }
     }
@@ -613,6 +619,7 @@ impl App {
         if before != (self.drawn.screen, self.drawn.sbar, self.drawn.hash, self.drawn.meter, self.toast.is_some()) {
             self.frames = self.frames.wrapping_add(1);
             self.drawn_at = self.now;
+            w::overlap_state(|f| write!(f, "{:?} | theme {} layout {} toast {} menu {}", self.screen, self.set.theme, self.set.layout, self.toast.map_or(0, |t| 1 + t.center as u8), self.qmenu.is_some() as u8));
             w::overlap_frame(|lcd| {
                 // host tests: the same screen from blank, checked for one thing drawn over another
                 let (drawn, qmenu, toast) = (self.drawn, self.qmenu, self.toast);
@@ -644,6 +651,7 @@ impl App {
             // DISP-29: the content area's background goes in with the screen's first drawing, where nothing else
             // paints (below)
             self.drawn.hash = [0; shared::REGIONS];
+            self.drawn.table_end = 0;
             self.drawn.meter = [None; SLOTS];
             self.drawn.screen = Some(id);
             self.drawn.popup = 0; // a popup went with the content too
@@ -701,6 +709,10 @@ impl App {
         } else if popup_gone || !(qmenu::frozen(self) || popup_frozen) {
             // through a band that passes straight on, so each screen's drawing is compiled once (as `fresh`'s)
             self.screen.render(self, &mut ferrite_ui::canvas::direct(lcd), &cx);
+            if self.drawn.cue.h == w::Cue::GONE {
+                self.drawn.cue.h = 0;
+                self.screen.render(self, &mut ferrite_ui::canvas::direct(lcd), &cx); // the rows the cue left
+            }
         }
         ferrite_ui::prof::add(ferrite_ui::prof::SCREEN, t0);
         let t0 = ferrite_ui::prof::now();
@@ -750,6 +762,18 @@ impl App {
 }
 
 /// A screen name of more than 8 characters, shortened for the status bar (SBAR-5); others as they are.
+/// A menu item's name as the status bar's title: 10 characters, whole words only.
+pub(crate) fn bar_title(s: &[u8]) -> &[u8] {
+    if s.len() <= 10 {
+        return s;
+    }
+    if s == b"Connections" {
+        return b"Link"; // (one word, 11 letters)
+    }
+    let s = &s[..s[..11].iter().rposition(|&c| c == b' ').unwrap_or(10)];
+    s.strip_suffix(b" and").unwrap_or(s) // ("Setup and" of "Setup and reset")
+}
+
 pub(crate) fn short_title(name: &str) -> &str {
     match name {
         "Extend TX" => "Extend",

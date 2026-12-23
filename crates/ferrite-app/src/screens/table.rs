@@ -33,7 +33,7 @@ pub(crate) type Val<C> = fn(&Ctx<'_, C>, &mut Buf<40>) -> u16;
 /// Where OK on a row goes.
 #[derive(Clone, Copy)]
 pub(crate) enum Go {
-    /// Not yet: a toast says so.
+    /// Nothing to set: a toast says so.
     Later,
     Open(Dest),
     /// Quick settings at this row.
@@ -140,19 +140,21 @@ impl App {
             let (label, c) = (t.row)(self, i, &mut b);
             let (st, h, v) = if i < 32 && one_line & 1 << i != 0 {
                 // (a value in the body font, on a row of the UI's one-line height: geometry::table::ONE_LINE_AT_ROW_H)
-                (&one, if ONE_LINE_AT_ROW_H { t.h as i32 } else { ONE_LINE_H }, w::fit(b.as_bytes(), &ferrite_ui::fonts::BODY, w::kv_value_w(&one, label.as_bytes())))
+                (&one, if ONE_LINE_AT_ROW_H { t.h as i32 } else { ONE_LINE_H }, w::fit_name(b.as_bytes(), &ferrite_ui::fonts::BODY, w::kv_value_w(&one, label.as_bytes())))
             } else {
                 (t.style, t.h as i32, b.as_bytes())
             };
             if y + w::kv_h(st, v, h) > TABLE_END {
+                w::clip_note(|| ("dropped", label.as_bytes(), TABLE_END - y, h)); // (host tests: this row and the rest never show)
                 break;
             }
             y = self.kv(lcd, i - top, y, h, st, label.as_bytes(), v, c, sel == Some(i as u8));
         }
         // DISP-31: rows that end higher than last time (shorter values, another station) clear what the old ones left
-        // below; only on the same screen (a new screen's regions are all forgotten, R_SCROLL among them).
+        // below, also when a popup over them went in the same frame (its regions forgotten, the rows still there: Status
+        // kept a second GPS row). A cleared screen or page starts from 0.
         let was = self.drawn.table_end as i32;
-        if self.drawn.hash[R_SCROLL] != 0 && was > y {
+        if was > y {
             lcd.fill(0, y, W, was.min(TABLE_END) - y, BG);
         }
         self.drawn.table_end = y as i16;
@@ -188,7 +190,7 @@ pub(crate) fn key<C>(app: &mut App, t: &Table<C>, row: u8, e: KeyEvent) -> Act {
                     app.push_back(); // BACK returns to the table
                     app.screen = Screen::Quick(super::quick::Quick { row });
                 }
-                Go::Later => app.show_toast(t.rows[row as usize].0.as_bytes(), b"setting comes next", false),
+                Go::Later => app.show_toast(t.rows[row as usize].0.as_bytes(), b"nothing to set", false),
             }
             Act::Opened
         }

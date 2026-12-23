@@ -9,6 +9,9 @@ use ferrite_ui::fonts::*;
 use ferrite_ui::panel::{Panel, H, W};
 use ferrite_ui::widgets as w;
 
+/// Whether the hint bar has room for the fourth digit's range (VFO-21: "0-9 1290-1299 MHz").
+pub(crate) const RANGE_HINT: bool = true;
+
 /// [`Entry`]'s drawing.
 pub(super) fn render(this: Entry, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     let a = app.active;

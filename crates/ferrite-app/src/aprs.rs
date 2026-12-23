@@ -815,9 +815,21 @@ impl App {
         }
     }
 
-    /// The settings were loaded and C sent as they say: no toast for what was already so (KISS-9).
+    /// The settings were loaded and C sent as they say: no toast for what was already so (KISS-9). APRS-15.2: C is
+    /// muted or heard again as APRS packets start or stop having it; a mute made on C before stays between.
     pub(crate) fn c_settled(&mut self) {
+        let was = self.c_packets();
         self.aprs_st = self.aprs_st & !HELD | Holder::bits(self.aprs_holder());
+        if self.c_packets() != was {
+            self.aprs_mute_sync();
+        }
+    }
+
+    /// C is held for APRS packets (APRS mode, KISS, the app over the link or Tracker, not Pager): Mute speaker's
+    /// (APRS-2).
+    pub(crate) fn c_packets(&self) -> bool {
+        let h = self.aprs_st & HELD;
+        h != 0 && h != Holder::bits(Some(Holder::Pager))
     }
 
     /// The APRS-slot commands for the Radio task: C kept awake with receive priority (APRS mode, KISS:
@@ -889,9 +901,9 @@ impl App {
         SlotCfg { mode: 0, narrow: false, power: self.aprs.power % 3, busy: 1, squelch: own.squelch, ..SlotCfg::default() }
     }
 
-    /// APRS-2, APRS-15.2: C's quick mute follows 0 5 9 6 while APRS mode is on, and is off without it.
+    /// APRS-2, APRS-15.2: C's quick mute follows 0 5 9 6 while C is held for APRS packets, and is off without.
     pub(crate) fn aprs_mute_sync(&mut self) {
-        let on = self.set.aprs_mode && self.set.aprs_mute;
+        let on = self.c_packets() && self.set.aprs_mute;
         let m = if on { self.mute | 1 << APRS_SLOT } else { self.mute & !(1 << APRS_SLOT) };
         if m != self.mute {
             self.mute = m;
@@ -902,15 +914,12 @@ impl App {
     /// APRS mode on or off (0 5 3, APRS-15, APRS-16): C tunes to APRS and is watched, or goes back as it was.
     pub(crate) fn set_aprs_mode(&mut self, on: bool) {
         self.set.aprs_mode = on;
-        self.c_follow();
-        // APRS-15.2: C starts muted in APRS mode (packets decoded, not heard; \* unmutes) and is heard again after
-        self.aprs_mute_sync();
+        self.c_follow(); // APRS-15.2: C muted too (packets decoded, not heard; \* unmutes), and heard again after
         if on {
             let mut f = Buf::<20>::new();
-            let _ = uwrite!(f, "C on {}", Txt(crate::slot::mhz3(self.aprs_freq()).as_bytes()));
-            if self.set.aprs_mute {
-                f.push(b", muted");
-            }
+            let mhz = crate::slot::mhz3(self.aprs_freq());
+            f.push(if self.set.aprs_mute { b"C muted " } else { b"C on " });
+            f.push(mhz.as_bytes());
             self.show_toast(b"APRS mode on", f.as_bytes(), false);
         } else if let Some(h) = self.aprs_holder() {
             let mut b = Buf::<24>::new();
@@ -1159,7 +1168,14 @@ impl App {
         if Holder::bits(self.aprs_holder()) != self.aprs_st & HELD {
             self.c_follow();
             match self.aprs_holder() {
-                Some(h) => self.show_toast(b"Slot C held by", h.name().as_bytes(), false),
+                Some(h) => {
+                    let mut b = Buf::<20>::new();
+                    b.push(h.name().as_bytes());
+                    if self.c_packets() && self.set.aprs_mute {
+                        b.push(b", muted"); // APRS-15.2
+                    }
+                    self.show_toast(b"Slot C held by", b.as_bytes(), false)
+                }
                 None => self.toast_t(b"Slot C", txt!("restored")),
             }
         }

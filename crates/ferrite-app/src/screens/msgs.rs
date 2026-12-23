@@ -1224,7 +1224,7 @@ fn quick_rows(app: &mut App, store: &impl ChannelStore, lcd: &mut impl Panel, y:
             let mut n = Buf::<4>::new();
             let _ = uwrite!(n, "{}", i + 1);
             lcd.text4(16, ry + 14, n.as_bytes(), &BODY, if on { BLUE_FG } else { SUB }, rb);
-            lcd.text4(32, ry + 14, w::fit(quick_text(store, i).as_bytes(), &BODY, W - 48), &BODY, fg, rb);
+            lcd.text4(32, ry + 14, w::fit_name(quick_text(store, i).as_bytes(), &BODY, W - 48), &BODY, fg, rb);
         });
     }
 }
@@ -1296,6 +1296,9 @@ fn wrap_in(lcd: &mut impl Panel, x: i32, y: i32, w_: i32, y_end: i32, text: &[u8
         lcd.text4_rows(x, base, &rest[..cut], &BODY, TEXT, bg, base - 13, base + 4);
         rest = &rest[cut..];
         line += 1;
+    }
+    if !rest.is_empty() {
+        w::clip_note(|| ("ended", text, w_ * line, text4_width(text, &BODY)));
     }
     line
 }
@@ -1383,7 +1386,7 @@ impl View for QuickMsgs {
         if !app.gate((self, cx.store.data().version())) {
             return;
         }
-        app.list_head(lcd, "Shown on an empty message".as_bytes(), b"");
+        app.list_head(lcd, layout::QUICK_HEAD, b"");
         let rows = self.cur.rows(crate::words::QUICK as u16, ROWS2, &ALL, |r, i| {
             let mut n = Buf::<4>::new();
             let _ = uwrite!(n, "{}", i + 1);

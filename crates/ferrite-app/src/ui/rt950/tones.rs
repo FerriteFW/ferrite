@@ -13,6 +13,9 @@ use ferrite_ui::widgets as w;
 
 /// [`Tones`]'s drawing.
 pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+    // the two pages' rows, pickers and notes are in different places: a page starts from blank (the other's showed
+    // around this one's)
+    app.new_page(lcd, this.row as u32 / 2 + 1);
     app.editor_head(lcd, cx);
     let (rx, tx) = (get(app, true), get(app, false));
     let page = this.row / 2;
@@ -101,5 +104,5 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
         let note: &[u8] = if end { b"Global: the radio's, MENU 0 8 4" } else { b"Global: radio's, MENU 0 8 8 2" };
         w::field(lcd, 8, 224, 216, 233, 229, note, const { &w::st(&UI_12, DIM, BG, Align::Center) });
     }
-    app.help_txt(lcd, 250, 46, txt!("This channel's end tone and tail removal."), b"MENU 4");
+    app.help_txt(lcd, 250, 46, txt!("This channel's end tone and tail removal.", rm08 = "Its end tone and tail.", xl = "This channel's end tone and tail."), b"MENU 4");
 }

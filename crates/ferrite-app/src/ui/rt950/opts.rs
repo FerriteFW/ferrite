@@ -52,13 +52,14 @@ pub(super) fn render(this: Options, app: &mut App, lcd: &mut impl Panel, cx: &Cx
 /// An options page's rows, the one style (MENU-25): numbered 1-n with their values, the selected one
 /// highlighted, then "0 Full menu".
 #[inline(never)]
-pub(crate) fn options_page<'a>(app: &mut App, lcd: &mut impl Panel, rows: &mut dyn Iterator<Item = (&'a [u8], &'a [u8])>, sel: u8) {
+pub(crate) fn options_page<'a>(app: &mut App, lcd: &mut impl Panel, rows: &mut dyn ExactSizeIterator<Item = (&'a [u8], &'a [u8])>, sel: u8) {
+    let h = opts_row_h(rows.len());
     let mut n = 0;
     for (i, (name, value)) in rows.enumerate() {
         let r = Row { num: Some(i as u8 + 1), name, value, dot: false, selected: i as u8 == sel, grey: false };
-        app.menu_row(lcd, i, 23 + OPTS_ROW_H * i as i32, OPTS_ROW_H, &r);
+        app.menu_row(lcd, i, 23 + h * i as i32, h, &r);
         n = i + 1;
     }
     let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
-    app.menu_row(lcd, n, 23 + OPTS_ROW_H * n as i32, OPTS_ROW_H, &r);
+    app.menu_row(lcd, n, 23 + h * n as i32, h, &r);
 }

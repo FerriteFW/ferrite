@@ -44,7 +44,8 @@ pub(super) fn render(this: Scope, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
         let fq = w::freq3(centre);
         let fw = text4_width(fq.as_bytes(), &UI_12B);
         w::field(lcd, 108, 120 - fw, 21, 39, 34, band_name(centre).as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
-        w::field(lcd, 232 - fw, fw, 21, 39, 34, fq.as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+        // (the gap before it too: a frequency a digit shorter left the longer one's first there)
+        w::field(lcd, 228 - fw, fw + 4, 21, 39, 34, fq.as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Right) });
         lcd.fill(0, 40, 240, 1, LINE);
         let lo = w::freq3(bar_freq(centre, step, n, 0));
         let hi = w::freq3(bar_freq(centre, step, n, n as i32 - 1));

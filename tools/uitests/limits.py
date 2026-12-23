@@ -1,5 +1,6 @@
 """Settings' ranges, help lines and what the screens say about them (chapters 12, 15, 18, 31, 33, 35, 36): walked
 with the knob on their menu rows and read back. The runner puts every setting back after each test (`dump`)."""
+import re
 import time
 
 from .core import test
@@ -64,6 +65,9 @@ def s_meter_styles(t):
 def squelch_screen_floor(t):
     """SIDE1 + knob on a quiet channel: the squelch screen shows the level, the live signal and, once read, the
     noise floor beside it ("Noise floor -125 dBm"), smoothed: two readings a moment apart stay close."""
+    def floor(sq):  # "Noise floor -125 dBm"; with a signal up "Floor -125 dBm, signal +40 dB"
+        return int(re.search(r"loor (-?\d+) dBm", sq["floor"]).group(1))
+
     stopped = t.stop_scans()
     t.cmd("slot A vfo 146.55")
     t.down("SIDE1")
@@ -74,12 +78,12 @@ def squelch_screen_floor(t):
         # a signal coming up in that second moves it, rightly (the simulator's slot A has one for 3 s in every 10): a
         # quiet second is found within the next ones
         for _ in range(8):
-            f1 = int(t.ui()["squelch"]["floor"].split()[2])
+            f1 = floor(t.ui()["squelch"])
             time.sleep(1.0)
             u = t.ui()
             sq = u["squelch"]
             t.eq(u.id, "Squelch", "SIDE1 held: the squelch screen")
-            f2 = int(sq["floor"].split()[2])
+            f2 = floor(sq)
             if abs(f2 - f1) <= 6:
                 break
         t.check(abs(f2 - f1) <= 6, "the floor moves smoothly (an eighth of each reading)", (f1, f2))

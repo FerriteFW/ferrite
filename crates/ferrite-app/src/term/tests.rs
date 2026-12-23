@@ -996,7 +996,7 @@ fn ch_field_rules() {
     r.cmd("ch 331 \"Hi\" 1296.0");
     assert!(r.store.by_num(330).is_some(), "receive only up there: {}", r.bottom());
     r.cmd("ch 331 offset=+5");
-    assert!(r.bottom().contains("offset: TX outside 64 to 1000 MHz"), "{}", r.bottom());
+    assert!(r.bottom().contains("offset: TX 64-1000 MHz only"), "{}", r.bottom());
     r.cmd("ch 332 \"Odd\" 223.5 tx=446.0");
     r.cmd("ch 332 power high");
     assert_eq!(r.store.by_num(331).unwrap().0.cfg.power, 2, "TX on 70 cm: {}", r.bottom());
@@ -2286,7 +2286,9 @@ fn settings_golden() {
 fn per_screen(s: &str) -> String {
     if ferrite_ui::panel::W < ferrite_ui::panel::H {
         // Ferrite XL: home's OK says "Qck" (the 16 px hint bar's room), the golden the RT-950's "Quick"
-        return if ferrite_ui::fonts::LARGE { s.replace("\"OK\" \"Qck\"", "\"OK\" \"Quick\"") } else { String::from(s) };
+        // (and its bar's pairs as they have room)
+        let hints = |l: &str| if l.contains("hints ") { crate::tests::shown_hints(l) } else { l.into() };
+        return if ferrite_ui::fonts::LARGE { s.lines().map(|l| hints(&l.replace("\"OK\" \"Qck\"", "\"OK\" \"Quick\"")) + "\n").collect() } else { String::from(s) };
     }
     if !ferrite_core::model::FIXED_SUPPLY {
         return s.lines().filter(|l| !l.contains("0 7 3 5")).flat_map(|l| [l, "\n"]).collect();

@@ -356,7 +356,11 @@ fn split_step(h: Help, k: u8, right: bool) -> (Page, u8) {
         return (Page::Help(h), k - 1);
     }
     let i = CYCLE.iter().position(|&c| c == Page::Help(h)).unwrap_or(0) as i32;
-    let next = CYCLE[(i + if right { 1 } else { -1 }).rem_euclid(CYCLE.len() as i32) as usize];
+    let d = if right { 1 } else { -1 };
+    let mut next = CYCLE[(i + d).rem_euclid(CYCLE.len() as i32) as usize];
+    if no_leds(next) {
+        next = CYCLE[(i + 2 * d).rem_euclid(CYCLE.len() as i32) as usize]; // passed over
+    }
     match next {
         Page::Help(x) if !right => (next, super::help::parts(x) - 1),
         _ => (next, 0),
@@ -399,7 +403,11 @@ pub(crate) fn note_text(p: Page, n: Note) -> crate::text::Text {
         Note::None => crate::text::Text::EMPTY,
         Note::Fixed(s) => crate::text::Text::from_bytes(s.as_bytes()),
         Note::Txt(_) if p == Page::Checks && !crate::text::present() => {
-            crate::text::Text::from_bytes(b"Text pack missing: install this version's update file (.ffw) again with Ferrite Console or flash.py.")
+            crate::text::Text::from_bytes(if ferrite_ui::fonts::UI == "rt950xl" {
+                b"Text pack missing: install this version's .ffw with Ferrite Console."
+            } else {
+                b"Text pack missing: install this version's update file (.ffw) again with Ferrite Console or flash.py.".as_slice()
+            })
         }
         Note::Txt(t) => crate::text::load(t),
     }
@@ -411,7 +419,7 @@ pub(crate) fn message(p: Page, dev: &Device, busy: bool, b: &mut Buf<40>) -> Opt
     Some(match p {
         Page::SsbConfirm => (
             "Unknown SSB patch",
-            "The patch in flash doesn't match a known stock version. Use it for USB, LSB and CW? You can change this in MENU 0 9 6.",
+            by_radio!("The patch in flash doesn't match a known stock version. Use it for USB, LSB and CW? You can change this in MENU 0 9 6.", rm08 = "The patch in flash isn't a known stock version. Use it for USB, LSB and CW? (0 9 6)"),
             AMBER,
         ),
         Page::PowerOff => ("Saving...", "Finishing writes, then off.", TEXT),
@@ -424,11 +432,14 @@ pub(crate) fn message(p: Page, dev: &Device, busy: bool, b: &mut Buf<40>) -> Opt
         // UPD-16: nothing is lost; the radio works, but saves nothing until Console has moved the data
         Page::FinishUpdate => (
             "Finish the update",
-            "Your channels and settings are waiting in the old layout. Connect the cable and open Ferrite Console to finish the update. Until then nothing is saved.",
+            by_radio!("Your channels and settings are waiting in the old layout. Connect the cable and open Ferrite Console to finish the update. Until then nothing is saved.", rm08 = "Your data is waiting in the old layout. Finish in Ferrite Console, over the cable. Until then nothing is saved."),
             AMBER,
         ),
         Page::EmptyBattery => {
-            volts(b, dev.battery_mv);
+            // (a supply over the sense's range has no volts to show: its marker read "65.53 V")
+            if !ferrite_core::model::supply_above(dev.battery_mv) {
+                volts(b, dev.battery_mv);
+            }
             // (the RM-08: "low", the user's word, Dec 8, 2026)
             (if ferrite_core::model::MODEL.id == 2 { "Battery low" } else { "Battery empty" }, "Switching off safely.", RED)
         }

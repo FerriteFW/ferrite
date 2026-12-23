@@ -1063,6 +1063,25 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 }
             });
         }
+        // APRS-60.8: the map, as the screen says it: `map show=both rings="5 10 15 km" aprs=9 channels=5 farther=2
+        // name="VA3TCJ" dist="2.9 km" dir="S 160°" more="1 h 40 ago"`; `map position=0` without a position
+        Screen::Map(m) => {
+            if let Some(l) = d.ln() {
+                l.push(b"map");
+                match screens::map::shown(m, app, cx.store) {
+                    Some(s) => {
+                        l.push(b" show=");
+                        l.push(s.show.as_bytes());
+                        kq(l, "rings", s.rings.as_bytes());
+                        kns(l, "aprs channels farther", &s.counts);
+                        for (k, v) in ["name", "dist", "dir", "more"].into_iter().zip(&s.about) {
+                            kq(l, k, v.as_bytes());
+                        }
+                    }
+                    None => kn(l, "position", 0),
+                }
+            }
+        }
         // APRS-53: the Sent page's rows on the page: `row 0 "4 min ago" "by VE3RSB-1"`, `grey` when not heard back
         Screen::AprsSent(st) => {
             let data = cx.store.data();
@@ -1656,6 +1675,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Aprs(_) => "Aprs",
         Screen::AprsSent(_) => "AprsSent",
         Screen::AprsTraffic(_) => "AprsTraffic",
+        Screen::Map(_) => "Map",
         Screen::Msgs(_) => "Msgs",
         Screen::Compose(_) => "Compose",
         Screen::QuickMsgs(_) => "QuickMsgs",

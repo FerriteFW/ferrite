@@ -85,7 +85,7 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
     if app.dirty(R_HEAD, Mix::new().h(&h).h(&keyed).h(&rx).get()) || drew {
         lcd.fill(SIDE_W, HEAD.0, panel::W - 2 * SIDE_W, HEAD.1 - HEAD.0, LP_BLACK);
         let tag_w = if keyed || rx { 44 } else { 0 };
-        let name = w::fit(h.as_bytes(), &TITLE, W - tag_w);
+        let name = w::fit_name(crate::screens::xl::no_lead(h.as_bytes(), &TITLE, W - tag_w), &TITLE, W - tag_w);
         w::field(lcd, X, W - tag_w, HEAD.0, HEAD.1, HEAD.2, name, const { &w::st(&TITLE, LP_SUB, LP_BLACK, Align::Left) });
         if keyed {
             filled_tag(lcd, X + W, HEAD.2, b"TX", LP_RED);

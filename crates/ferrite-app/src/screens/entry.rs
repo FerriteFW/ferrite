@@ -11,6 +11,7 @@
 use super::shared::*;
 use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, MAX_CHANNELS};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, band_of, band_near, chan_label, STEPS};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -408,7 +409,8 @@ pub(crate) fn refuse(f: Freq10) -> Option<&'static str> {
     if f < LO {
         Some("< 18 MHz: HF mode, MENU 0 3 3") // VFO-14
     } else if f > HI || !ferrite_core::freq::receivable(f) {
-        Some("Can't tune: 18-630, 756-1300 MHz")
+        // (the RM-08's one-line toast has no room for the unit; the page's head says MHz)
+        Some(if ferrite_ui::fonts::UI == "rm08" { "Can't tune: 18-630, 756-1300" } else { "Can't tune: 18-630, 756-1300 MHz" })
     } else {
         None
     }
@@ -487,23 +489,33 @@ impl View for Entry {
 impl Entry {
     /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
     pub(crate) fn hint_list(self) -> HintList {
-        let back = if self.n == 0 { ("BACK", "Back") } else { ("BACK", "Delete") };
+        // (each with BACK's two words: a set is packed as this radio's bar shows it, `hintplan`)
+        macro_rules! back {
+            ($($h:tt)+) => {
+                if self.n == 0 { hints!($($h)+, "BACK" "Back") } else { hints!($($h)+, "BACK" "Delete") }.list()
+            };
+        }
         if self.accepts_star() {
-            HintList::new(&[("*/OK", "Go"), back]) // VFO-24
+            back!("*/OK" "Go") // VFO-24
         } else if self.wide_next() {
-            HintList::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
+            hints!("*" "again: 4-digit MHz", "BACK" "Delete").list() // VFO-21: "129." on 100-130
         } else if self.freq_mode() && self.wide && self.n == 3 {
-            // VFO-21: "129" after \* \*: the fourth MHz digit's range (130 has only 1300 in reach)
-            let range = wide(self.three());
-            HintList::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
+            // VFO-21: "129" after \\* \\*: the fourth MHz digit's range (130 has only 1300 in reach)
+            if self.three() == 130 {
+                hints!("0" "1300 MHz", "BACK" "Delete").list()
+            } else if !layout::RANGE_HINT {
+                hints!("0-9" "1000-1009 MHz", "BACK" "Delete").list() // (Ferrite XL: no room for the range, BACK alone)
+            } else {
+                HintList::new(&[("0-9", wide(self.three())), ("BACK", "Delete")])
+            }
         } else if self.to == EntryFor::OffsetAmount && !self.accepts_star() {
-            HintList::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
+            back!("^v" "+/-", "OK" "Go") // VFO-26.5
         } else if self.n == 0 && self.to == EntryFor::Setting(FreqSet::Aprs) {
-            HintList::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
+            hints!("#" "Region default", "OK" "Go", "BACK" "Back").list() // APRS-15.1
         } else if self.freq_mode() {
-            HintList::new(&[("*", "Point"), ("OK", "Go"), back])
+            back!("*" "Point", "OK" "Go")
         } else {
-            HintList::new(&[("0-9", "Number"), ("OK", "Go"), back])
+            back!("0-9" "Number", "OK" "Go")
         }
     }
 }
@@ -714,9 +726,9 @@ match self.to {
     /// The help paragraph at the bottom (in the text pack, UPD-22).
     pub fn tip(self) -> crate::text::Txt {
         match self.to {
-            EntryFor::Vfo => txt!("After three digits the point comes by itself; * types it, and * again enters (52*525*)."),
+            EntryFor::Vfo => txt!("The point comes after 3 digits; * types it, * again enters (52*525*).", xl = "The point comes by itself; * types it, * again enters."),
             EntryFor::Channel => txt!("Type the channel number, then OK.", rm08 = "Type the channel number, then Push or MENU."),
-            EntryFor::OffsetAmount => txt!("The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it.", rm08 = "The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; Push or MENU keeps it."),
+            EntryFor::OffsetAmount => txt!("The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it.", rm08 = "The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; Push or MENU keeps it.", xl = "In MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it."),
             EntryFor::SplitTx => txt!("Transmit here whatever RX is on. OK or * keeps it; BACK keeps the old shift.", rm08 = "Transmit here whatever RX is on. Push, MENU or * keeps it; EXIT keeps the old shift."),
             _ => txt!("* is the point, then * or OK keeps it. BACK deletes.", rm08 = "* is the point, then *, Push or MENU keeps it. EXIT deletes."),
         }

@@ -18,7 +18,7 @@ pub struct Clip {
     /// What happened: "cut" (a field or widget's room), "lines" (a wrapped text with lines left over), "region"
     /// (past its banded region's edge), "screen" (past the screen's edge), "word" (a wrapped word split across
     /// lines: longer than its line), "hint" (a screen's drawing in the hint bar's rows), "wrap" (the app's own
-    /// wrap, `screens::parts::wrap`, with lines left over); "over", "hidden", "nick", "touch", "close", "rows", "edge" and "left": one thing drawn over
+    /// wrap, `screens::parts::wrap`, with lines left over); "over", "hidden", "nick", "touch", "close", "rows", "edge", "out" and "left": one thing drawn over
     /// another ([`crate::overlap`]; `width` is the pixels it spoils).
     pub kind: &'static str,
     pub text: String,
@@ -47,9 +47,21 @@ impl fmt::Display for Clip {
     }
 }
 
+const RULES: &[&str] = &["margin", "marginv", "tightx", "tighty", "boxcut", "row", "centrey", "centrex", "short", "near", "words", "hintword", "dropped", "ended", "unit", "fitted"];
+
+/// How many findings are noted so far.
+pub(crate) fn count() -> usize {
+    CLIPS.with(|c| c.borrow().len())
+}
+
+/// The findings from number `n` on, a line each.
+pub(crate) fn since(n: usize) -> String {
+    CLIPS.with(|c| report(&c.borrow()[n..]))
+}
+
 /// Whether a kind is [`crate::overlap`]'s.
 fn overlap(kind: &str) -> bool {
-    matches!(kind, "over" | "hidden" | "nick" | "touch" | "left" | "rows" | "close" | "edge")
+    matches!(kind, "over" | "hidden" | "nick" | "touch" | "left" | "rows" | "close" | "edge" | "out") || RULES.contains(&kind)
 }
 
 std::thread_local! {
@@ -122,11 +134,8 @@ pub fn take() -> Vec<Clip> {
         }
         all.retain(|c| !overlap(c.kind));
     }
-    // The RT-950's UI: the newer kinds ("word", "hint", the overlaps) are surveyed (FERRITE_CLIP_ALL=1) and listed, not failed,
-    // until its drawing is reviewed for them (its screens are upstream's: Dec 13, 2026)
-    if crate::fonts::UI == "rt950" && std::env::var_os("FERRITE_CLIP_ALL").is_none() {
-        return all.into_iter().filter(|c| !matches!(c.kind, "word" | "hint" | "wrap") && !overlap(c.kind)).collect();
-    }
+    // names cut cleanly on purpose: the survey lists them, no test fails
+    all.retain(|c| c.kind != "fitted");
     all
 }
 
@@ -134,6 +143,7 @@ pub fn take() -> Vec<Clip> {
 /// frame counts only if this frame drew the hint bar (or a toast) too. A screen without one (the boot or Off screen)
 /// may use those rows, whatever an earlier frame drew.
 pub fn frame() {
+    HINT_TOP.with(|t| t.set(i32::MAX));
     let pending = HINT_PENDING.with(|p| core::mem::take(&mut *p.borrow_mut()));
     if HINT_SEEN.with(|s| s.replace(false)) {
         CLIPS.with(|c| {
@@ -177,6 +187,11 @@ impl Drop for HintArea {
     }
 }
 
+/// Low Power Mode's hint band starts at row `y`, over the hint bar's: this frame's drawing in it is the band's.
+pub(crate) fn hint_from(y: i32) {
+    HINT_TOP.with(|t| t.set(y));
+}
+
 /// A pixel written at (x, y) through the panel window `win` (x0, y0, x1, y1): a screen's drawing reaching into the
 /// hint bar's rows ("hint"), unless the hint bar draws it or the window is the whole screen (a screen change's
 /// clear). Noted once per window.
@@ -184,6 +199,9 @@ pub fn pixel(x: i32, y: i32, win: (i32, i32, i32, i32)) {
     let _ = x;
     let (x0, y0, x1, y1) = win;
     let hy = crate::widgets::HINT_Y;
+    if y0 >= HINT_TOP.with(|t| t.get()) {
+        return;
+    }
     // overflow: a drawing that starts above the hint bar and runs into it (one inside its rows is the hint bar's,
     // a toast's or what a screen draws in its place; one over the whole screen is a screen change's clear)
     if !ON.with(|o| o.get()) || y < hy || y0 >= hy || HINT_OWN.with(|o| o.get()) > 0 {
@@ -282,6 +300,7 @@ std::thread_local! {
     static PART: Cell<u32> = const { Cell::new(0) };
     static HINT_OWN: Cell<u32> = const { Cell::new(0) };
     static HINT_SEEN: Cell<bool> = const { Cell::new(false) };
+    static HINT_TOP: Cell<i32> = const { Cell::new(i32::MAX) };
     static HINT_PENDING: RefCell<Vec<Clip>> = const { RefCell::new(Vec::new()) };
 }
 

@@ -463,6 +463,16 @@ pub trait Gfx: Panel {
         sym_icon_now(self, x, y, alternate, code, c, bg);
     }
 
+    /// A 1 px circle about (x, y), radius r (the map's rings, APRS-60).
+    #[cfg_attr(feature = "clipcheck", track_caller)]
+    fn circle(&mut self, x: i32, y: i32, r: i32, c: u16) {
+        overlap_at!();
+        if let Some(rec) = self.rec() {
+            return rec.circle(x, y, r, c); // DISP-29
+        }
+        circle_now(self, x, y, r, c);
+    }
+
     /// m1 in c1 over bg, then optionally m2 in c2 over that (the logo is a ring mask plus a windings mask, the
     /// same size). Masks decode a row at a time, plain or run-length encoded, straight into the panel.
     #[cfg_attr(feature = "clipcheck", track_caller)]
@@ -520,6 +530,34 @@ pub trait Gfx: Panel {
 }
 
 impl<P: Panel + ?Sized> Gfx for P {}
+
+/// [`Gfx::circle`]'s drawing: the midpoint walk, sums only (a root per row, again for every band, was most of the map's
+/// drawing time), each octant's point where the panel keeps its row.
+#[inline(never)]
+fn circle_now(p: &mut (impl Panel + ?Sized), x: i32, y: i32, r: i32, c: u16) {
+    if p.text_only() {
+        return; // LINK-19.5: too thin for the readback
+    }
+    let (r0, r1) = p.rows();
+    let (mut a, mut b, mut e) = (r, 0, 1 - r);
+    while b <= a {
+        for (dx, dy) in [(a, b), (b, a)] {
+            for row in [y - dy, y + dy] {
+                if row >= r0 && row < r1 {
+                    p.fill(x - dx, row, 1, 1, c);
+                    p.fill(x + dx, row, 1, 1, c);
+                }
+            }
+        }
+        b += 1;
+        if e < 0 {
+            e += 2 * b + 1;
+        } else {
+            a -= 1;
+            e += 2 * (b - a) + 1;
+        }
+    }
+}
 
 /// [`Gfx::sym_icon`]'s drawing: one copy (not one per panel type).
 #[inline(never)]

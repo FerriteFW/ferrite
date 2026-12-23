@@ -521,6 +521,9 @@ fn hint_fits(t: &mut T) {
 
 fn hint_overflow(t: &mut T) -> Option<std::string::String> {
     let h = t.app.screen().hints(&t.app);
+    if t.app.lpm_home() {
+        return None; // its band fits them its own way (PWR-24.7)
+    }
     let items = h.as_slice();
     let total = ferrite_ui::widgets::hint_width(&mut t.fb, items);
     (items.len() > ferrite_ui::widgets::HINT_MAX || total > ferrite_ui::panel::W - 16).then(|| std::format!("{}: {} hints, {} px: {:?}", t.name(), items.len(), total, items))
@@ -570,9 +573,28 @@ fn packed_hints_read_back_as_written() {
     assert_eq!(h.as_slice(), [("BACK", "Back"), ("\x1b\x1a", "Freq"), ("OK", "Save")]);
     let h = crate::hints!(UD "Move", "Hold MENU" "More").list();
     assert_eq!(h.as_slice(), [("\x18\x19", "Move"), ("Hold MENU", "More")]);
-    let h = crate::hints!("0-9 * #" "Type", ARROWS "Pick", "PTT" "Talk").list();
-    assert_eq!(h.as_slice(), [("0-9 * #", "Type"), ("\x1b\x18\x19\x1a", "Pick"), ("PTT", "Talk")]);
+    let h = crate::hints!("0-9" "Type", ARROWS "Go", "SIDE1" "Go").list();
+    assert_eq!(h.as_slice(), [("0-9", "Type"), ("\x1b\x18\x19\x1a", "Go"), ("SIDE1", "Go")]);
     assert!(crate::screens::Hints::NONE.list().as_slice().is_empty());
+}
+
+/// KEY-9: what Ferrite Large's bar has no room for is settled where the set is written: BACK's word goes, then the others
+/// take their shorter words, then a pair to spare goes; the 12 px bar shows the set as written.
+#[test]
+fn hint_sets_as_the_bar_has_room() {
+    let set = |s: crate::screens::Hints| s.list().as_slice().to_vec();
+    let a = set(crate::hints!("Knob" "Change", "*" "Undo", "BACK" "Done"));
+    let b = set(crate::hints!("0-9" "Number", "OK" "Go", "BACK" "Delete"));
+    let c = set(crate::hints!("OK" "Open", UD "Move", "Hold MENU" "More"));
+    let xl = ferrite_ui::fonts::LARGE && ferrite_ui::panel::W < 320;
+    assert_eq!(a, [("Knob", "Change"), ("*", "Undo"), ("BACK", if xl { "" } else { "Done" })]);
+    assert_eq!(b, [("0-9", "Number"), ("OK", "Go"), ("BACK", if xl { "Del" } else { "Delete" })]);
+    let all = [("OK", "Open"), ("\x18\x19", "Move"), ("Hold MENU", "More")];
+    if xl {
+        assert_eq!(c, [all[0], all[2]]);
+    } else {
+        assert_eq!(c, all);
+    }
 }
 
 #[test]

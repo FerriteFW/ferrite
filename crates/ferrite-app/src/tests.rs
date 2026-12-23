@@ -770,7 +770,7 @@ fn every_destination_draws() {
         }
     }
     let ids: std::collections::BTreeSet<_> = ALL.iter().map(|d| d.info().2).collect();
-    assert_eq!(ids.len(), 71, "one inventory ID per destination ((B27 fox hunt: MENU 0 4 7; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
+    assert_eq!(ids.len(), 72, "one inventory ID per destination ((B27 fox hunt: MENU 0 4 7; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C3c map: APRS-60; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
 }
 
 /// DISP-8: text contrast in every theme, as drawn (the harnesses' audit, its random walks and named states).
@@ -1435,8 +1435,9 @@ fn arrows_are_the_knob() {
     assert_ne!(a.app.slot(0).freq(), b.app.slot(0).freq(), "home: ◀▶ step the band, the knob the frequency");
 }
 
-/// An expected readback text with its `hints "KEY" "label" ...` keys as this radio's screen prints them
-/// (`ferrite_ui::widgets::shown_key`; the readback's `<>` is the arrows' key): tests write the RT-950's names.
+/// An expected readback text with its `hints "KEY" "label" ...` as this radio's screen prints them: its keys
+/// (`ferrite_ui::widgets::shown_key`), and in Ferrite Large's bar its shorter words and the pairs with room
+/// (`screens::hintplan`, so a test gives a set whole): tests write the RT-950's.
 pub(crate) fn shown_hints(text: &str) -> std::string::String {
     // a `hints` line, or a text of its pairs alone (`"OK" "Turn off"`)
     let at = match text.find("hints ") {
@@ -1445,24 +1446,17 @@ pub(crate) fn shown_hints(text: &str) -> std::string::String {
         None => return text.into(),
     };
     let (head, tail) = text.split_at(at);
-    let mut out = std::string::String::from(head);
-    let mut rest = tail;
-    let mut n = 0;
-    while let Some(open) = rest.find('"') {
-        let Some(close) = rest[open + 1..].find('"') else { break };
-        let s = &rest[open + 1..open + 1 + close];
-        out.push_str(&rest[..open + 1]);
-        let k = if n % 2 == 0 {
-            if s == "<>" { ferrite_ui::widgets::shown_key("\x1b\x1a").replace("\x1b\x1a", "<>") } else { ferrite_ui::widgets::shown_key(s).into() }
-        } else {
-            s.into()
-        };
-        out.push_str(&k);
-        out.push('"');
-        rest = &rest[open + 1 + close + 1..];
-        n += 1;
-    }
-    out.push_str(rest);
-    out
+    let (tail, after) = tail.split_at(tail.find('\n').unwrap_or(tail.len()));
+    // (the readback writes the arrows as <^v>)
+    const ARROWS: [(&str, &str); 4] = [("<^v>", "\x1b\x18\x19\x1a"), ("<>", "\x1b\x1a"), ("^v", "\x18\x19"), ("v", "\x19")];
+    let words: std::vec::Vec<&'static str> = tail.split('"').skip(1).step_by(2).map(|s| &*std::string::String::from(s).leak()).collect();
+    let pairs: std::vec::Vec<_> = words.chunks(2).map(|p| (ARROWS.iter().find(|a| a.0 == p[0]).map_or(p[0], |a| a.1), *p.get(1).unwrap_or(&"\0"))).collect();
+    let pairs = if at > 0 && pairs.len() <= ferrite_ui::widgets::HINT_MAX { crate::screens::hintplan::shown(&pairs) } else { pairs };
+    let one = |(k, l): &(&'static str, &'static str)| {
+        let k = ferrite_ui::widgets::shown_key(k);
+        let k = ARROWS.iter().find(|a| a.1 == k).map_or(k, |a| a.0);
+        if *l == "\0" { std::format!("\"{k}\"") } else { std::format!("\"{k}\" \"{l}\"") }
+    };
+    std::format!("{head}{}{after}", pairs.iter().map(one).collect::<std::vec::Vec<_>>().join(" "))
 }
 

@@ -40,6 +40,9 @@ pub(crate) fn para(lcd: &mut impl Panel, x: i32, y: i32, w_: i32, lines: i32, lh
             rest = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
             line += 1;
         }
+        if !rest.is_empty() {
+            w::clip_note(|| ("ended", text, w_ * lines, text4_width(text, f)));
+        }
         drawn = line;
     });
     drawn
@@ -70,7 +73,7 @@ pub(crate) fn field_box(lcd: &mut impl Panel, x: i32, y: i32, w_: i32, h: i32, l
         } else {
             (x + 14 + lcd.text4_rows(x + 8, y + h / 2 + BODY_MID, label, &BODY, lc, bg, y + 2, y + h - 2), y + h / 2 + BODY_MID)
         };
-        let v = w::fit(value, &BODY_B, x + w_ - vx - if cursor { 14 } else { 4 });
+        let v = w::fit_name(value, &BODY_B, x + w_ - vx - if cursor { 14 } else { 4 });
         let vw = lcd.text4_rows(vx, vb, v, &BODY_B, TEXT, bg, vb - 15 - VALUE_UP, vb + 4);
         if cursor {
             lcd.fill(vx + vw + 1, vb - 12, 7, 15, TEXT);
@@ -120,6 +123,7 @@ pub(crate) fn keypad(lcd: &mut impl Panel, y: i32, legend: impl Fn(u8) -> &'stat
     for (i, &k) in ORDER.iter().enumerate() {
         let (cx, cy) = (8 + (i as i32 % COLS) * PITCH, y + (i as i32 / COLS) * 24);
         ferrite_ui::canvas::banded(lcd, cx, cy, KW, 22, BG, |lcd| {
+            let _key = w::overlap_ok(); // the key and what it types: one thing
             lcd.frame_r(cx, cy, KW, 22, 1, LINE);
             let (key, text): (&[u8], &[u8]) = match k {
                 10 => (b"*", star),
@@ -127,8 +131,10 @@ pub(crate) fn keypad(lcd: &mut impl Panel, y: i32, legend: impl Fn(u8) -> &'stat
                 d => (core::slice::from_ref(&DIGITS[d as usize]), legend(d)),
             };
             let kw = lcd.text4_rows(cx + 6, cy + 16, key, &BODY_B, TEXT, BG, cy + 1, cy + 21);
-            let t = w::fit(text, &BODY, KW - 18 - kw);
-            lcd.text4_rows(cx + 12 + kw, cy + 16, t, &BODY, SUB, BG, cy + 1, cy + 21);
+            // (the 16 px text's "space" and "comma" whole)
+            const GAP: i32 = crate::screens::geometry::forms::LEGEND_GAP;
+            let t = w::fixed(text, &BODY, KW - 4 - GAP - kw);
+            lcd.text4_rows(cx + GAP + kw, cy + 16, t, &BODY, SUB, BG, cy + 1, cy + 21);
         });
     }
 }

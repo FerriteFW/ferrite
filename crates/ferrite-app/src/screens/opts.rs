@@ -155,7 +155,7 @@ const SCOPE: [Opt; 1] = [("Scope settings", Act::Open(Dest::Sub(3, 1)), txt!("Ba
 /// row (beacons alone hold C); a digit opens a row that opens a screen (MENU-25), so OK 1 reads the messages.
 pub(crate) const APRS_ROW_HEARD: u8 = 1;
 pub(crate) const APRS_ROW_BEACON_NOW: u8 = 3;
-const APRS: [Opt; 8] = [
+const APRS: [Opt; 9] = [
     ("Messages", Act::Open(Dest::AprsMessages), txt!("Inbox, sent and compose")),
     ("Heard", Act::Open(Dest::AprsHeard), txt!("Stations heard, newest first")),
     ("Sent", Act::Open(Dest::AprsSent), txt!("Your beacons and who repeated them")),
@@ -165,6 +165,7 @@ const APRS: [Opt; 8] = [
     ("APRS settings", Act::Open(Dest::Group(5)), txt!("Beacon, path, symbol, frequency")),
     // APRS-59: at the end, so the rows before keep their numbers (MENU-6.1)
     ("Traffic", Act::Open(Dest::AprsTraffic), txt!("Every packet heard lately, newest first")),
+    ("Map", Act::Open(Dest::Map), txt!("Stations and channels around you")), // APRS-60
 ];
 /// DEC-21: the pager list, from C's pager card (OK or hold MENU), opened on Pages.
 const PAGER: [Opt; 4] = [
@@ -408,9 +409,15 @@ pub(crate) const OPTS_HELP_Y: i32 = 140;
 /// An options page's rows (decision 372: the menus' 14 px text in 25 px rows).
 pub(crate) const OPTS_ROW_H: i32 = 25;
 
+/// The rows' height on a page of `rows` and "0 Full menu": nine (the APRS list, APRS-17.7) take 22 px, so the help
+/// box keeps its place above the hint bar.
+pub(crate) fn opts_row_h(rows: usize) -> i32 {
+    if rows > 8 { 22 } else { OPTS_ROW_H }
+}
+
 /// The help box's place under `rows` rows and "0 Full menu".
 pub(crate) fn opts_help_y(rows: usize) -> i32 {
-    OPTS_HELP_Y.max(23 + OPTS_ROW_H * (rows as i32 + 1) + 6)
+    OPTS_HELP_Y.max(23 + opts_row_h(rows) * (rows as i32 + 1) + 6)
 }
 
 /// Beacon now (APRS-17.7, APRS-17.8): from the APRS list, hold V/M on the APRS card and V/M in compose. Refused while the link

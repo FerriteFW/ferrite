@@ -1252,7 +1252,7 @@ impl App {
             self.alert |= ALERT_WAIT;
             let event = self.alert_info.event;
             let room = ferrite_ui::widgets::toast_room(b"ALERT", true); // the event cut on purpose, as in notify
-            self.show_toast(b"ALERT", ferrite_ui::widgets::fit(event.as_bytes(), &ferrite_ui::fonts::BODY, room), true);
+            self.show_toast(b"ALERT", ferrite_ui::widgets::fit_name(event.as_bytes(), &ferrite_ui::fonts::BODY, room), true);
         } else {
             self.alert &= !ALERT_WAIT;
             self.open(Dest::Alert);
@@ -1621,7 +1621,7 @@ impl App {
         match self.keys.release(key, now) {
             Some(e) if e.press == Press::Short => self.on_key(e, store),
             // The release after a long press: only the screen hears it (the shortcut map runs its shortcut).
-            Some(e) if !self.locked() || self.lock_sides() && matches!(e.key, Key::Side(_)) => {
+            Some(e) if !self.locked() || self.lock_side1() && e.key == Key::Side(1) => {
                 if let keys::Mapped::Key(e) = keys::logical(e) {
                     self.screen.key(self, e, store)
                 }
@@ -1641,7 +1641,7 @@ impl App {
         self.pressed = now;
         self.out.push(RadioCmd::Activity);
         self.sweep_hold();
-        if self.locked() && !(self.lock_sides() && self.side1_squelch()) {
+        if self.locked() && !(self.lock_side1() && self.side1_squelch()) {
             return self.locked_toast(); // KEY-14; with the keypad's lock SIDE1 + knob, the squelch, works (SQL-11)
         }
         if screens::qmenu::knob(self, d as i32) {
@@ -1872,10 +1872,11 @@ impl App {
             _ => {}
         }
         if self.locked() {
-            // KEY-14, SQL-11: PTT goes through key_down/key_up. The keypad's lock (KEY-14.1) lets the side keys
-            // through (SIDE1 monitor, SIDE2 scan and counter: the screen's own) and SIDE1 + ▲▼ (squelch, as SIDE1 +
-            // knob: [`App::knob`]); SIDE1 + ◀▶ (the clarifier, a retune) and SIDE2 + ▲▼ (a tuning step) stay locked.
-            let sides = self.lock_sides();
+            // KEY-14, SQL-11: PTT goes through key_down/key_up. The keypad's lock (KEY-14.1) lets SIDE1
+            // through (the monitor) and SIDE1 + ▲▼ (squelch, as SIDE1 + knob: [`App::knob`]); SIDE1 + ◀▶ (the
+            // clarifier, a retune) and SIDE2 (a scan or the counter, started by a bump: ferrite#833) stay locked. The
+            // tone burst (PTT + SIDE2) goes by the transmit screen's raw keys and works.
+            let side1 = self.lock_side1();
             let asking = self.lock_asking();
             match (e.key, e.press) {
                 (Key::Ptt(_), _) => {}
@@ -1886,9 +1887,9 @@ impl App {
                     self.lock_toast();
                 }
                 // SQL-11, SQL-9.3: SIDE1 is the monitor key while locked too, wherever it has no job of its own
-                (Key::Side(1), Short | Long) if sides && !self.screen.own_side1() => self.monitor_key(e.press),
-                (Key::Side(_), _) if sides => self.screen.key(self, e, store),
-                (Key::Up | Key::Down, Short | Repeat) if sides && self.side1_squelch() => self.screen.key(self, e, store),
+                (Key::Side(1), Short | Long) if side1 && !self.screen.own_side1() => self.monitor_key(e.press),
+                (Key::Side(1), _) if side1 => self.screen.key(self, e, store),
+                (Key::Up | Key::Down, Short | Repeat) if side1 && self.side1_squelch() => self.screen.key(self, e, store),
                 _ => self.locked_toast(),
             }
             return;
@@ -2006,8 +2007,8 @@ impl App {
         }
     }
 
-    /// Locked with the keypad's lock (KEY-14.1): the side keys still work.
-    fn lock_sides(&self) -> bool {
+    /// Locked with the keypad's lock (KEY-14.1): SIDE1, the monitor, still works.
+    fn lock_side1(&self) -> bool {
         self.lock == Some(settings::Lock::Keypad)
     }
 
@@ -2397,7 +2398,7 @@ impl App {
             .unwrap_or(v)
     }
 
-    /// A channel field's refusal as a toast: its label and why ("Offset", "TX outside 64 to 1000 MHz"); TX-37's
+    /// A channel field's refusal as a toast: its label and why ("Offset", "TX 64-1000 MHz only"); TX-37's
     /// as [`App::relay_toast`].
     pub(crate) fn refusal_toast(&mut self, r: chfield::Refusal) {
         match r.field() {

@@ -104,8 +104,7 @@ impl View for Value {
     }
 
     fn title(self, _: &App, b: &mut Buf<10>) {
-        let s = self.item.label().as_bytes();
-        b.set(&s[..s.len().min(10)]);
+        b.set(super::bar_title(self.item.label().as_bytes()));
     }
 
     fn timeout(self) -> Option<u32> {

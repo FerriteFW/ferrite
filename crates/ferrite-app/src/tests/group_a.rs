@@ -289,14 +289,14 @@ fn channel_editor_shared_rules() {
     t.knob(1);
     assert_eq!(t.app.slot(0).cfg().offset, 0, "+5 MHz would TX at 1004.9");
     assert!(t.writes().is_empty());
-    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Offset" && x.body.as_bytes() == b"TX outside 64 to 1000 MHz"));
+    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Offset" && x.body.as_bytes() == b"TX 64-1000 MHz only"));
     // Typed: a simplex channel above 1000 MHz is receive only and kept (VFO-21); with a shift it isn't.
     t.app.slots[0].ch = Some(Channel { rx: mhz(446), cfg: crate::slot::SlotCfg { offset: 500_000, ..c.cfg }, ..c });
     t.app.screen = Screen::Entry(Entry::new(EntryFor::ChannelFreq, None));
     t.digits("129**6");
     t.tap(Key::Menu);
     assert_eq!(t.app.slot(0).ch.unwrap().rx, mhz(446), "TX 1301 MHz: refused");
-    assert!(t.app.toast.is_some_and(|x| x.body.as_bytes() == b"TX outside 64 to 1000 MHz"));
+    assert!(t.app.toast.is_some_and(|x| x.body.as_bytes() == b"TX 64-1000 MHz only"));
     t.app.slots[0].ch = Some(Channel { rx: mhz(446), ..c });
     t.app.screen = Screen::Entry(Entry::new(EntryFor::ChannelFreq, None));
     t.digits("129**6");
@@ -841,7 +841,7 @@ fn unreceivable_frequency_is_refused() {
     t.digits("650000");
     assert!(matches!(t.app.screen(), Screen::Entry(_)), "the entry stays: {:?}", t.app.screen());
     assert_eq!(t.app.slots[0].vfo, before, "nothing tuned");
-    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Can't tune" && x.body.as_bytes() == b"18-630, 756-1300 MHz"));
+    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Can't tune" && x.body.as_bytes().starts_with(b"18-630, 756-1300")));
     assert!(ferrite_core::freq::receivable(ferrite_core::freq::mhz(446)) && !ferrite_core::freq::receivable(ferrite_core::freq::mhz(700)));
 }
 

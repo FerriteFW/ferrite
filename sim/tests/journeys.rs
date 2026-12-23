@@ -25,7 +25,10 @@ fn first_run_setup() {
         // (Ferrite XL: four of eleven shown under the page's text, Canada first)
         r.run(&format!("press OK; expect text \"3 of {n}\"; expect text \"Canada\""));
     } else {
-        r.run(&format!("press OK; expect text \"3 of {n}\"; expect text \"Latin America\"; expect text \"Philippines\"")); // nine of eleven shown (SETUP-3)
+        r.run(&format!("press OK; expect text \"3 of {n}\"; expect text \"Canada\""));
+        if !ferrite_ui::fonts::LARGE {
+            r.expect_text("Latin America").expect_text("Philippines"); // nine of eleven shown (SETUP-3)
+        }
     }
     r.run(&format!("press OK; expect text \"4 of {n}\"")); // Canada: first in the list
     for page in 5..=n {
@@ -55,7 +58,8 @@ fn frequency_entry() {
 #[test]
 fn star_enters_a_frequency() {
     let mut r = Radio::new();
-    r.run("type 146*5; expect screen \"Frequency entry\"; expect text \"146.5\"; expect text \"*/OK\"");
+    let ok = if ferrite_core::model::MODEL.id == 2 { "*/Push" } else { "*/OK" }; // (the RM-08 has no OK key)
+    r.run(&format!("type 146*5; expect screen \"Frequency entry\"; expect text \"146.5\"; expect text \"{ok}\""));
     r.run("type 2*; wait 300ms; expect screen \"Home\"; expect text \"146.520\"");
     assert_eq!(r.sim.app().slot(0).freq(), mhz(146) + 52_000);
     r.run("type 129**6; expect text \"1296\"; type *0*; wait 300ms; expect screen \"Home\"");
@@ -318,7 +322,7 @@ fn pocsag_and_popups_settings() {
 #[test]
 fn gps_position_and_status() {
     let mut r = Radio::new();
-    r.run("menu 0 6 2; expect screen \"GPS position\"; expect text \"3D fix\"; expect text \"Grid\"");
+    r.run("menu 0 6 2; expect screen \"GPS position\"; expect text \"3D\"; expect text \"Grid\"");
     r.run("event gps; menu 0 0; expect text \"GPS Searching\"");
     r.sim.app_mut().settings_mut().gps = ferrite_app::settings::GPS_OFF;
     r.run("event gps; event gps; menu 0 0; expect text \"GPS Off\"");

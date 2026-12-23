@@ -13,6 +13,7 @@
 //! - **close:** two texts on one line with less than 2 px and no space between them.
 //! - **rows:** a text's letters without their top or bottom rows: the rows it was given, or its region, end inside them.
 //! - **edge:** a box, a pill or a tag without one of its edges: its region ends inside it.
+//! - **out:** something drawn wholly outside its region ([`crate::canvas::banded`]): it never shows.
 //!
 //! Two plain rules or ticks may cross. What is meant to cover the screen (a popup, a toast, the quick menu: anything drawn with
 //! [`crate::canvas::banded_over`], or the toast's own [`crate::clipcheck::HintArea`]) covers without a fault, though the
@@ -34,16 +35,20 @@ use std::collections::{BTreeMap, HashMap};
 use std::string::String;
 use std::vec::Vec;
 
+pub(crate) mod rules;
+
 type Rect = (i32, i32, i32, i32);
 type At = Option<&'static Location<'static>>;
 
 /// One recorded primitive, as the drawing gave it.
-#[derive(Clone, Hash)]
+#[derive(Clone, Hash, PartialEq)]
 enum Op {
     Fill(Rect, u16),
     /// A region's background ([`crate::canvas::banded`]).
     Region(Rect, u16),
     Rounded(bool, Rect, i32, u16),
+    /// A 1 px circle: its middle, radius and colour.
+    Circle(i32, i32, i32, u16),
     Text { x: i32, base: i32, s: Vec<u8>, f: usize, fg: u16, bg: u16, y0: i32, y1: i32 },
     Mask { x: i32, y: i32, m: usize, c: u16, m2: Option<(usize, u16)>, bg: u16 },
     Icon { x: i32, y: i32, alt: bool, code: u8, c: u16, bg: u16 },
@@ -73,6 +78,8 @@ struct Rec {
 }
 
 std::thread_local! {
+    static AGES: Cell<bool> = const { Cell::new(false) };
+    static PAST: RefCell<Past> = RefCell::new(Past::default());
     static REC: RefCell<Option<Rec>> = const { RefCell::new(None) };
     static AT: Cell<At> = const { Cell::new(None) };
     static COVER: Cell<u32> = const { Cell::new(0) };
@@ -83,7 +90,7 @@ std::thread_local! {
     /// The screens checked, each with its pixels' hash.
     static SEEN: RefCell<HashMap<u64, u64>> = RefCell::new(HashMap::new());
     /// The last screen checked and its pixels' hash, for [`left`].
-    static LAST: RefCell<Option<(Rec, u64)>> = const { RefCell::new(None) };
+    static LAST: RefCell<Option<(std::rc::Rc<Rec>, u64)>> = const { RefCell::new(None) };
 }
 
 /// Where the primitive about to be recorded was called.
@@ -171,6 +178,10 @@ pub(crate) fn rounded(frame: bool, x: i32, y: i32, w: i32, h: i32, r: i32, c: u1
     put(Op::Rounded(frame, (x, y, w, h), r, c));
 }
 
+pub(crate) fn circle(x: i32, y: i32, r: i32, c: u16) {
+    put(Op::Circle(x, y, r, c));
+}
+
 pub(crate) fn text(x: i32, base: i32, s: &[u8], f: &'static Font4, fg: u16, bg: u16, y0: i32, y1: i32) {
     put(Op::Text { x, base, s: s.to_vec(), f: f as *const Font4 as usize, fg, bg, y0, y1 });
 }
@@ -230,6 +241,37 @@ impl crate::canvas::Record for Listen {
     fn fail(&mut self) {}
 }
 
+/// `FERRITE_DRAWN=FILE`: every state the host tests draw is written there (the screen with its own state as `Debug`
+/// gives it, the theme, the layout, a toast or the quick menu over it), each once a test: what the suite never draws is
+/// what isn't in it. Whether the check is on or not.
+pub fn drawn(say: &dyn Fn(&mut dyn core::fmt::Write) -> core::fmt::Result) {
+    if AGES.with(|a| a.get()) {
+        let mut s = String::new();
+        let _ = say(&mut s);
+        let (screen, over) = s.split_once(" toast ").unwrap_or((&s, ""));
+        PAST.with(|p| {
+            let mut p = p.borrow_mut();
+            if p.screen != screen {
+                *p = Past { screen: String::from(screen), ..Default::default() };
+            }
+            p.over = String::from(over);
+        });
+    }
+    std::thread_local! {
+        static FILE: Option<std::ffi::OsString> = std::env::var_os("FERRITE_DRAWN");
+        static STATES: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
+    }
+    let Some(path) = FILE.with(|f| f.clone()) else { return };
+    let mut s = String::new();
+    let _ = say(&mut s);
+    if STATES.with(|d| d.borrow_mut().insert(s.clone())) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = f.write_all(std::format!("{s} | {}\n", std::thread::current().name().unwrap_or("")).as_bytes());
+        }
+    }
+}
+
 /// Checks a whole screen: `draw` draws it from blank into the panel given. Nothing when the check is off
 /// ([`crate::clipcheck::start`]) or this very screen was checked already.
 pub fn frame(draw: impl FnOnce(&mut dyn Panel)) {
@@ -238,23 +280,106 @@ pub fn frame(draw: impl FnOnce(&mut dyn Panel)) {
     }
     let (cover, allow) = (COVER.with(|c| c.replace(0)), ALLOW.with(|a| a.replace(0)));
     REC.with(|r| *r.borrow_mut() = Some(Rec::default()));
+    rules::clear();
     draw(&mut Listen);
-    let rec = REC.with(|r| r.borrow_mut().take()).unwrap_or_default();
+    let rec = std::rc::Rc::new(REC.with(|r| r.borrow_mut().take()).unwrap_or_default());
     COVER.with(|c| c.set(cover));
     ALLOW.with(|a| a.set(allow));
     use core::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (crate::theme::get(), crate::theme::color()).hash(&mut h);
-    rec.items.iter().for_each(|i| i.op.hash(&mut h));
+    rec.items.iter().for_each(|i| (&i.op, i.part).hash(&mut h));
     let ops = h.finish();
     let px = SEEN.with(|s| s.borrow().get(&ops).copied()).unwrap_or_else(|| {
         let b = Board::painted(&rec.items);
+        let before = crate::clipcheck::count();
         b.judge();
+        b.rules();
+        shot(&b.px, before);
         let px = hash(&b.px);
         SEEN.with(|s| s.borrow_mut().insert(ops, px));
         px
     });
+    if AGES.with(|a| a.get()) {
+        PAST.with(|p| {
+            let mut p = p.borrow_mut();
+            // (one of the last few shown again, as the meter's: kept already)
+            if !p.frames.iter().rev().take(8).any(|f| f.0 == p.over && f.1 == px) {
+                if p.frames.len() == PAST_FRAMES {
+                    p.frames.remove(0);
+                }
+                let over = p.over.clone();
+                p.frames.push((over, px, rec.clone(), Default::default()));
+            }
+        });
+    }
     LAST.with(|l| *l.borrow_mut() = Some((rec, px)));
+}
+
+/// `FERRITE_OVERLAP_SHOTS=DIR`: a frame with new findings (from number `before` on) saved as `DIR/<n>.ppm`, the findings in
+/// `DIR/<n>.txt`.
+fn shot(px: &[u16], before: usize) {
+    #[cfg(not(target_os = "none"))]
+    if let Some(d) = std::env::var_os("FERRITE_OVERLAP_SHOTS") {
+        let new = crate::clipcheck::since(before);
+        if new.is_empty() {
+            return;
+        }
+        let dir = std::path::Path::new(&d);
+        let name = std::format!("{:016x}", hash(px));
+        let mut out = std::format!("P6 {W} {H} 255\n").into_bytes();
+        px.iter().for_each(|&c| out.extend([((c >> 11) * 255 / 31) as u8, (((c >> 5) & 63) * 255 / 63) as u8, ((c & 31) * 255 / 31) as u8]));
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join(std::format!("{name}.ppm")), out);
+        let _ = std::fs::write(dir.join(std::format!("{name}.txt")), new);
+    }
+}
+
+/// The frames drawn from blank of the screen that is up, in the state it is in, each with what was over it.
+#[derive(Default)]
+struct Past {
+    screen: String,
+    over: String,
+    frames: Vec<PastFrame>,
+}
+
+/// What was over it, its pixels' hash, what drew it, and once they were asked for the pixels and which are a popup's.
+type PastFrame = (String, u64, std::rc::Rc<Rec>, std::cell::OnceCell<(Vec<u16>, Vec<bool>)>);
+
+/// How many frames of a screen are kept.
+const PAST_FRAMES: usize = 90;
+
+/// While time passes (the simulator): a value may wait for its next redraw (an age, by the minute), so the panel may
+/// have a line as an earlier frame of the same state had it, where nothing lay over that line, or the same popup as now.
+/// A page's, a row's or a popup's leftovers are still found: their state was another, or their pixels the popup's.
+pub fn ages_wait() {
+    AGES.with(|a| a.set(true));
+    PAST.with(|p| *p.borrow_mut() = Past::default());
+}
+
+/// Whether the panel's row `y`, where it is stale (`xs`, first and last) and a little around it, is an earlier frame's.
+fn waits(px: &[u16], y: i32, xs: (i32, i32)) -> bool {
+    let (a, b) = ((y * W + (xs.0 - 8).max(0)) as usize, (y * W + (xs.1 + 8).min(W - 1)) as usize);
+    PAST.with(|p| {
+        let p = p.borrow();
+        p.frames.iter().any(|(over, _, rec, f)| {
+            let (was, covered) = f.get_or_init(|| {
+                let b = Board::painted(&rec.items);
+                let covered = b.own.iter().map(|o| o.k != NONE && rec.items[o.k].cover != 0).collect();
+                (b.px, covered)
+            });
+            was[a..=b] == px[a..=b] && (*over == p.over || over.starts_with(NOTHING_OVER) || !covered[a..=b].contains(&true))
+        })
+    })
+}
+
+/// [`crate::widgets::overlap_state`]'s end with no toast and no quick menu up.
+const NOTHING_OVER: &str = "0 menu 0";
+
+/// The last screen checked is forgotten: a panel that isn't its own is about to be drawn on ([`left`] and [`differs`]
+/// look at nothing until the next [`frame`]).
+pub fn forget() {
+    LAST.with(|l| *l.borrow_mut() = None);
 }
 
 /// A screen's pixels hashed.
@@ -263,6 +388,11 @@ fn hash(px: &[u16]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     px.hash(&mut h);
     h.finish()
+}
+
+/// Whether there is a [`frame`] to compare with since [`forget`].
+pub fn drew() -> bool {
+    LAST.with(|l| l.borrow().is_some())
 }
 
 /// Whether `px` (the panel, W x H) isn't the screen [`frame`] just drew from blank, but for the rows `skip` (first, end).
@@ -274,20 +404,25 @@ pub fn differs(px: &[u16], skip: Option<(u16, u16)>) -> bool {
 fn stale<'a>(rec: &'a Rec, px: &[u16], skip: Option<(u16, u16)>) -> (Board<'a>, Vec<(i32, i32)>) {
     let b = Board::painted(&rec.items);
     let rows = skip.map_or(0..0, |(a, b)| a as i32..b as i32);
-    let off = (0..W * H).filter(|&i| px[i as usize] != b.px[i as usize] && !rows.contains(&(i / W))).map(|i| (i % W, i / W)).collect();
+    let mut off: Vec<(i32, i32)> = (0..W * H).filter(|&i| px[i as usize] != b.px[i as usize] && !rows.contains(&(i / W))).map(|i| (i % W, i / W)).collect();
+    if AGES.with(|a| a.get()) && !off.is_empty() {
+        let row = |y| off.iter().filter(|p| p.1 == y).fold((W, -1), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        let ok: std::collections::HashSet<i32> = (0..H).filter(|&y| row(y).1 >= 0 && waits(px, y, row(y))).collect();
+        off.retain(|p| !ok.contains(&p.1));
+    }
     (b, off)
 }
 
 /// After a render, where [`differs`] still says so once the screen had its next frame (some parts redraw then): the
-/// pixels left over from an earlier frame, or cut and not drawn again, are noted.
-pub fn left(px: &[u16], skip: Option<(u16, u16)>) {
-    let Some((rec, want)) = LAST.with(|l| l.borrow_mut().take()) else { return };
+/// pixels left over from an earlier frame, or cut and not drawn again, are noted; their rows, first and last.
+pub fn left(px: &[u16], skip: Option<(u16, u16)>) -> Option<(i32, i32)> {
+    let (rec, want) = LAST.with(|l| l.borrow_mut().take())?;
     if hash(px) == want {
-        return;
+        return None;
     }
     let (b, off) = stale(&rec, px, skip);
     if off.is_empty() {
-        return;
+        return None;
     }
     #[cfg(not(target_os = "none"))]
     if let Some(d) = std::env::var_os("FERRITE_OVERLAP_DUMP") {
@@ -301,6 +436,7 @@ pub fn left(px: &[u16], skip: Option<(u16, u16)>) {
     let k = off.iter().map(|&(x, y)| b.own[(y * W + x) as usize].k).find(|&k| k != NONE);
     let over = k.map_or(String::from("the blank screen"), |k| name(&rec.items[k]));
     crate::clipcheck::found("left", std::format!("an earlier frame's pixels over {over}, at x {x0}..{x1}, y {y0}..{y1}"), off.len() as i32, k.and_then(|k| rec.items[k].site.or(rec.items[k].at)));
+    Some((y0, y1))
 }
 
 fn bounds(px: &[(i32, i32)]) -> Rect {
@@ -371,6 +507,8 @@ struct Board<'a> {
     paper: Vec<u16>,
     ink: Vec<u16>,
     painted: Vec<u32>,
+    /// Each primitive's pixels but a background's: inside its region, and cut by the region's edge.
+    cut: Vec<(u32, u32)>,
     /// (covered, by) -> the pixels lost.
     lost: BTreeMap<(usize, usize), Vec<(i32, i32)>>,
     nick: BTreeMap<(usize, usize), Vec<(i32, i32)>>,
@@ -389,6 +527,7 @@ impl<'a> Board<'a> {
             paper: Vec::new(),
             ink: Vec::new(),
             painted: Vec::new(),
+            cut: std::vec![(0, 0); items.len()],
             lost: BTreeMap::new(),
             nick: BTreeMap::new(),
             rows: BTreeMap::new(),
@@ -416,8 +555,13 @@ impl<'a> Board<'a> {
         let lettered = matches!(self.kind[k], Kind::Text | Kind::Icon);
         let full = dist(fg, bg);
         let clip = it.clip;
+        let cut = &mut self.cut[k];
         let mut each = |x: i32, y: i32, c: u16| {
-            if clip.is_some_and(|(a, b, w, h)| x < a || y < b || x >= a + w || y >= b + h) {
+            let out = clip.is_some_and(|(a, b, w, h)| x < a || y < b || x >= a + w || y >= b + h);
+            if !lettered || c != bg {
+                *(if out { &mut cut.1 } else { &mut cut.0 }) += 1;
+            }
+            if out {
                 return; // cut by its region's edge
             }
             let i = (y * W + x) as usize;
@@ -447,6 +591,7 @@ impl<'a> Board<'a> {
             Op::Fill((x, y, w, h), c) | Op::Region((x, y, w, h), c) => cap.fill(*x, *y, *w, *h, *c),
             Op::Rounded(true, (x, y, w, h), r, c) => cap.frame_r(*x, *y, *w, *h, *r, *c),
             Op::Rounded(false, (x, y, w, h), r, c) => cap.fill_r(*x, *y, *w, *h, *r, *c),
+            Op::Circle(x, y, r, c) => cap.circle(*x, *y, *r, *c),
             Op::Text { x, base, s, f, fg, bg, y0, y1 } => {
                 cap.text4_rows(*x, *base, s, font(*f), *fg, *bg, *y0, *y1);
             }
@@ -457,9 +602,10 @@ impl<'a> Board<'a> {
                 cap.push_buf(v);
             }
         }
-        // the letters' own rows, whatever the text was given
+        // the letters' own rows, whatever the text was given (a part of the screen drawn again cuts on purpose: the
+        // parts beside it have the rest)
         if let Op::Text { x, base, s, f, fg: c, bg: b, y0, y1 } = &it.op {
-            let (top, end) = clip.map_or((*y0, *y1), |(_, y, _, h)| ((*y0).max(y), (*y1).min(y + h)));
+            let (top, end) = clip.filter(|_| !it.part).map_or((*y0, *y1), |(_, y, _, h)| ((*y0).max(y), (*y1).min(y + h)));
             let mut out = Vec::new();
             let mut each = |x: i32, y: i32, c: u16| {
                 if (y < top || y >= end) && c != bg && dist(c, bg) * 5 >= full * 2 {
@@ -509,7 +655,9 @@ impl<'a> Board<'a> {
             }
         }
         for (&k, px) in &self.rows {
-            if left[k] > 0 && self.items[k].ok == 0 {
+            // (in the 12 px rows a slash's tip, one row over the capitals, isn't seen gone)
+            let tip = !crate::fonts::LARGE && px.len() <= 2 && px.iter().all(|p| p.1 == px[0].1);
+            if left[k] > 0 && self.items[k].ok == 0 && !tip {
                 self.note("rows", k, k, px);
             }
         }
@@ -519,6 +667,11 @@ impl<'a> Board<'a> {
             let cut = *x < cx || *y < cy || x + w > cx + cw || y + h > cy + ch;
             if cut && left[k] > 0 && it.ok == 0 && !it.part {
                 self.note("edge", k, k, &[(cx, cy), (cx + cw - 1, cy + ch - 1)]);
+            }
+        }
+        for (k, it) in self.items.iter().enumerate() {
+            if let ((0, 1..), Some((x, y, w, h)), false) = (self.cut[k], it.clip, it.part) {
+                self.note("out", k, k, &[(x, y), (x + w - 1, y + h - 1)]);
             }
         }
         for (&(k, by), px) in &self.nick {
@@ -545,6 +698,10 @@ impl<'a> Board<'a> {
                     }
                     let i = (ny * W + nx) as usize;
                     let n = self.own[i];
+                    // (a text going on in the next part drawn: itself)
+                    if n.k != NONE && self.items[o.k].part && self.items[o.k].op == self.items[n.k].op {
+                        continue;
+                    }
                     if n.k == o.k || n.k == NONE || n.paper || !n.ink || self.kind[n.k] == Kind::Ground {
                         continue;
                     }
@@ -566,8 +723,9 @@ impl<'a> Board<'a> {
             if self.kind[by] == Kind::Text && k > by && touch.contains_key(&(by, k)) {
                 continue; // the pair, noted once
             }
-            // a slash's tip; two tight rows, each of which said so
-            if px.len() == 1 || (self.items[k].ok != 0 && self.items[by].ok != 0) {
+            // a slash's tip; an i's dot under the 12 px rows' rule; two tight rows, each of which said so
+            let dot = !crate::fonts::LARGE && px.len() == 2 && matches!(self.items[by].op, Op::Fill((_, _, _, 1), _));
+            if px.len() == 1 || dot || (self.items[k].ok != 0 && self.items[by].ok != 0) {
                 continue;
             }
             self.note("touch", k, by, px);
@@ -616,7 +774,7 @@ impl<'a> Board<'a> {
             let text = std::format!("{} without rows {b}..{d}, at x {a}..{c}", name(&self.items[k]));
             return crate::clipcheck::found(kind, text, px.len() as i32, self.items[k].site.or(self.items[k].at));
         }
-        if kind == "edge" {
+        if matches!(kind, "edge" | "out") {
             let text = std::format!("{} past its region x {a}..{c}, y {b}..{d}", name(&self.items[k]));
             return crate::clipcheck::found(kind, text, 1, self.items[k].site.or(self.items[k].at));
         }
@@ -633,7 +791,7 @@ fn kind(i: &Item) -> Kind {
             _ if *c == crate::gfx::BG => Kind::Ground,
             _ => Kind::Shape,
         },
-        Op::Rounded(true, ..) => Kind::Line,
+        Op::Rounded(true, ..) | Op::Circle(..) => Kind::Line,
         Op::Rounded(false, ..) | Op::Raw(..) => Kind::Shape,
         Op::Text { .. } => Kind::Text,
         Op::Mask { .. } | Op::Icon { .. } => Kind::Icon,
@@ -645,6 +803,7 @@ fn name(i: &Item) -> String {
         Op::Fill((x, y, w, h), c) => std::format!("the fill {x},{y} {w}x{h} #{c:04X}"),
         Op::Region((x, y, w, h), _) => std::format!("the region {x},{y} {w}x{h}"),
         Op::Rounded(f, (x, y, w, h), _, c) => std::format!("the {} {x},{y} {w}x{h} #{c:04X}", if *f { "frame" } else { "box" }),
+        Op::Circle(x, y, r, _) => std::format!("the circle {x},{y} r {r}"),
         Op::Text { s, x, base, .. } => std::format!("{:?} ({x},{base})", String::from_utf8_lossy(s)),
         Op::Mask { x, y, .. } | Op::Icon { x, y, .. } => std::format!("the icon at {x},{y}"),
         Op::Raw((x, y, w, h), _) => std::format!("the pixels {x},{y} {w}x{h}"),
@@ -679,6 +838,39 @@ mod tests {
     /// A line's own rows: its letters', none of the next line's.
     fn line(p: &mut impl Panel, x: i32, base: i32, s: &[u8]) {
         p.text4_rows(x, base, s, &BODY, TEXT, BG, base - INK_UP, base + INK_DOWN);
+    }
+
+    /// A page drawn in strips (the map): its circles are known, and a text over the edge of two strips is one text; a
+    /// strip that isn't drawn as a part, or a text that isn't in the next one, is still a cut.
+    #[test]
+    fn strips() {
+        let strip = |p: &mut dyn Panel, y: i32, part: bool, s: &[u8]| {
+            let draw = |b: &mut crate::canvas::Band<'_>| {
+                b.circle(180, 60, 30, LINE);
+                b.text4_rows(10, 60, s, &BODY, TEXT, BG, 60 - INK_UP, 60 + INK_DOWN);
+            };
+            let p = &mut crate::canvas::direct(p);
+            if part {
+                crate::canvas::banded_part(p, 0, y, W, 20, BG, draw)
+            } else {
+                crate::canvas::banded(p, 0, y, W, 20, BG, draw)
+            }
+        };
+        let kinds = |part: bool, second: &[u8]| {
+            crate::clipcheck::start();
+            frame(|p| {
+                p.fill(0, 0, W, H, BG);
+                strip(p, 35, part, b"Hills");
+                strip(p, 55, part, second);
+            });
+            let mut v: Vec<_> = crate::clipcheck::raw().iter().map(|c| c.kind).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        assert_eq!(kinds(true, b"Hills"), [""; 0]);
+        assert_eq!(kinds(false, b"Hills"), ["rows", "touch"]);
+        assert_eq!(kinds(true, b"HHHHH"), ["touch"]);
     }
 
     /// Text on its own, on a box, on a picked cell and two lines a step apart: nothing to say.
@@ -731,8 +923,10 @@ mod tests {
         assert_eq!(kinds(|p| crate::canvas::banded(p, 0, 40, W, 21, BG, |p| {
             line(p, 8, 60, b"gypq");
         })), ["rows"]);
+        // a label under its region's last row: never seen
+        assert_eq!(kinds(|p| crate::canvas::banded(p, 0, 40, W, 30, BG, |p| line(p, 8, 100, b"open"))), ["out"]);
         // a tag one row taller than its region
-        assert_eq!(kinds(|p| crate::canvas::banded(p, 0, 40, W, 20, BG, |p| p.frame_r(8, 41, 60, 20, 1, LINE))), ["edge"]);
+        assert_eq!(kinds(|p| crate::canvas::banded(p, 0, 40, W, 20, BG, |p| p.frame_r(8, 41, 60, 20, 1, LINE))), ["boxcut", "edge"]);
     }
 
     /// What means to cover doesn't fail, what is around it still does.
@@ -775,7 +969,7 @@ mod tests {
         let run = |fb: &crate::fb::FrameBuffer, skip| {
             crate::clipcheck::start();
             frame(draw);
-            left(&fb.px, skip);
+            let _ = left(&fb.px, skip);
             let k: Vec<_> = crate::clipcheck::raw().iter().map(|c| c.kind).collect();
             crate::clipcheck::stop();
             k
@@ -785,5 +979,36 @@ mod tests {
         fb.fill(100, 90, 3, 1, TEXT);
         assert_eq!(run(&fb, None), ["left"]);
         assert!(run(&fb, Some((90, 91))).is_empty());
+    }
+
+    /// While time passes a line may stay as an earlier frame had it, a popup elsewhere on that frame or not; the
+    /// popup's own pixels may not.
+    #[test]
+    fn a_line_waits_a_popup_does_not() {
+        let screen = |p: &mut dyn Panel, time: &[u8], popup: bool| {
+            p.fill(0, 0, W, H, BG);
+            line(&mut crate::canvas::direct(p), 8, 40, time);
+            if popup {
+                let _box = w::over_screen();
+                p.fill(8, 200, 200, 40, SURFACE);
+            }
+        };
+        let run = |keep_popup: bool| {
+            crate::clipcheck::start();
+            ages_wait();
+            drawn(&|f| write!(f, "Log toast 1 menu 0"));
+            frame(|p| screen(p, b"19:01", true));
+            drawn(&|f| write!(f, "Log toast 0 menu 0"));
+            frame(|p| screen(p, b"19:00", false));
+            let mut fb = crate::fb::FrameBuffer::new();
+            screen(&mut fb, b"19:01", keep_popup);
+            let _ = left(&fb.px, None);
+            let k: Vec<_> = crate::clipcheck::raw().iter().map(|c| c.kind).collect();
+            crate::clipcheck::stop();
+            AGES.with(|a| a.set(false));
+            k
+        };
+        assert!(run(false).is_empty());
+        assert_eq!(run(true), ["left"]);
     }
 }

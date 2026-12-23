@@ -30,6 +30,8 @@ pub const BADGE: i32 = if crate::fonts::LARGE { 17 } else { 13 };
 pub const BADGE_BASE: i32 = if crate::fonts::LARGE { 15 } else { 11 };
 pub const TAG_H: i32 = if crate::fonts::LARGE { 20 } else { 15 };
 pub const CHIP_H: i32 = crate::fonts::BODY_LINE;
+/// Between two chips of [`chips_sel`] (Ferrite XL's closer, so the ten marks of a message's 1 key fit).
+const CHIP_GAP: i32 = if crate::fonts::LARGE && W < H { 2 } else { 4 };
 pub const CLOCK_HALF: i32 = crate::fonts::CLOCK_HALF;
 /// A screen shorter than the RT-950's (the RM-08's): screens not yet laid out for it leave out what would run into
 /// the hint bar. Every such check starts with `SHORT &&`, so on the RT-950 the compiler drops it (a constant
@@ -48,8 +50,61 @@ pub fn slot_colour(slot: u8) -> u16 {
     [BLUE, AMBER, VIOLET][slot as usize % 3]
 }
 
-/// The longest start of s (whole UTF-8 characters) that fits in w pixels.
+/// The longest start of s (whole UTF-8 characters) that fits in w pixels. Host tests fail where the end is cut off and
+/// doesn't show elsewhere: a value, an address or a help text has its room; a name too long for its goes through
+/// [`fit_name`].
+#[cfg_attr(feature = "clipcheck", track_caller)]
 pub fn fit<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
+    let c = start_of(s, f, w);
+    #[cfg(feature = "clipcheck")]
+    crate::overlap::rules::cut(s, c, false);
+    c
+}
+
+/// Where `s` has its last `b` (0: nowhere, or first).
+#[inline(never)]
+fn last(s: &[u8], b: u8) -> usize {
+    s.iter().rposition(|&c| c == b).unwrap_or(0)
+}
+
+/// A name, a message's preview or a line of parts, cut to its room on purpose: at the last " \u{b7} " or word that
+/// leaves at least half of what fits, with no loose separator at the end; a single long word where the room ends. Host
+/// tests still fail where a number, a call or a unit is cut.
+#[cfg_attr(feature = "clipcheck", track_caller)]
+pub fn fit_name<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
+    let mut c = start_of(s, f, w);
+    if c.len() < s.len() {
+        let half = c.len() / 2;
+        if s[c.len()] != b' ' {
+            // at the last dot where that leaves half, else the last space that does, else the dot ("012", never
+            // "012 \u{b7} Repeate")
+            let dot = last(c, 0xB7).saturating_sub(1);
+            let dot = if c.get(dot) == Some(&0xC2) { dot } else { 0 };
+            let space = last(c, b' ');
+            let at = if dot >= half || space < half { dot } else { space };
+            if at > 0 {
+                c = &c[..at];
+            }
+        }
+        // (a number whose word doesn't fit goes with it: "Calling 2" of "Calling 2 m")
+        if s[c.len()] == b' ' {
+            let i = last(c, b' ');
+            if i > 0 && i >= c.len() / 2 && c[i + 1..].iter().all(|b| matches!(b, b'0'..=b'9' | b'.')) {
+                c = &c[..i];
+            }
+        }
+        while let [r @ .., b' ' | b'(' | b'[' | b',' | b'-' | b'/' | b':'] | [r @ .., 0xC2, 0xB7] = c {
+            c = r;
+        }
+    }
+    #[cfg(feature = "clipcheck")]
+    crate::overlap::rules::cut(s, c, true);
+    c
+}
+
+/// [`fit`] for a caller that shortens the text its own way (the checks of [`crate::clipcheck`] don't see this cut).
+#[inline(never)]
+pub fn start_of<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
     if text4_width(s, f) <= w {
         return s;
     }
@@ -74,6 +129,16 @@ pub fn cut_ok<'a>(s: &'a [u8], _: &Font4, _: i32) -> &'a [u8] {
 }
 #[cfg(feature = "clipcheck")]
 pub use fit as cut_ok;
+
+/// A fixed text of ours (a label, a help line), written to its room `w`: the radio doesn't measure it; host tests fail
+/// where it doesn't fit ([`fit`]).
+#[cfg(not(feature = "clipcheck"))]
+#[inline(always)]
+pub fn fixed<'a>(s: &'a [u8], _: &Font4, _: i32) -> &'a [u8] {
+    s
+}
+#[cfg(feature = "clipcheck")]
+pub use fit as fixed;
 
 /// A line too long for `w` split in two for two lines (an e-mail, SETUP-11): before its '@' when both parts fit,
 /// else where the first line is full; the second is cut to `w` too. Short enough: the line and nothing.
@@ -143,13 +208,15 @@ fn field_at(lcd: &mut dyn Panel, x: i32, w: i32, y0: i32, y1: i32, baseline: i32
             None => x + (w - tw) / 2,
         },
     };
-    lcd.fill(x, y0, tx - x, y1 - y0, bg);
+    // (night red draws a LINE fill as an outlined box, so the ground beside the text was two more boxes)
+    let ground = if crate::theme::outlined(bg) { BG } else { bg };
+    lcd.fill(x, y0, tx - x, y1 - y0, ground);
     lcd.text4_rows(tx, baseline, s, f, fg, bg, y0, y1);
     // the box's rows above and below the font's line box
     let top = baseline - f.ascent as i32;
-    lcd.fill(tx, y0, tw, top - y0, bg);
-    lcd.fill(tx, top + f.line_h as i32, tw, y1 - top - f.line_h as i32, bg);
-    lcd.fill(tx + tw, y0, x + w - tx - tw, y1 - y0, bg);
+    lcd.fill(tx, y0, tw, top - y0, ground);
+    lcd.fill(tx, top + f.line_h as i32, tw, y1 - top - f.line_h as i32, ground);
+    lcd.fill(tx + tw, y0, x + w - tx - tw, y1 - y0, ground);
     tw
 }
 
@@ -217,8 +284,9 @@ pub fn chip(lcd: &mut impl Panel, x: i32, y: i32, s: &[u8], fg: u16, bg: u16) ->
 /// reversed shift) and "No TX". x..x+w, all inside 15..226.
 /// Ferrite Large's 10 px characters leave room for three: tone, shift and power; the mode chip goes (width 0).
 pub const SLOT_MODE: (i32, i32) = if crate::fonts::LARGE { (15, 0) } else { (15, 36) };
-pub const SLOT_TONE: (i32, i32) = if crate::fonts::LARGE { (15, 74) } else { (54, 57) };
-pub const SLOT_SHIFT: (i32, i32) = if crate::fonts::LARGE { (93, 74) } else { (114, 57) };
+/// (On a wide screen the tone's is 6 px wider: "T 100.0" filled it to its frame.)
+pub const SLOT_TONE: (i32, i32) = if crate::fonts::LARGE { (15, if W > 240 { 80 } else { 74 }) } else { (54, 57) };
+pub const SLOT_SHIFT: (i32, i32) = if crate::fonts::LARGE { (if W > 240 { 101 } else { 93 }, if W > 240 { 80 } else { 74 }) } else { (114, 57) };
 pub const SLOT_POWER: (i32, i32) = if crate::fonts::LARGE { (W - 70, 56) } else { (W - 64, 50) };
 
 /// A chip in a fixed slot (x, w) at y..y+17: the slot is cleared first, then a chip of the slot's full width when
@@ -252,13 +320,15 @@ pub fn chips_sel(lcd: &mut impl Panel, x: i32, y: i32, w: i32, items: &[&[u8]], 
     let mut cx = x;
     for (i, s) in items.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
         if cx + text4_width(s, &BODY) + 10 > x + w {
+            #[cfg(feature = "clipcheck")]
+            crate::clipcheck::note("dropped", s, x + w - cx, text4_width(s, &BODY) + 10);
             break;
         }
         let cw = chip(lcd, cx, y, s, if sel == Some(i) { BLUE } else { TEXT }, bg);
         if sel == Some(i) {
             lcd.frame_r(cx, y, cw, CHIP_H, 1, BLUE);
         }
-        cx += cw + 4;
+        cx += cw + CHIP_GAP;
     }
     lcd.fill(cx, y, x + w - cx, CHIP_H, bg);
 }
@@ -534,40 +604,14 @@ pub fn key_line(lcd: &mut impl Panel, x: i32, x_end: i32, baseline: i32, key: &s
 /// The hint bar holds at most this many key + label pairs (KEY-9): more overflow 240 px in the 12 px font.
 pub const HINT_MAX: usize = 3;
 
-/// The hint bar's width for these pairs, with the smallest gap (8 px) between them; it fits when this is at
-/// most 224 (8 px margins).
+/// The hint bar's width for these pairs, with the smallest gap between them; it fits when this is at most W - 16 (8 px
+/// margins).
 pub fn hint_width(lcd: &mut impl Panel, items: &[(&str, &str)]) -> i32 {
-    if crate::fonts::LARGE {
-        let (n, w, _) = hint_plan(lcd, items);
-        return w[..n].iter().sum::<i32>() + 8 * (n as i32 - 1).max(0);
-    }
-    let n = items.len().min(HINT_MAX);
-    let w: i32 = items[..n].iter().map(|(k, l)| key_label(lcd, 0, 0, k, l, BG, false)).sum();
-    w + 8 * (n as i32 - 1).max(0)
+    items.iter().map(|(k, l)| key_label(lcd, 0, 0, k, l, BG, false) + HINT_GAP).sum::<i32>() - HINT_GAP
 }
 
-/// Ferrite Large's hint bar: the pairs as they fit the bigger text. When all of them don't, labels go, the
-/// arrows' first (their keys say what they do), then from the last pair back; the keys always stay. Returns how
-/// many pairs, each one's width, and which keep their label.
-fn hint_plan(lcd: &mut impl Panel, items: &[(&str, &str)]) -> (usize, [i32; HINT_MAX], [bool; HINT_MAX]) {
-    let n = items.len().min(HINT_MAX);
-    let (mut w, mut keep) = ([0i32; HINT_MAX], [true; HINT_MAX]);
-    for i in 0..n {
-        w[i] = key_label(lcd, 0, 0, items[i].0, items[i].1, BG, false);
-    }
-    let arrow = |k: &str| k.bytes().any(|c| (0x18..=0x1b).contains(&c));
-    let order = (0..n).rev().filter(|&i| arrow(items[i].0)).chain((0..n).rev().filter(|&i| !arrow(items[i].0)));
-    for i in order {
-        if w[..n].iter().sum::<i32>() + 8 * (n as i32 - 1).max(0) <= W - 16 {
-            break;
-        }
-        if !items[i].1.is_empty() {
-            keep[i] = false;
-            w[i] = key_label(lcd, 0, 0, items[i].0, "", BG, false);
-        }
-    }
-    (n, w, keep)
-}
+/// The least between two hints.
+pub const HINT_GAP: i32 = if crate::fonts::LARGE { 6 } else { 8 };
 
 /// Something drawn in the hint bar's place (the RM-08's C strip): host tests' clip check counts its writes to those
 /// rows as the hint bar's (a zero-size guard on the radio).
@@ -578,6 +622,13 @@ pub fn hint_own() -> HintOwn {
         #[cfg(feature = "clipcheck")]
         crate::clipcheck::HintArea::new(),
     )
+}
+
+/// [`hint_own`] for a band that starts at row `y`, a few over the hint bar's, for the rest of the frame.
+#[inline(always)]
+pub fn hint_from(_y: i32) {
+    #[cfg(feature = "clipcheck")]
+    crate::clipcheck::hint_from(_y);
 }
 
 /// A frame starts (the simulator calls it): host tests' clip check judges the hint bar's rows per frame; nothing on
@@ -595,6 +646,15 @@ pub fn clip_frame() {
 pub fn overlap_frame(draw: impl FnOnce(&mut dyn Panel)) {
     #[cfg(feature = "clipcheck")]
     crate::overlap::frame(draw);
+}
+
+/// What the App is about to draw, for host tests' list of the states drawn ([`crate::overlap::drawn`]): `say` is called
+/// only there; nothing on the radio.
+#[inline(always)]
+#[allow(unused_variables)]
+pub fn overlap_state(say: impl Fn(&mut dyn core::fmt::Write) -> core::fmt::Result) {
+    #[cfg(feature = "clipcheck")]
+    crate::overlap::drawn(&say);
 }
 
 /// A drawing whose own parts overlap on purpose (an icon's, a chart's labels over its lines), while the guard lives:
@@ -618,6 +678,21 @@ pub fn over_screen() -> OverScreen {
         #[cfg(feature = "clipcheck")]
         crate::overlap::Cover::new(),
     )
+}
+
+/// Host tests: a line of values wrapped at `cut` with a number's unit alone on the next line ("10.0" / "ms"; running
+/// text may break there); nothing on the radio.
+#[inline(always)]
+#[allow(unused_variables)]
+pub fn lone_unit(s: &[u8], cut: usize) {
+    #[cfg(feature = "clipcheck")]
+    if cut < s.len() && s[..cut].last().is_some_and(u8::is_ascii_digit) {
+        let rest = s[cut..].trim_ascii_start();
+        let (word, after) = rest.split_at(rest.iter().position(|&c| c == b' ').unwrap_or(rest.len()));
+        if (after.is_empty() || after.starts_with(" \u{b7}".as_bytes())) && [b"ms".as_slice(), b"s", b"min", b"h", b"Hz", b"kHz", b"MHz", b"dB", b"dBm", b"m", b"km", b"mi", b"ft", b"V", b"W"].contains(&word) {
+            crate::clipcheck::note("unit", s, cut as i32, 0);
+        }
+    }
 }
 
 /// A clipped text, for drawing code outside this crate: `note` gives the kind (as [`crate::clipcheck`] has them),
@@ -646,23 +721,24 @@ fn hint_bar_now(lcd: &mut impl Panel, items: &[(&str, &str)]) {
     let base = HINT_Y + HINT_BASE; // text rows HINT_Y + 2 .. HINT_Y + HINT_H - 1
     lcd.fill(0, HINT_Y + 1, W, 1, BG);
     lcd.fill(0, HINT_Y + HINT_H - 1, W, 1, BG);
-    if crate::fonts::LARGE {
-        hint_bar_large(lcd, items);
-    } else {
-        hint_bar_std(lcd, base, items);
-    }
+    hint_bar_pairs(lcd, base, items);
     // KEY-9.2: the rule last: Ferrite Large's labels reach up to HINT_Y (their baseline 14 rows down, the bezel's
     // margin below), and drawn after it they broke it above each label.
     lcd.fill(0, HINT_Y, W, 1, RULE);
 }
 
-fn hint_bar_std(lcd: &mut impl Panel, base: i32, items: &[(&str, &str)]) {
+fn hint_bar_pairs(lcd: &mut impl Panel, base: i32, items: &[(&str, &str)]) {
     let n = items.len().min(HINT_MAX);
     let mut w = [0i32; HINT_MAX];
     for i in 0..n {
         w[i] = key_label(lcd, 0, base, items[i].0, items[i].1, BG, false);
     }
     let total: i32 = w[..n].iter().sum();
+    // host tests: the set is made to fit where it is written (the app's `hints!`)
+    #[cfg(feature = "clipcheck")]
+    if total + (if crate::fonts::LARGE { HINT_GAP } else { 4 }) * (n as i32 - 1) > W - 16 || items.iter().any(|&(k, l)| l.is_empty() && k != "BACK") {
+        crate::clipcheck::note("hintword", items.iter().map(|(k, l)| std::format!("{k} {l}")).collect::<std::vec::Vec<_>>().join(" | ").as_bytes(), W - 16, total);
+    }
     let gap = if n > 1 { (W - 16 - total) / (n as i32 - 1) } else { 0 };
     let (mut x, mut end) = (8, 0);
     for i in 0..n {
@@ -671,25 +747,6 @@ fn hint_bar_std(lcd: &mut impl Panel, base: i32, items: &[(&str, &str)]) {
         }
         lcd.fill(end, HINT_Y + 2, x - end, HINT_H - 3, BG);
         key_label(lcd, x, base, items[i].0, items[i].1, BG, true);
-        end = x + w[i];
-        x = end + gap;
-    }
-    lcd.fill(end, HINT_Y + 2, W - end, HINT_H - 3, BG);
-}
-
-/// [`hint_bar_now`] in Ferrite Large: the pairs as [`hint_plan`] fits them.
-fn hint_bar_large(lcd: &mut impl Panel, items: &[(&str, &str)]) {
-    let base = HINT_Y + HINT_BASE;
-    let (n, w, keep) = hint_plan(lcd, items);
-    let total: i32 = w[..n].iter().sum();
-    let gap = if n > 1 { (W - 16 - total) / (n as i32 - 1) } else { 0 };
-    let (mut x, mut end) = (8, 0);
-    for i in 0..n {
-        if i == n - 1 && n > 1 {
-            x = W - 8 - w[i];
-        }
-        lcd.fill(end, HINT_Y + 2, x - end, HINT_H - 3, BG);
-        key_label(lcd, x, base, items[i].0, if keep[i] { items[i].1 } else { "" }, BG, true);
         end = x + w[i];
         x = end + gap;
     }
@@ -792,6 +849,7 @@ pub fn wrap(lcd: &mut impl Panel, x: i32, w: i32, y0: i32, y1: i32, baseline: i3
                 }
             }
         }
+        lone_unit(rest, cut);
         let line = &rest[..cut];
         // (Ferrite Large: the bigger lines' boxes overlap by 3 rows, so each keeps its descenders and the next starts
         // under them)
@@ -1004,7 +1062,7 @@ fn toast_large(lcd: &mut impl Panel, head: &[u8], body: &[u8], icon: bool) {
     x += lcd.text4_rows(x, base, fit(head, &BODY_B, W - 8 - x), &BODY_B, TEXT, TOAST, HINT_Y + 1, HINT_Y + HINT_H);
     if !body.is_empty() && x < W - 15 {
         x += if head.is_empty() { 0 } else { 7 };
-        lcd.text4_rows(x, base, fit(body, &BODY, W - 8 - x), &BODY, TEXT, TOAST, HINT_Y + 1, HINT_Y + HINT_H);
+        lcd.text4_rows(x, base, fit_name(body, &BODY, W - 8 - x), &BODY, TEXT, TOAST, HINT_Y + 1, HINT_Y + HINT_H);
     }
 }
 
@@ -1116,17 +1174,17 @@ fn list_row_large(lcd: &mut impl Panel, y: i32, h: i32, r: &Row, big: bool) {
     let (nw, vw) = (text4_width(r.name, nf), text4_width(r.value, nf));
     let both = r.value.is_empty() || x + nw + dot + vw <= W - 8;
     let value: &[u8] = if both { r.value } else { b"" };
-    let name = fit(r.name, nf, W - 8 - x - if r.dot { 18 } else { 0 });
+    let name = fit_name(r.name, nf, W - 8 - x - if r.dot { 18 } else { 0 });
     let nw = field(lcd, x, text4_width(name, nf), y, y + h, base, name, &st(nf, fg, bg, Align::Left));
     let x = x + nw;
     let vw = text4_width(value, nf);
-    let vx = W - 8 - vw;
+    let vx = (W - 8 - vw).max(x);
     lcd.fill(x, y, vx - x, h, bg);
     if r.dot {
         lcd.fill_r(x + 4, base - 7, 6, 6, 3, if r.selected { BLUE_FG } else { AMBER });
     }
     field(lcd, vx, vw, y, y + h, base, value, &st(nf, sub, bg, Align::Right));
-    lcd.fill(W - 8, y, 8, h, bg);
+    lcd.fill(vx + vw, y, W - vx - vw, h, bg);
 }
 
 /// How a label + value row is laid out. One drawer ([`kv`]) for every "label: value" row: the Status page and
@@ -1226,7 +1284,7 @@ fn kv_now(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], valu
         // the second line from the last space, comma or dash whose rest fits on it (a position's longitude stays
         // whole: "48°59.530'N" over "123°49.249'W"), else from where the first line is full
         let brk = kv_cut(value, v.len(), vw);
-        lcd.text4_rows(vx, base + BODY_LINE, cut(value[brk..].trim_ascii_start(), &BODY, vw), &BODY, vc, bg, y, y1);
+        lcd.text4_rows(vx, base + BODY_LINE, fit_name(value[brk..].trim_ascii_start(), &BODY, vw), &BODY, vc, bg, y, y1);
         v = &value[..brk];
     }
     let x = if st.right { W - 8 - text4_width(v, &BODY) } else { vx };
@@ -1247,6 +1305,9 @@ fn kv_large(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], va
     let vw = W - 8 - vx;
     let y1 = y + h - st.line as i32;
     let mut v = fit(value, &BODY, vw);
+    if !st.wrap && v.len() < value.len() {
+        v = fit_name(value, &BODY, vw); // one line: its last parts go ("9 min ago · 9 times")
+    }
     // a centred style's value on two lines: the first centred in the row's first line (in the whole row, the
     // second's baseline was past the row's end and only the tops of its letters showed)
     let mid = if st.wrap && v.len() < value.len() { h.min(KV_LINE) } else { h };
@@ -1279,7 +1340,7 @@ fn kv_large(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], va
             }
             None => {
                 // no break between words leaves both lines whole: the value on the line under the label
-                let r = fit(value, &BODY, W - 32);
+                let r = fit_name(value, &BODY, W - 32);
                 let x = if st.right { W - 8 - text4_width(r, &BODY) } else { 24 };
                 lcd.text4_rows(x, base2, r, &BODY, vc, bg, y2, y1);
                 v = b"";
@@ -1343,6 +1404,9 @@ pub struct Cue {
 }
 
 impl Cue {
+    /// `h` of a cue that just went from beside its rows.
+    pub const GONE: i16 = -1;
+
     /// Rows `top..top + shown` of `n` beside a track from y, h tall: the thumb's share and place.
     pub fn new(y: i32, h: i32, top: u32, shown: u32, n: u32) -> Self {
         let n = n.max(1);
@@ -1450,6 +1514,9 @@ fn help_box_large(lcd: &mut impl Panel, y: i32, h: i32, text: &[u8], path: &[u8]
         }
         line += 1;
     }
+    if !rest.is_empty() {
+        clip_note(|| ("ended", text, max * lines, text4_width(text, &BODY)));
+    }
 }
 
 /// A setting in the edit grid: label above, value below; the focused one is blue with the knob mark.
@@ -1474,9 +1541,10 @@ fn edit_cell_now(lcd: &mut impl Panel, x: i32, y: i32, w: i32, h: i32, label: &[
         knob_mark(lcd, x + 6 + lw + 4, y + 4, BLUE, bg);
     }
     let v = cut(value, &BODY, w - 10);
-    lcd.text4_rows(x + 6, y + 26, v, &BODY, if grey { DIM } else { TEXT }, bg, y + 15, y0 + h - 1);
-    let y = y0;
-    lcd.frame_r(x, y, w, h, 1, border);
+    // (a "g" clear of the frame; under 29 px the lines are as close as they can be)
+    let _tight = (h < 29).then(overlap_ok);
+    lcd.text4_rows(x + 6, y + if h < 29 { 24 } else { 25 }, v, &BODY, if grey { DIM } else { TEXT }, bg, y + 15, y0 + h - 1);
+    lcd.frame_r(x, y0, w, h, 1, border);
 }
 
 /// [`edit_cell`] for the RM-08's 16 px text: the lines laid out for 40 px (19 apart), centred in a taller cell; a
@@ -1486,13 +1554,15 @@ fn edit_cell_large(lcd: &mut impl Panel, x: i32, y: i32, w: i32, h: i32, label: 
     let (bg, border, lc) = if focused { (FOCUS, BLUE, BLUE) } else { (BG, LINE, SUB) };
     lcd.fill(x, y, w, h, bg);
     let (y0, y) = (y, y + (h - 40) / 2);
-    let l = fit(label, &BODY, w - 10);
+    let l = fit_name(label, &BODY, w - 8);
     let lw = lcd.text4_rows(x + 6, y + 16, l, &BODY, lc, bg, y0 + 1, y + 20);
     if focused && lw + 14 < w - 6 {
         knob_mark(lcd, x + 6 + lw + 4, y + 6, BLUE, bg);
     }
     let v = cut(value, &BODY, w - 10);
-    lcd.text4_rows(x + 6, y + 35, v, &BODY, if grey { DIM } else { TEXT }, bg, y + 20, y0 + h - 1);
+    // (in a 38 px cell, Ferrite XL's grids', up from the frame: a "y" or a "g" stood on it)
+    let (base, top) = if h < 40 { (33, 19) } else { (35, 20) };
+    lcd.text4_rows(x + 6, y + base, v, &BODY, if grey { DIM } else { TEXT }, bg, y + top, y0 + h - 1);
     lcd.frame_r(x, y0, w, h, 1, border);
 }
 
@@ -1622,13 +1692,17 @@ impl StatusBar {
             + if self.spk { text4_width(b"SPK", &BODY) + gap } else { 0 }
             + if self.inbox > 0 { 14 + text4_width(count.as_bytes(), &BODY_B) + gap } else { 0 }
             + if self.alerts_paused { 11 + gap } else { 0 };
+        // With more marks than room SCN and TW go first, then SPK (VOX and SPK are on every screen: SBAR-25, SBAR-26);
+        // the unread count never runs into the clock.
+        let tail = if self.inbox > 0 { 14 + text4_width(count.as_bytes(), &BODY_B) } else { 0 } + if self.alerts_paused { 11 + gap } else { 0 };
         let mut x = 8;
         lcd.fill(0, y0, 8, y1, BG);
         if !self.name.is_empty() {
             // (Ferrite XL's squeezed bar keeps the name's gap inside the left half too)
-            let name = fit(self.name.as_bytes(), &BODY, x_end - 8 - icons - if crate::fonts::SBAR_SQUEEZE { gap } else { 0 });
-            // (Ferrite XL's squeezed bar: a name with no room left goes, its gap too)
-            if !(crate::fonts::SBAR_SQUEEZE && name.is_empty()) {
+            // (Ferrite XL: the name whole, else its short form, else none, clear of the marks after it)
+            let name = squeeze_name(self.name.as_bytes(), x_end - 8 - icons - if crate::fonts::SBAR_SQUEEZE { gap } else { 2 });
+            // (a name with no room left goes, its gap too)
+            if !name.is_empty() {
                 x += field(lcd, x, text4_width(name, &BODY), y0, y1, base, name, const { &st(&BODY, SUB, BG, Align::Left) });
                 lcd.fill(x, y0, gap, y1, BG);
                 x += gap;
@@ -1640,24 +1714,20 @@ impl StatusBar {
             lcd.fill(x + 14, y0, gap, y1, BG);
             x += 14 + gap;
         }
-        for (on, t) in [(self.scan, b"SCN".as_slice()), (self.watch >= 2, if self.watch >= 3 { b"TW" } else { b"DW" })] {
-            if on {
-                let w = text4_width(t, &BODY);
-                field(lcd, x, w + gap, y0, y1, base, t, const { &st(&BODY, SUB, BG, Align::Left) });
+        // SBAR-25: VOX on, in amber (attention, SBAR-12): speech keys the radio. SBAR-26: a speaker mic plugged in, in
+        // grey (a state, not a warning).
+        for (on, t, c, watch) in [
+            (self.scan, b"SCN".as_slice(), SUB, true),
+            (self.watch >= 2, if self.watch >= 3 { b"TW".as_slice() } else { b"DW" }, SUB, true),
+            (self.vox, b"VOX", AMBER, false),
+            (self.spk, b"SPK", SUB, false),
+        ] {
+            let w = text4_width(t, &BODY);
+            let after = tail + if watch { (self.vox as i32 + self.spk as i32) * (text4_width(b"VOX", &BODY) + gap) } else { 0 };
+            if on && x + w + gap + after <= x_end {
+                field(lcd, x, w + gap, y0, y1, base, t, &st(&BODY, c, BG, Align::Left));
                 x += w + gap;
             }
-        }
-        // SBAR-25: VOX on, in amber (attention, SBAR-12): speech keys the radio.
-        if self.vox {
-            let w = text4_width(b"VOX", &BODY);
-            field(lcd, x, w + gap, y0, y1, base, b"VOX", const { &st(&BODY, AMBER, BG, Align::Left) });
-            x += w + gap;
-        }
-        // SBAR-26: a speaker mic plugged in, in grey (a state, not a warning).
-        if self.spk {
-            let w = text4_width(b"SPK", &BODY);
-            field(lcd, x, w + gap, y0, y1, base, b"SPK", const { &st(&BODY, SUB, BG, Align::Left) });
-            x += w + gap;
         }
         if self.inbox > 0 {
             let c = if self.alert { RED } else { SUB };
@@ -1771,6 +1841,61 @@ impl StatusBar {
     }
 }
 
+/// The status bar's short names ([`squeeze_name`]): a name, its short form, each ended by a NUL.
+const SHORT_NAMES: &str =
+    "Band scope\0Scope\0Busy lock\0Busy\0Bluetooth\0BT\0APRS log\0APRS\0Heard\0APRS\0Smart\0APRS\0\
+     Traffic\0APRS\0Advanced\0Adv\0Backlight\0Disp\0Display\0Disp\0Callsign\0Call\0Channel\0Chan\0\
+     Channels\0Chan\0Compose\0New\0Counter\0Freq\0Frequency\0Freq\0DTMF mem\0DTMF\0Decoders\0Dec\0\
+     Distress\0DSC\0Event\0Log\0Event log\0Log\0Events\0Log\0Fox hunt\0Fox\0Key test\0Keys\0\
+     Shortcut\0Keys\0Location\0Loc\0Mailbox\0Mail\0Message\0Msg\0Messages\0Msgs\0Options\0Opts\0\
+     POCSAG\0Page\0Passes\0Sat\0Position\0Pos\0Repeater\0Rptr\0Search\0Find\0Squelch\0SQL\0\
+     Status\0Stat\0System\0Sys\0Tones\0Tone\0Refused\0TX\0Transmit\0TX\0Waypoint\0Wpts\0";
+/// Those whose short form is this bar's own. (Ferrite XL: names of 8 letters or fewer too, whole beside the mail badge in
+/// 12 px, short only at 16 px.)
+const SHORT_NAMES_HERE: &str = if crate::fonts::SBAR_SQUEEZE {
+    "My station\0Stn\0Battery\0Batt\0Beacon\0Bcn\0Checks\0Test\0Confirm\0Conf\0Contacts\0Cont\0Digipeat\0Digi\0\
+     Extend\0Ext\0Manual\0Help\0Mic gain\0Mic\0Offset\0Shift\0Ranges\0Range\0Recent\0HF\0\
+     RX tone\0Tone\0Reverse\0Rev\0Side+PTT\0Side\0Sounds\0Sound\0Update\0Upd\0Weather\0WX\0\
+     Menu nos\0Menu\0EDIT A\0EDIT\0EDIT B\0EDIT\0EDIT C\0EDIT\0Writing\0Link\0Permit\0TX\0"
+} else {
+    "My station\0Station\0"
+};
+
+/// `name`'s short form in one of the tables.
+#[inline(never)]
+fn short_name(table: &'static str, name: &[u8]) -> Option<&'static str> {
+    let mut t = ferrite_core::strtab::items(table);
+    loop {
+        let (long, short) = (t.next()?, t.next()?);
+        if long.as_bytes() == name {
+            return Some(short);
+        }
+    }
+}
+
+/// The status bar: a screen's name in `room` px beside the marks: whole, else in four letters at most, else
+/// nothing (never part of a word: "Squel").
+pub fn squeeze_name(name: &[u8], room: i32) -> &[u8] {
+    if text4_width(name, &BODY) <= room {
+        return name;
+    }
+    let s = if name.starts_with(b"MENU ") {
+        "Menu"
+    } else {
+        short_name(SHORT_NAMES, name).or_else(|| short_name(SHORT_NAMES_HERE, name)).unwrap_or("")
+    }
+    .as_bytes();
+    if text4_width(s, &BODY) <= room {
+        // (five letters go only beside ten unread or more, at 16 px)
+        if s.is_empty() && name.len() > if crate::fonts::SBAR_SQUEEZE { 5 } else { 8 } && room >= text4_width(b"Scan", &BODY) {
+            clip_note(|| ("dropped", name, room, text4_width(name, &BODY))); // a short form is missing above
+        }
+        s
+    } else {
+        b""
+    }
+}
+
 impl StatusBar {
     /// Ferrite XL ([`crate::fonts::SBAR_SQUEEZE`]): the left half's marks that fit its 16 px words beside the clock.
     /// The screen's name goes first (as everywhere, SBAR-5), then the watch mark (DW, TW), the speaker mic's and the
@@ -1843,7 +1968,7 @@ fn sat_icon(lcd: &mut impl Panel, x: i32, y: i32, c: u16) {
 /// differently ([`rm08_key`]). A constant check, so the RT-950's build has none of it. Tests expect hint text through
 /// this too.
 #[inline(always)]
-pub fn shown_key(k: &str) -> &str {
+pub const fn shown_key(k: &str) -> &str {
     if const { ferrite_core::model::MODEL.id == 2 } {
         rm08_key(k)
     } else {
@@ -1856,19 +1981,20 @@ pub fn shown_key(k: &str) -> &str {
 /// mic's P1 and P2, the mic's PTT is PTT A and there is no PTT B, and the only sideways key is BAND (right). Every
 /// other key is printed as the RT-950's.
 #[inline(always)]
-fn rm08_key(k: &str) -> &str {
-    match k {
-        "OK" => "Push",
-        "BACK" => "EXIT",
-        "Hold MENU" => "Hold Push",
-        "Hold BACK" => "Hold mic EXIT",
-        "ABC" => "A/B",
-        "Hold ABC" => "Hold A/B",
-        "SIDE1" | "PF1" => "P1",
-        "SIDE2" | "PF2" => "P2",
-        "PTT A" => "PTT", // one PTT, the mic's: the RT-950's PTT A
-        "PTT B" => "",    // no key on the RM-08
-        "\x1b\x1a" => "BAND",
+const fn rm08_key(k: &str) -> &str {
+    match k.as_bytes() {
+        b"OK" => "Push",
+        b"*/OK" => "*/Push",
+        b"BACK" => "EXIT",
+        b"Hold MENU" => "Hold Push",
+        b"Hold BACK" => "Hold mic EXIT",
+        b"ABC" => "A/B",
+        b"Hold ABC" => "Hold A/B",
+        b"SIDE1" | b"PF1" => "P1",
+        b"SIDE2" | b"PF2" => "P2",
+        b"PTT A" => "PTT", // one PTT, the mic's: the RT-950's PTT A
+        b"PTT B" => "",    // no key on the RM-08
+        b"\x1b\x1a" => "BAND",
         _ => k,
     }
 }
@@ -1935,31 +2061,35 @@ impl StatusBar {
         let f = &UI_16;
         let mut count = Buf::<4>::new();
         let _ = ufmt::uwrite!(count, "{}", self.inbox.min(99));
+        let tail = if self.inbox > 0 { 15 + text4_width(count.as_bytes(), &UI_16B) + gap } else { 0 } + if self.alerts_paused { 11 + gap } else { 0 };
         let icons = if self.locked { 14 + gap } else { 0 }
             + if self.scan { text4_width(b"SCN", f) + gap } else { 0 }
             + if self.watch >= 2 { text4_width(b"DW", f) + gap } else { 0 }
             + if self.vox { text4_width(b"VOX", f) + gap } else { 0 }
             + if self.spk { text4_width(b"SPK", f) + gap } else { 0 }
-            + if self.inbox > 0 { 15 + text4_width(count.as_bytes(), &UI_16B) + gap } else { 0 }
-            + if self.alerts_paused { 11 + gap } else { 0 };
+            + tail;
         lcd.fill(0, y0, x_end, y1, BG);
         let mut x = 8;
         if !self.name.is_empty() {
-            let name = fit(self.name.as_bytes(), f, x_end - 8 - icons);
-            x += lcd.text4_rows(x, LB, name, f, SUB, BG, y0, y1) + gap;
+            let name = squeeze_name(self.name.as_bytes(), (x_end - 8 - icons - gap).max(0));
+            if !name.is_empty() {
+                x += lcd.text4_rows(x, LB, name, f, SUB, BG, y0, y1) + gap;
+            }
         }
         if self.locked {
             lcd.mask4(x, 2 + LD, &ICON_LOCK, if self.lock_ptt { RED } else { SUB }, None, BG);
             lcd.fill(x, 16 + LD, 14, 3, BG);
             x += 14 + gap;
         }
-        for (on, t, c) in [
-            (self.scan, b"SCN".as_slice(), SUB),
-            (self.watch >= 2, if self.watch >= 3 { b"TW".as_slice() } else { b"DW" }, SUB),
-            (self.vox, b"VOX".as_slice(), AMBER),
-            (self.spk, b"SPK".as_slice(), SUB),
+        for (on, t, c, watch) in [
+            (self.scan, b"SCN".as_slice(), SUB, true),
+            (self.watch >= 2, if self.watch >= 3 { b"TW".as_slice() } else { b"DW" }, SUB, true),
+            (self.vox, b"VOX".as_slice(), AMBER, false),
+            (self.spk, b"SPK".as_slice(), SUB, false),
         ] {
-            if on {
+            // (as in `draw_left`: SCN and TW go before VOX and SPK; the count never runs into the clock)
+            let after = tail + if watch { (self.vox as i32 + self.spk as i32) * (text4_width(b"VOX", f) + gap) } else { 0 };
+            if on && x + text4_width(t, f) + gap + after <= x_end {
                 x += lcd.text4_rows(x, LB, t, f, c, BG, y0, y1) + gap;
             }
         }
@@ -2266,8 +2396,8 @@ mod tests {
     /// name gives way for it (SBAR-5).
     #[test]
     fn status_bar_spk_mark() {
-        // (Ferrite XL's left half holds fewer of its 16 px words: VOX beside SPK)
-        let off = if crate::fonts::SBAR_SQUEEZE {
+        // (the left half holds fewer of the 16 px words: VOX beside SPK)
+        let off = if crate::fonts::LARGE {
             StatusBar { vox: true, battery: 4, ..Default::default() }
         } else {
             StatusBar { scan: true, watch: 3, vox: true, inbox: 12, battery: 4, ..Default::default() }
@@ -2290,7 +2420,8 @@ mod tests {
     fn status_bar_vox_mark() {
         for t in [crate::theme::DARK, crate::theme::DAYLIGHT, crate::theme::NIGHT_RED, crate::theme::CYBERPUNK, crate::theme::COLOR] {
             crate::theme::set(t);
-            let off = StatusBar { scan: true, watch: 3, inbox: 12, battery: 4, ..Default::default() };
+            // (the RM-08's 16 px marks that have no room are left out whole)
+            let off = StatusBar { scan: !crate::fonts::LARGE, watch: if crate::fonts::LARGE { 0 } else { 3 }, inbox: 12, battery: 4, ..Default::default() };
             let on = StatusBar { vox: true, ..off };
             let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
             off.draw(&mut a, None);
@@ -2490,7 +2621,7 @@ mod tests {
         let rw = if crate::fonts::LARGE { 110 } else { 80 };
         chips_sel(&mut fb, 10, 50, rw, &items, Some(1), SURFACE);
         let w0 = text4_width(b"One", &BODY) + 10;
-        assert_eq!(fb.at(10 + w0 + 4, 58), crate::theme::map(BLUE), "the second chip's outline is blue");
+        assert_eq!(fb.at(10 + w0 + CHIP_GAP, 58), crate::theme::map(BLUE), "the second chip's outline is blue");
         assert!((50..50 + CHIP_H).all(|y| (10 + rw..240).all(|x| fb.at(x, y) == 0)), "nothing past the row's width");
     }
 

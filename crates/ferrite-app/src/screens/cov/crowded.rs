@@ -89,9 +89,6 @@ fn every_screen() {
             if i % 3 != n {
                 continue; // (each screen on one of the bands: the sweeps draw them all in ordinary states)
             }
-            if ferrite_ui::fonts::UI == "rt950" && matches!(d, Dest::Status) {
-                continue; // (its Scan row, one line, has no room for three slots' frequencies: a wording to pick)
-            }
             let mut t = T::ready();
             crowd(&mut t, bands, true);
             hear(&mut t, (i % 4) as u8);
@@ -102,10 +99,32 @@ fn every_screen() {
             }
             t.knob(1);
             t.knob(-1);
-            if ferrite_ui::fonts::UI == "rt950" && matches!(d, Dest::SaveChannel) {
-                continue; // (its refusal, "TX outside 64 to 1000 MHz", is cut in the RT-950's toast: a wording to pick)
-            }
             t.tap(Key::Menu);
+        }
+    }
+}
+
+/// SQL-7, SQL-12: the squelch screen at each end of its level, closed, open and heard with a noise floor read, on every
+/// slot. From 0.8.0 to 0.9.8 the RT-950's 0-9 bar and its "open" and "tight" were drawn under their region's last row
+/// and never showed; the line with the floor and the signal was cut on all three radios.
+#[test]
+fn squelch() {
+    let mut t = T::ready();
+    crowd(&mut t, BANDS[0], true);
+    for a in 0..3 {
+        t.app.active = a;
+        for level in [0, 5, 9] {
+            let s = &mut t.app.slots[a as usize];
+            s.cfg.squelch = level;
+            if let Some(c) = &mut s.ch {
+                c.cfg.squelch = level;
+            }
+            assert_eq!(t.app.sq_level(a), level);
+            for how in 0..3 {
+                hear(&mut t, how);
+                t.app.screen = Screen::Squelch(crate::screens::squelch::Squelch { floor: -121 });
+                t.draw();
+            }
         }
     }
 }
@@ -169,6 +188,7 @@ fn hf() {
     t.open(Dest::HfMode);
     for f in [mhz(1) + 80_000, mhz(7), mhz(7) + 30_000, mhz(14) + 35_000, mhz(17) + 99_999, mhz(24) + 99_000, mhz(29) + 70_000] {
         t.app.set.hf.freq = f;
+        t.app.set.hf.agc = if t.app.set.hf.agc == 0 { crate::settings::AGC_MAX } else { 0 }; // (its chip was left out on Ferrite XL)
         for (rssi, snr, si, loading) in [(-123, 0, true, 255), (-33, 45, true, 255), (-123, 0, false, 255), (-73, 12, true, 47)] {
             t.live.mode = ModeLive::Hf { freq: f, rssi, snr, si4732: si, loading };
             t.wait(200);

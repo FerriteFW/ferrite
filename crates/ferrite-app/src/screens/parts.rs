@@ -51,6 +51,7 @@ pub fn wrap(lcd: &mut impl Panel, x: i32, wd: i32, y: i32, lh: i32, max: i32, s:
                 });
             }
         }
+        w::lone_unit(rest, cut);
         let base = y + n * lh;
         // (a 16 px line in the 16 px text: 13 rows over the baseline for a parenthesis, 3 under it)
         let under = if LARGE && lh < 17 { 3 } else { 4 };

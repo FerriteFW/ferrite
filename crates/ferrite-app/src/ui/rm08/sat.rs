@@ -139,6 +139,7 @@ pub(super) fn list(app: &mut App, lcd: &mut impl Panel, s: SatScr) {
             l.clear();
             let _ = uwrite!(l, "{} passes", n);
         }
+        lcd.fill(W - 8 - rw - 6, 22 + w::TOP_DY, 6, 18, BG); // between the two: a longer line's end stayed there
         w::field(lcd, 8, W - 16 - rw - 6, 22 + w::TOP_DY, 40 + w::TOP_DY, 34 + w::TOP_DY, l.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
     }
     let msg: Option<(&[u8], &[u8])> = match state {
@@ -394,7 +395,7 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
     let mut sh = Buf::<12>::new();
     khz(down as i32 - t.down as i32 - pr.trim as i32, &mut sh);
     if app.dirty(3, Mix::new().b(f.as_bytes()).b(sh.as_bytes()).get()) {
-        ferrite_ui::canvas::banded(lcd, 0, 149, if w::SHORT { TL_X - 4 } else { W }, 34, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 0, 149, if w::SHORT { TL_X - 4 } else { W }, if LARGE { 32 } else { 34 }, BG, |lcd| {
             arrow(lcd, 8, 162, false, GREEN);
             let wd = lcd.text4(26, 178, f.as_bytes(), &DIG_26, FREQ, BG);
             if w::SHORT {
@@ -448,7 +449,7 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
             let wd = lcd.text4(26, 213 - DY, uf.as_bytes(), &DIG_17, TEXT, BG);
             if w::SHORT {
                 // short of the timeline's column
-                line(lcd, 32 + wd, 212 - DY, w::fit(us.as_bytes(), &BODY, TL_X - 40 - wd), &BODY, SUB, BG);
+                line(lcd, 32 + wd, 212 - DY, crate::screens::land::fit_whole(us.as_bytes(), &BODY, TL_X - 40 - wd), &BODY, SUB, BG);
                 return;
             }
             line(lcd, 32 + wd, 212 - DY, us.as_bytes(), &BODY, SUB, BG);
@@ -599,7 +600,7 @@ fn pass_gone(app: &mut App, lcd: &mut impl Panel) {
 
 fn lcd_rule(app: &mut App, lcd: &mut impl Panel, y: i32) {
     if app.dirty(11, Mix::new().n(y as u32).get()) {
-        lcd.fill(0, y, W, 2, LINE);
+        lcd.fill(2, y, W - 4, 2, LINE); // inside the keyed page's red frame, which is drawn again each second
     }
 }
 

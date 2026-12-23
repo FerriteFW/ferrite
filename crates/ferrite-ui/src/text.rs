@@ -54,6 +54,13 @@ fn push(b: &mut [MaybeUninit<u8>], n: &mut usize, s: &[u8]) {
     // SAFETY: at + take <= b.len() and take <= s.len(); u8 and MaybeUninit<u8> share a layout; s cannot overlap b
     // (s is shared, b is borrowed mutably).
     unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), b.as_mut_ptr().add(at).cast::<u8>(), take) };
+    // (host tests: a buffer too small for what it holds, drawn as it is: "012 \u{b7} Repeate")
+    #[cfg(feature = "clipcheck")]
+    if take < s.len() {
+        // SAFETY: b[..at] is written (the invariant).
+        let had = unsafe { core::slice::from_raw_parts(b.as_ptr().cast::<u8>(), at) };
+        crate::overlap::rules::cut(&[had, s].concat(), &[had, &s[..take]].concat(), false);
+    }
     *n = at + take;
 }
 

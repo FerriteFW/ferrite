@@ -221,6 +221,26 @@ fn full_nearby_from_hold_vm() {
     judge(&costs.borrow());
 }
 
+/// APRS-60.7: the map with 4,000 positioned channels: opened, stepped, zoomed and filtered; the pass over the channels
+/// only as it opens.
+#[test]
+fn full_map() {
+    let costs: Costs = Rc::default();
+    let step = Rc::new(RefCell::new(String::new()));
+    let mut r = full_radio(&costs, &step);
+    let i = ferrite_sim::simcore::jump_names().position(|n| n.starts_with("C3c")).unwrap();
+    *step.borrow_mut() = "open the map".into();
+    r.sim.jump(i);
+    r.wait(500);
+    let opened = costs.borrow().len();
+    *step.borrow_mut() = "on the map".into();
+    r.press(Key::Right).press(Key::Right).knob(3).press(Key::Left).press(Key::Hash).wait(200).press(Key::Hash).press(Key::Hash).wait(3000);
+    quiet(r);
+    judge(&costs.borrow());
+    let worst = costs.borrow()[opened..].iter().map(|c| c.2).fold(0.0, f64::max);
+    assert!(worst < 60.0, "a frame on the map took {worst:.0} ms of flash reads: the channels are searched again");
+}
+
 /// INBOX-6.2: the APRS inbox (0 5 2) with the event log full of APRS entries and no pages, and 17 messages: each
 /// frame's reads stay under 100 ms (two users' reports, Dec 5, 2026: on 0.9.10 the inbox turned sluggish and the
 /// watchdog restarted the radio after a few key presses; it read the whole log about five times a key, 675 ms a

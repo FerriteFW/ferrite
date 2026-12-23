@@ -247,6 +247,11 @@ impl View for Browse {
                 let Some(c) = ch else { return };
                 return play(app, c);
             }
+            // APRS-60: where they are around you, this one picked
+            (Key::Hash, Short, Mode::List) if self.view == V_NEARBY => {
+                let map = ch.map_or(super::map::Map { show: super::map::CHANNELS, ..super::map::Map::new() }, |c| super::map::Map::at_channel(c.num));
+                return app.open_screen(Screen::Map(map));
+            }
             (Key::Menu, Short, Mode::List) if ch.is_some() => s.mode = Mode::Actions(0),
             (Key::Menu, Short, Mode::Actions(a)) => {
                 let Some(c) = ch else { return };
@@ -274,7 +279,7 @@ impl View for Browse {
                         // Decision 63: hidden from the lists, unless they show hidden ones.
                         let hide = c.flags & FLAG_HIDDEN == 0;
                         store.data().request(Op::Hide(c.num, hide));
-                        app.toast_t(c.name(), if hide { txt!("hidden from the lists") } else { txt!("shown in the lists") });
+                        app.toast_t(c.name(), if hide { txt!("hidden in lists") } else { txt!("shown in lists") });
                         s.mode = Mode::List;
                     }
                     _ => {
@@ -366,6 +371,7 @@ impl View for Browse {
         match (self.view, self.mode) {
             (PICKER, _) => hints!(UD "Move", "OK" "Open", "BACK" "Back"),
             (V_BROADCAST, Mode::List) => hints!(UD "Move", "OK" "Listen", "BACK" "Views"),
+            (V_NEARBY, Mode::List) => hints!("#" "Map", "OK" "Actions", "BACK" "Views"),
             (_, Mode::List) => hints!(UD "Move", "OK" "Actions", "BACK" "Views"),
             (_, Mode::Actions(_)) => hints!(UD "Move", "OK" "Do it", "BACK" "List"),
             (_, Mode::Move) => hints!("Knob" "Zone", "OK" "Move", "BACK" "Cancel"),
@@ -394,8 +400,17 @@ fn play(app: &mut App, c: Channel) {
     app.show_toast(c.name(), b"", false);
 }
 
+/// The Recent list as shown, for the pages' gates (0 in another view): the front alone stayed the same when two were
+/// used between two frames.
+pub(crate) fn recent_key(store: &impl ChannelStore, view: u8) -> u32 {
+    if view != V_RECENT {
+        return 0;
+    }
+    (0..RECENT_MAX).map_while(|r| store.recent(r)).fold(Mix::new(), |m, n| m.n(n as u32)).get()
+}
+
 /// The active slot onto the channel, at its place in its zone.
-fn copy_to_slot(app: &mut App, store: &impl ChannelStore, c: &Channel) {
+pub(crate) fn copy_to_slot(app: &mut App, store: &impl ChannelStore, c: &Channel) {
     if let Some(pos) = (0..store.zone_len(c.zone)).find(|&i| store.zone_at(c.zone, i).is_some_and(|o| o.num == c.num)) {
         app.set_channel(app.active, c.zone, pos, store);
     }

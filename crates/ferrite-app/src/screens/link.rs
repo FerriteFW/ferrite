@@ -150,6 +150,8 @@ impl View for Link {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let dev = cx.dev;
+        // (a write that starts while the link's status is up: its rows stayed around the progress page)
+        app.page(lcd, self.page == LinkPage::Progress);
         match self.page {
             LinkPage::Status => {
                 app.table(lcd, &STATUS, cx.live, dev, &(), None);

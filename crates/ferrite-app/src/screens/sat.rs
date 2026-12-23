@@ -464,7 +464,11 @@ impl View for SatScr {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let fresh = app.page(lcd, (self.page, self.picker != 0, self.filter, self.opt != 0));
+        let fresh = {
+            // (a prediction that moves on or ends under the picker changes the whole page: drawn again, once)
+            let under = if self.picker != 0 { (app.sat_data().version(), predict_progress(app).0) } else { (0, 0) };
+            app.page(lcd, (self.page, self.picker != 0, self.filter, self.opt != 0, under))
+        };
         // SAT-12.1: while the alarm picker is up the page under it waits (drawn once as it opens, whole again as it
         // closes): its countdown and live values redrew every second over the box and tore it (Nov 18, 2026)
         if self.picker != 0 && !fresh {

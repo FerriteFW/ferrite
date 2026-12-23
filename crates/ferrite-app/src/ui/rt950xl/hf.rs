@@ -26,7 +26,7 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
         }
         let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
         app.menu_row(lcd, 6, 23 + 25 * 6, 25, &r);
-        app.help_txt(lcd, 204, 46, OPTIONS[this.row as usize % OPTIONS.len()].1, b"HF MENU");
+        app.help_txt(lcd, 204, 66, OPTIONS[this.row as usize % OPTIONS.len()].1, b"HF MENU");
         return;
     }
     // HF-15 (decision 349): the "rig" layout.
@@ -35,6 +35,11 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     let chip1 = h.chip1();
     let mut agc = Buf::<24>::new();
     agc_text(h.agc, &mut agc);
+    if h.agc != 0 {
+        // "Fixed 10" doesn't fit between the filter and the band in 16 px, and was left out
+        agc.clear();
+        let _ = ufmt::uwrite!(agc, "G{}", h.agc.min(crate::settings::AGC_MAX));
+    }
     // Row 1: the mode as a badge, the filter and AGC as chips, the band at the right.
     if app.dirty(R_HEAD, Mix::new().h(&h.mode).b(h.bw_text().as_bytes()).b(agc.as_bytes()).b(band.as_bytes()).get()) {
         ferrite_ui::canvas::banded(lcd, 0, 23, 240, 24, BG, |lcd| {
@@ -81,10 +86,12 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     // DISP-25: a centre popup (the lock's) sits over the strip and the meter: they wait, or the meter paints
     // into it (black, Nov 3, 2026); its going redraws them
     let popup = app.toast.is_some_and(|t| t.center);
-    let covered = picking || loading || popup;
+    let covered = picking || loading;
     let marker = band_i.map_or(0, |b| strip_x(h.freq, BANDS[b].lo(), BANDS[b].hi()));
-    let shown = if loading { 2 } else { picking as u32 };
-    if !popup && app.dirty(R_TOP, Mix::new().h(&shown).h(&h.mode).h(&band_i.map_or(99, |b| b as u32)).h(&marker).get()) {
+    // (the patch's box without its progress under a popup: a percent that stood still showed beside it)
+    let shown = if loading { 2 + popup as u32 } else { picking as u32 };
+    // (it changes only as a key does, under a popup too: the popup is drawn again over it)
+    if app.dirty(R_TOP, Mix::new().h(&shown).h(&h.mode).h(&band_i.map_or(99, |b| b as u32)).h(&marker).get()) {
         if loading {
             patch_box(lcd);
         } else if picking {
@@ -100,7 +107,10 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     if loading && !popup && app.dirty(R_SUB, Mix::new().h(&pct).get()) {
         patch_progress(lcd, pct); // only the bar and the percent change as it goes
     }
-    if !covered && app.dirty(R_SUB, Mix::new().h(&lit).get()) {
+    if popup && !covered && app.dirty(R_SUB, 1) {
+        lcd.fill(12, 158, w::METER_W, 8, BG); // half under the popup and not live there: none till it goes
+    }
+    if !covered && !popup && app.dirty(R_SUB, Mix::new().h(&lit).get()) {
         w::meter(lcd, 12, 158, None, lit, GREEN, BG);
     }
     if !covered && app.dirty(R_SCROLL, 1) {

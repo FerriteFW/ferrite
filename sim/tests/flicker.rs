@@ -273,6 +273,8 @@ const BUDGET: &[(&str, u64)] = &[
     ("C3a APRS sent", 75000),
     // two-line rows drawn whole on opening (71,944 px measured Nov 25, 2026)
     ("C3b APRS traffic", 75000),
+    // the strips a turn or a step changes, most of the rings' for the scale (276,248 px measured Dec 22, 2026)
+    ("C3c Map", 300000),
     ("C4 APRS station", 293000),
     ("C5 APRS messages", 87000),
     ("C5a Contacts", 9300),

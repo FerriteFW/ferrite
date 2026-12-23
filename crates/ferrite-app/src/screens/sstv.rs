@@ -270,7 +270,7 @@ impl View for Sstv {
     fn ptt(self, app: &mut App, down: bool) {
         if app.sstv.tx.is_some() || app.sstv.send.is_some() {
             if down {
-                app.show_toast(b"Sending SSTV", b"BACK stops it", false);
+                app.show_toast(b"Sending SSTV", by_radio!(b"BACK stops it", rm08 = b"EXIT stops it"), false);
             }
             return;
         }

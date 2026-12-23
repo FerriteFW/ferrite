@@ -64,6 +64,22 @@ fn checks_squelch_and_shift() {
     t.shows_unless_large("# Start"); // (the RM-08: the hint bar's # Start is the button)
 }
 
+/// XB-2: a side that could never transmit (AM, an emergency frequency) stops the start and says which and why; the
+/// Radio task would refuse its every pass. One way, the side only listened to may be either.
+#[test]
+fn checks_a_side_that_never_transmits() {
+    let mut t = start_page();
+    let s2 = t.app.set.xb.side2 as usize;
+    t.app.slots[s2].cfg.mode = 2;
+    t.draw();
+    t.shows("Side 2: AM, receive only");
+    t.tap(Key::Hash);
+    assert!(!xb::running(&t.app), "refused");
+    t.app.slots[s2].cfg.mode = 0;
+    t.draw();
+    t.hides("receive only");
+}
+
 /// XB-16, XB-17: running and ready: "READY listening both", the run time in hours and minutes, what opens each
 /// side (carrier, its tone, or the tone it needs), the last pass and its direction, the strip both ways.
 #[test]

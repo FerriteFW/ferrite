@@ -56,7 +56,7 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
         // (the short screen's starts under the modes' chips, which end 3 px under PY - 6)
         ferrite_ui::canvas::banded(lcd, PX, PY - if w::SHORT { 3 } else { 6 }, 160, if LARGE { 61 } else if w::SHORT { 59 } else { 72 }, BG, |lcd| {
             if m == 0 {
-                w::field(lcd, PX, 160, PY, PY + 3 * PH, PY + 31, b"No tone", const { &w::st(&BODY, DIM, BG, Align::Center) });
+                w::field(lcd, PX, 160, PY, PY + 3 * PH, PY + 34, b"No tone", const { &w::st(&BODY, DIM, BG, Align::Center) });
             } else {
                 let (lo, n) = mode_range(m);
                 picker(lcd, PX, PY, 160, 3, PH, tone_index(t) - lo, n, &|i, b| text(tone_at(lo + i), b), BG);
@@ -108,7 +108,7 @@ pub(crate) const VX: (i32, i32, i32) = if LARGE { (104, 74, 124) } else { (84, 5
 #[inline(always)]
 pub(crate) fn side_note(lcd: &mut impl Panel, s: &[u8], c: u16) {
     ferrite_ui::canvas::banded(lcd, SIDE_X, PY - 2, W - 8 - SIDE_X, 50 + 10 * LARGE as i32, BG, |lcd| {
-        crate::screens::parts::wrap(lcd, SIDE_X, W - 8 - SIDE_X, PY + 12 + 2 * LARGE as i32, 16 + 3 * LARGE as i32, 3, s, &BODY, c, BG);
+        crate::screens::parts::wrap(lcd, SIDE_X, W - 8 - SIDE_X, PY + 12 + 3 * LARGE as i32, 16 + 3 * LARGE as i32, 3, s, &BODY, c, BG);
     });
 }
 
@@ -147,5 +147,5 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
             w::field(lcd, 8, W - 16, 216, 233, 229, note, const { &w::st(&BODY, DIM, BG, Align::Center) });
         }
     }
-    app.help_txt(lcd, HELP.0, HELP.1, txt!("This channel's end tone and tail removal."), b"MENU 4");
+    app.help_txt(lcd, HELP.0, HELP.1, txt!("This channel's end tone and tail removal.", rm08 = "Its end tone and tail.", xl = "This channel's end tone and tail."), b"MENU 4");
 }

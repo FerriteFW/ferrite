@@ -80,12 +80,15 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     // DISP-25: a centre popup (the lock's) sits over the strip and the meter: they wait, or the meter paints
     // into it (black, Nov 3, 2026); its going redraws them
     let popup = app.toast.is_some_and(|t| t.center);
-    let covered = picking || loading || popup;
+    let covered = picking || loading;
     let marker = band_i.map_or(0, |b| strip_x(h.freq, BANDS[b].lo(), BANDS[b].hi()));
-    let shown = if loading { 2 } else { picking as u32 };
-    if !popup && app.dirty(R_TOP, Mix::new().h(&shown).h(&h.mode).h(&band_i.map_or(99, |b| b as u32)).h(&marker).get()) {
+    // (the patch's box without its progress under a popup: a percent that stood still showed beside it)
+    let shown = if loading { 2 + popup as u32 } else { picking as u32 };
+    // (it changes only as a key does, under a popup too: the popup is drawn again over it)
+    if app.dirty(R_TOP, Mix::new().h(&shown).h(&h.mode).h(&band_i.map_or(99, |b| b as u32)).h(&marker).get()) {
         if loading {
             patch_box(lcd, PATCH_BAR_Y);
+            app.drawn.hash[R_SUB] = 0; // its bar and percent with it, at the percent they were
         } else if picking {
             mode_row(lcd, &h, app.radio.ssb_patch);
         } else {
@@ -97,9 +100,12 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     }
     let lit = w::meter_level(rssi);
     if loading && !popup && app.dirty(R_SUB, Mix::new().h(&pct).get()) {
-        patch_progress(lcd, PATCH_BAR_Y, pct, false); // only the bar and the percent change as it goes
+        patch_progress(lcd, PATCH_BAR_Y, pct, true); // only the bar and the percent change as it goes; a second load starts at 0
     }
-    if !covered && app.dirty(R_SUB, Mix::new().h(&lit).get()) {
+    if popup && !covered && app.dirty(R_SUB, 1) {
+        lcd.fill(12, 158, w::METER_W, 8, BG); // half under the popup and not live there: none till it goes
+    }
+    if !covered && !popup && app.dirty(R_SUB, Mix::new().h(&lit).get()) {
         w::meter(lcd, 12, 158, None, lit, GREEN, BG);
     }
     if !covered && app.dirty(R_SCROLL, 1) {

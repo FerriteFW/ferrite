@@ -485,7 +485,7 @@ pub async fn task() {
         let mut note = ferrite_ui::text::Buf::<31>::new();
         if start.elapsed() >= Duration::from_millis(500) {
             if let Some(c) = checks.iter().find(|c| c.state == State::Pending) {
-                let _ = ufmt::uwrite!(note, "Checking {}\u{2026}", c.label);
+                boot::check_note(&mut note, c.label);
             }
         }
         let info = BootInfo {

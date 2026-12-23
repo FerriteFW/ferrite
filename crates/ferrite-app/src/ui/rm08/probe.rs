@@ -120,9 +120,9 @@ fn hit_rows(this: Probe, app: &mut App, lcd: &mut impl Panel, y: i32) {
         } else if i == 0 {
             t.set(b"None yet");
         }
-        // (the RM-08's 16 px rows: 20 apart)
-        const RH: i32 = if LARGE { 20 } else { 18 };
-        let ry = y + RH + RH * i as i32;
+        // (the RM-08's 16 px rows: on the left column's lines)
+        const RH: i32 = if LARGE { 19 } else { 18 };
+        let ry = y + RH + RH * i as i32 + LARGE as i32;
         if app.dirty(REGION + 1 + i, Mix::new().h(&a).h(&t).h(&sig).get()) {
             // landscape: the column has room for what and the level only
             let tx = if const { W > H } { hx } else { 60 };

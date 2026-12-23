@@ -32,6 +32,7 @@ use crate::chan::{Input, INPUT, RF_BUSY_KEYED, RF_BUSY_RX, RF_STATE, SCREEN_DARK
 use crate::hal::uart;
 use crate::report::UART_CPS;
 use core::sync::atomic::Ordering::Relaxed;
+use embassy_sync::channel::TrySendError;
 use embassy_time::{Duration, Instant, Timer};
 use ferrite_core::mic::{self, Event, Parser, Status};
 use keypad::{Encoder, Keys};
@@ -125,11 +126,10 @@ pub async fn task() {
             if !KNOB_SW.read() {
                 raw |= 1 << KNOB_BIT;
             }
+            // The knob's push is the power key only: never sent to the UI. KEY-25.1: a full queue is tried again on the
+            // next poll: a PTT release is never lost.
             keys.tick(raw, |e| {
-                // The knob's push is the power key only: never sent to the UI.
-                if !matches!(e, keypad::Event::Press(KNOB_BIT) | keypad::Event::Release(KNOB_BIT)) {
-                    let _ = INPUT.try_send(Input::Key(e));
-                }
+                matches!(e, keypad::Event::Press(KNOB_BIT) | keypad::Event::Release(KNOB_BIT)) || INPUT.try_send(Input::Key(e)).is_ok()
             });
             if keys.down() & 1 << KNOB_BIT == 0 {
                 let up = *knob_up_since.get_or_insert(ms);
@@ -238,7 +238,11 @@ fn mic_poll(m: &mut Mic, ms: u32) {
             None => None,
         };
         if let Some(i) = input {
-            let _ = INPUT.try_send(i);
+            if let Err(TrySendError::Full(Input::Key(keypad::Event::Release(c)))) = INPUT.try_send(i) {
+                if !stepping(c) {
+                    m.held = Some((c, ms)); // KEY-25.1: its release goes when its frames have stopped, below
+                }
+            }
         }
     }
     let quiet = ms.wrapping_sub(m.last_rx);
@@ -249,9 +253,8 @@ fn mic_poll(m: &mut Mic, ms: u32) {
         }
     }
     if let Some((c, at)) = m.held {
-        if ms.wrapping_sub(at) >= MIC_LOST_UP_MS {
+        if ms.wrapping_sub(at) >= MIC_LOST_UP_MS && INPUT.try_send(Input::Key(keypad::Event::Release(c))).is_ok() {
             m.held = None;
-            let _ = INPUT.try_send(Input::Key(keypad::Event::Release(c)));
         }
     }
 }

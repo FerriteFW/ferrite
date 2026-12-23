@@ -267,6 +267,8 @@ const OP_BAND: u8 = 5;
 const OP_END: u8 = 6;
 /// APRS-3.3: an APRS symbol's icon (x, y, alternate, code, colour, bg), read from its part again on replay.
 const OP_ICON: u8 = 7;
+/// A 1 px circle (x, y, radius, colour).
+const OP_CIRCLE: u8 = 8;
 const PTR: usize = core::mem::size_of::<usize>();
 
 impl Record for Rec<'_> {
@@ -360,6 +362,16 @@ impl dyn Record + '_ {
         self.put(&bg.to_le_bytes());
     }
 
+    pub(crate) fn circle(&mut self, x: i32, y: i32, r: i32, c: u16) {
+        #[cfg(feature = "clipcheck")]
+        if crate::overlap::recording() {
+            return crate::overlap::circle(x, y, r, c);
+        }
+        self.put(&[OP_CIRCLE]);
+        self.put_i(&[x, y, r]);
+        self.put(&c.to_le_bytes());
+    }
+
     fn band(&mut self, x: i32, y: i32, w: i32, h: i32, bg: u16) {
         #[cfg(feature = "clipcheck")]
         if crate::overlap::recording() {
@@ -404,6 +416,7 @@ enum Op<'a> {
     Band(i32, i32, i32, i32, u16, &'a [u8]),
     /// APRS-3.3: an APRS symbol's icon.
     Icon(i32, i32, bool, u8, u16, u16),
+    Circle(i32, i32, i32, u16),
 }
 
 /// Reads a recording back in order.
@@ -459,6 +472,7 @@ impl<'a> Rd<'a> {
                 let (x, y, alt, code) = (self.i(), self.i(), self.u8() != 0, self.u8());
                 Op::Icon(x, y, alt, code, self.u16(), self.u16())
             }
+            OP_CIRCLE => Op::Circle(self.i(), self.i(), self.i(), self.u16()),
             OP_BAND => {
                 let (x, y, w, h, bg) = (self.i(), self.i(), self.i(), self.i(), self.u16());
                 let start = self.0;
@@ -490,6 +504,7 @@ fn replay(rec: &[u8], p: &mut dyn Panel, bands: bool, at: &mut RleCache) {
             }
             Op::Mask(_, y, m1, ..) => out(y, y + m1.h as i32),
             Op::Icon(_, y, ..) => out(y, y + crate::aprs_sym::SIZE),
+            Op::Circle(_, y, r, _) => out(y - r, y + r + 1),
         };
         if skip {
             continue;
@@ -519,6 +534,7 @@ fn replay(rec: &[u8], p: &mut dyn Panel, bands: bool, at: &mut RleCache) {
             },
             Op::Mask(x, y, m1, c1, m2, bg) => p.mask4(x, y, m1, c1, m2, bg),
             Op::Icon(x, y, alt, code, c, bg) => p.sym_icon(x, y, alt, code, c, bg),
+            Op::Circle(x, y, r, c) => p.circle(x, y, r, c),
             Op::Band(x, y, w, h, bg, inner) if bands => band_rec(p, x, y, w, h, bg, inner),
             Op::Band(x, y, w, h, bg, inner) => {
                 p.fill(x, y, w, h, bg);
@@ -796,7 +812,7 @@ fn cover(lcd: &mut dyn Panel, rec: &[u8], x: i32, y: i32, w: i32, h: i32, bg: u1
                     mark(ax + rad, ay, aw - 2 * rad, ah);
                     mark(ax, ay + rad, aw, ah - 2 * rad);
                 }
-                Op::Rounded(true, ..) => {}
+                Op::Rounded(true, ..) | Op::Circle(..) => {}
                 Op::Text(tx, baseline, s, f, _, _, ty0, ty1) => {
                     let top = baseline - f.ascent as i32;
                     let (a, b) = (ty0.max(top), ty1.min(top + f.line_h as i32));

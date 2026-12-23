@@ -19,7 +19,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -215,7 +215,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -264,7 +264,7 @@ HASH       -> = | Watch(3)
 7          -> = | toast "No item" "with that number"
 8          -> = | toast "No item" "with that number"
 9          -> = | toast "No item" "with that number"
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -313,7 +313,7 @@ HASH       -> =
 7          -> = | toast "No item" "with that number"
 8          -> = | toast "No item" "with that number"
 9          -> = | toast "No item" "with that number"
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -362,7 +362,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -411,7 +411,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -460,7 +460,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: false } | toast "Squelch" "on: SIDE1 opens"
+SIDE1      -> = | Monitor { slot: 0, on: false } | toast "Squelch" "on: P1 opens"
 SIDE2      -> =
 hold MENU  -> =
 hold BACK  -> Home | SatRx(0); Monitor { slot: 0, on: false }; VoxScreen(true)
@@ -509,7 +509,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -558,7 +558,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true); Watch(7)
@@ -607,7 +607,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | AcarsRx(0); VoxScreen(true)
@@ -656,7 +656,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -705,7 +705,7 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)
@@ -754,7 +754,56 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
+SIDE2      -> =
+hold MENU  -> = | toast "No options here" ""
+hold BACK  -> Home | VoxScreen(true)
+hold UP    -> =
+hold DOWN  -> =
+hold LEFT  -> =
+hold RIGHT -> =
+hold ABC   -> =
+hold V/M   -> =
+hold STAR  -> =
+hold HASH  -> = | popup "Keypad locked" "* all · 0 all but PTT"
+hold 0     -> =
+hold 1     -> =
+hold 2     -> =
+hold 3     -> =
+hold 4     -> =
+hold 5     -> =
+hold 6     -> =
+hold 7     -> =
+hold 8     -> =
+hold 9     -> =
+hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
+hold SIDE2 -> =
+PTT        -> Home | TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+knob +1    -> =
+knob -1    -> =
+
+## 76 C3c Map
+MENU       -> Home | TuneSlot { slot: 0, freq: 44420000 }; SlotParam { slot: 0, param: Mode, value: 1 }; SlotParam { slot: 0, param: Bandwidth, value: 1 }; SlotParam { slot: 0, param: Squelch, value: 4 }; SlotParam { slot: 0, param: RxTone, value: 0 }; SlotParam { slot: 0, param: TxTone, value: 32787 }; SlotParam { slot: 0, param: Offset, value: 500000 }; SlotParam { slot: 0, param: Power, value: 0 }; SlotParam { slot: 0, param: BusyLock, value: 0 }; SlotParam { slot: 0, param: Reverse, value: 0 }; SlotParam { slot: 0, param: Split, value: 0 }; SlotParam { slot: 0, param: EndTone, value: 0 }; SlotParam { slot: 0, param: Tail, value: 0 }; SlotParam { slot: 0, param: RxOnly, value: 0 }; VoxScreen(true) | toast "Slot A" "Downtown DCS"
+BACK       -> Home | VoxScreen(true)
+UP         -> =
+DOWN       -> =
+LEFT       -> =
+RIGHT      -> =
+ABC        -> =
+V/M        -> =
+STAR       -> =
+HASH       -> =
+0          -> =
+1          -> =
+2          -> =
+3          -> =
+4          -> =
+5          -> =
+6          -> =
+7          -> =
+8          -> =
+9          -> =
+SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap P1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | VoxScreen(true)

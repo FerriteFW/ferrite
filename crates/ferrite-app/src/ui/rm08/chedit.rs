@@ -36,14 +36,14 @@ pub(super) fn render(this: ChEdit, app: &mut App, lcd: &mut impl Panel, cx: &Cx<
         let zx = 27 + lw + 5;
         w::field(lcd, 21, 6, 24, 41, 38, b"", const { &w::st(&BODY, TEXT, BG, Align::Left) });
         w::field(lcd, 27, zx - 27, 24, 41, 38, l.as_bytes(), const { &w::st(&BODY, TEXT, BG, Align::Left) });
-        field_box(lcd, zx, 23 - LARGE as i32 + w::TOP_DY, W - 50 - zx - 8 * LARGE as i32, 20 + 2 * LARGE as i32, b"Zone", zone, cell == ZONE, false);
-        lcd.fill(W - 50 - 8 * LARGE as i32, 23 + w::TOP_DY, 2, 20, BG);
+        field_box(lcd, zx, 23 - LARGE as i32 + w::TOP_DY, W - 50 - zx - 12 * LARGE as i32, 20 + 2 * LARGE as i32, b"Zone", zone, cell == ZONE, false);
+        lcd.fill(W - 50 - 12 * LARGE as i32, 23 + w::TOP_DY, 4, 20, BG);
         w::tag(lcd, W - 8, 25, b"EDIT", BLUE, BG);
     }
     if app.dirty(R_NOTE, Mix::new().h(&ch.name).h(&(cell == NAME)).get()) {
         // 20 tall, as the zone box: the 46 px digits reach up to row 68 (ferrite#33: the box touched them)
         // (the RM-08's 16 px: the whole width, 24 tall; the other slots are on home)
-        field_box(lcd, 7, 46 + w::TOP_DY, if LARGE { W - 14 } else if const { W > H } { SIDE_X - 14 } else { W - 14 }, if LARGE { 24 } else { 20 }, b"Name", ch.name(), cell == NAME, false);
+        field_box(lcd, 7, 46 + w::TOP_DY, if LARGE { W - 14 } else if const { W > H } { SIDE_X - 14 } else { W - 14 }, if LARGE { 22 } else { 20 }, b"Name", ch.name(), cell == NAME, false);
     }
     // Regions: the grid takes 1-12, so the frequency uses R_SUB.
     // VFO-18.2: on the airband with the 8.33 kHz step, the channel name (VFO-18.3: unless 0 7 3 4 says frequency)

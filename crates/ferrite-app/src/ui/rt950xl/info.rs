@@ -66,13 +66,13 @@ pub(crate) fn def(p: Page) -> PageDef {
             title: "About",
             rows: &ABOUT_XL,
             // SELF-10: the licence and the copyright holder, with the update hint.
-            note: Note::Fixed("Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. To update, hold PF1 + PF2 while switching on."),
+            note: Note::Fixed("Copyright 2026 Alex Harvey. PolyForm Noncommercial 1.0.0. Update: PF1 + PF2 at power-on."),
             hints: hints!(LR "System", "BACK" "Back"), // HELP-1: the page ▶ goes to
         },
         Page::System => PageDef {
             title: "System",
             rows: &SYSTEM,
-            note: Note::Txt(txt!("Live: CPU is the share of the last 10 s the MCU was awake; RAM is the statics and the stack's peak since power-on; Clock is the MCU's speed now and its switches.")),
+            note: Note::Txt(txt!("CPU: the last 10 s. RAM: the most since power-on. Clock: its speed now, its switches.")),
             hints: hints!(LR "Manual", "BACK" "Back"),
         },
         Page::Checks => PageDef {

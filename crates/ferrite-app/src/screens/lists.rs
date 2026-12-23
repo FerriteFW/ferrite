@@ -289,6 +289,7 @@ pub(crate) fn sym_icon(lcd: &mut impl Panel, x: i32, y: i32, key: u32, c: u16, b
         return false;
     }
     let ix = x + (TAG_W - 8 - ferrite_ui::aprs_sym::SIZE) / 2;
+    let _symbol = w::overlap_ok(); // the overlay character stands on the icon
     lcd.sym_icon(ix, y, alt, code, c, bg);
     if overlay != 0 {
         let s = [overlay];
@@ -314,6 +315,7 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
     }
     let g = &GEO[r.compact as usize];
     let h = g.h;
+    let _tight = r.compact.then(w::overlap_ok); // two lines in 24 px: a "p" may meet the "k" under it
     let bg = if r.selected { BLUE } else { BG };
     let (fg, sub) = if r.selected { (BLUE_FG, BLUE_FG) } else { (TEXT, SUB) };
     lcd.fill(0, y, W, h - 1, bg);
@@ -357,14 +359,14 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
         lcd.fill_r(x, y + g.arrow - 4, 6, 6, 3, if r.selected { BLUE_FG } else { BLUE });
         tx += 10;
     }
-    lcd.text4_rows(tx, base, w::fit(r.title, f, xr - tx), f, fg, bg, y + g.rows.0.max(1), y + g.rows.1);
+    lcd.text4_rows(tx, base, w::fit_name(r.title, f, xr - tx), f, fg, bg, y + g.rows.0.max(1), y + g.rows.1);
     // line 2
     let srw = text4_width(r.sub_right, &BODY);
     if srw > 0 {
         lcd.text4_rows(W - 8 - srw, y + g.sub.0, r.sub_right, &BODY, sub, bg, y + g.sub.1, y + h - 1);
     }
     let sc = if r.selected || r.sub_c == 0 { sub } else { r.sub_c };
-    lcd.text4_rows(x, y + g.sub.0, w::fit(r.sub, &BODY, W - 8 - x - srw - 6), &BODY, sc, bg, y + g.sub.1, y + h - 1);
+    lcd.text4_rows(x, y + g.sub.0, w::fit_name(r.sub, &BODY, W - 8 - x - srw - 6), &BODY, sc, bg, y + g.sub.1, y + h - 1);
 }
 
 impl App {
@@ -586,7 +588,7 @@ const M_NUM: u64 = 111_195;
 const M_DEN: u64 = 10_000_000;
 
 /// From a to b, east and north, in 1e-7 degree of latitude, the short way round in longitude.
-fn delta(a: Pos, b: Pos) -> (i64, i64) {
+pub(crate) fn delta(a: Pos, b: Pos) -> (i64, i64) {
     let mid = a.lat.saturating_add(b.lat) / 2_000_000; // tenths of a degree
     let dy = (b.lat as i64 - a.lat as i64).clamp(-2_000_000_000, 2_000_000_000);
     const TURN: i64 = 3_600_000_000;

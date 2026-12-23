@@ -12,6 +12,9 @@ use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
+/// The room of the summary's Home value (SETUP-10).
+pub(crate) const LOOK_W: i32 = W - 16;
+
 /// How many regions show at once: four 23 px rows from y 114, above Extend TX and its note.
 pub(crate) const REGION_VIS: u8 = 4;
 
@@ -130,7 +133,7 @@ pub(super) fn render(this: Setup, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
             if app.dirty(R_ROW + 3, Mix::new().h(&mode).get()) {
                 let m = ["ABC", "abc", "123"][(mode / 4) as usize];
                 let mut t = Buf::<48>::new();
-                let _ = uwrite!(t, "{} \u{b7} # changes", m);
+                let _ = uwrite!(t, "{} \u{b7} # case", m); // ("# changes" ran into ◀)
                 // the letters' mode at the left, ◀ delete at the right, on the line under the fields
                 const Y: i32 = ROWS_4 + 3 * 42;
                 w::field(lcd, 8, 150, Y, Y + 20, Y + 16, t.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
@@ -223,7 +226,7 @@ fn choice(lcd: &mut impl Panel, y: i32, h: i32, name: &[u8], note: &[u8], sel: b
         // the note as wide as it is ("UTC+1, GPS" is 100 px), the name the rest ("United Kingdom" is 140)
         let nw = text4_width(note, &BODY);
         let room = W - 34 - nw - if nw > 0 { 8 } else { 0 };
-        w::field(lcd, 17, room, y + 1, y + h - 1, base, w::fit(name, &BODY, room), &w::st(&BODY, TEXT, bg, Align::Left));
+        w::field(lcd, 17, room, y + 1, y + h - 1, base, w::fixed(name, &BODY, room), &w::st(&BODY, TEXT, bg, Align::Left));
         w::field(lcd, W - 17 - nw, nw, y + 1, y + h - 1, base, note, &w::st(&BODY, SUB, bg, Align::Right));
     });
 }
@@ -248,11 +251,11 @@ fn text_box(lcd: &mut impl Panel, y: i32, h: i32, label: &[u8], text: &[u8], foc
         lcd.frame_r(10, y, W - 20, h, 2, edge);
         lcd.text4_rows(18, y + 16, label, &BODY, SUB, BG, y + 1, y + 19);
         let (f, base) = if big { (&TITLE, y + h - 8) } else { (&BODY, y + h - 7) };
-        let shown = if focused { fit_end(text, f, W - 50) } else { w::fit(text, f, W - 44) }; // room for the cursor
+        let shown = if focused { fit_end(text, f, W - 50) } else { w::fit(text, f, W - 38) }; // room for the cursor
         let tw = lcd.text4_rows(18, base, shown, f, TEXT, BG, y + 19, y + h - 1); // ("/" is taller than the capitals)
         if focused {
             let ch = if big { 16 } else { 14 };
-            lcd.fill(19 + tw, base - ch + 2, if big { 6 } else { 5 }, ch, TEXT);
+            lcd.fill(20 + tw, base - ch + 2, if big { 6 } else { 5 }, ch, TEXT);
         }
     });
 }

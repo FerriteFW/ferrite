@@ -78,8 +78,8 @@ fn power_on_shows_the_owner_card() {
     t.shows("IF FOUND, PLEASE CONTACT");
     t.shows("VA7FER");
     t.shows("Sam Fernandez");
-    // (the RM-08's 16 px column: the longer lines fitted, the e-mail on two lines split before its '@')
-    t.shows(if ferrite_ui::fonts::LARGE { "+1 604 555 01" } else { "+1 604 555 0142" });
+    // (the RM-08's 16 px column: the longer lines on two, the phone's split at a space, the e-mail's before its '@')
+    t.shows("+1 604 555 0142");
     if ferrite_ui::fonts::LARGE {
         t.shows("va7fer");
         t.shows("@example.org");
@@ -133,7 +133,7 @@ fn off_and_ptt() {
     let mut t = with_pin(1234);
     show_pin(&mut t, Pin::off());
     t.shows("Current PIN");
-    t.reads("\"OK\" \"Turn off\"");
+    t.reads("hints \"0-9\" \"Type\" \"OK\" \"Turn off\" \"BACK\" \"Cancel\"");
     show_pin(&mut t, Pin::unlock());
     t.reads("\"OK\" \"Unlock\"");
     t.ptt(true);

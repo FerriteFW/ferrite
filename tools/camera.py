@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""What the real radio's screen shows against what the simulator draws, by a webcam aimed at the radio.
+
+    tools/camera.py calibrate --port black          # find the panel in the picture, fit the camera's colours, save both
+    tools/camera.py walk --port black               # every screen of the walk (tools/camwalk.py), then the report
+    tools/camera.py walk --port black --only home,status
+    tools/camera.py walk --port sim                 # the same walk between two simulators, no camera (the tool's own check)
+    tools/uitest.py --port black --camera           # a UI test run: every new screen its tests reach is photographed
+    tools/camera.py replay DIR [NAME ...]           # a saved run's screens again in the simulator: pictures, no radio
+    tools/camera.py redraw --port black "MENU"      # a key's redraw in short exposures: when it starts and ends, tearing
+    tools/camera.py report DIR                      # the report again from a run's folder
+
+For each screen: the keys go to the radio and to a simulator started on the radio's own flash (tools/twin.py); the
+radio's readback becomes the simulator's world (battery, signals, GPS, clock); the panel is photographed; the readback
+is taken again, and what changed meanwhile is masked as moving; the simulator's picture is drawn as the camera would
+see it and compared with the photo (tools/camlook.py). Two things are reported apart: `drawn`, where the radio says it
+drew something else than the simulator (its own list of texts and fills, LINK-19.5: a state the simulator doesn't have),
+and `panel`, where the picture differs though the lists agree (stale pixels, colours, a drawing fault).
+
+A screen is `match` only when its photo was compared and nothing differed. `skipped` says why it wasn't compared.
+
+The camera is a Logitech C920 on the Xeon (FERRITE_CAMERA=user@host:/dev/videoN). Only the panel's rectangle
+(CROP) ever leaves ffmpeg there: whatever else is in the frame is never written, sent or shown.
+
+Results: bench-results/<time>_camera_<build>/: report.html, results.json, shots/, and replay/ (the flash image, the keys
+and the readbacks: not for publishing, it holds the radio's own settings and messages).
+"""
+import argparse
+import base64
+import datetime
+import html
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import camlook  # noqa: E402
+import ferrite_link as fl  # noqa: E402
+import twin  # noqa: E402
+
+FERRITE = os.path.dirname(HERE)
+ROOT = os.path.dirname(FERRITE)
+RESULTS = os.path.join(ROOT, "bench-results")
+CAMERA = os.environ.get("FERRITE_CAMERA", "infamy@192.168.7.162:/dev/video0")
+CAL = os.path.expanduser("~/.config/ferrite/camera.json")
+# The panel's rectangle in the 1920 x 1080 frame (w, h, x, y), with a few pixels of the bezel round it.
+CROP = (592, 696, 636, 24)
+# The panel's corners in that rectangle as first measured (Dec 23, 2026): where `calibrate` starts looking.
+QUAD = [[56.3, 12.96], [557.1, 20.6], [576.1, 681.1], [13.2, 672.4]]
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+# ---- The camera ----
+
+class Camera:
+    """The panel's rectangle of the camera's picture, streamed: `shot()` the mean of the next whole frames."""
+
+    def __init__(self, where=CAMERA, exposure=333, gain=40, focus=65):
+        self.host, _, self.dev = where.rpartition(":")
+        self.focus, self.gain = focus, gain
+        self.ctl = ["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=auto", "-o", "ControlPersist=60",
+                    "-o", "ControlPath=~/.ssh/ferrite-cam-%C", self.host]
+        self.set_exposure(exposure)
+        w, h, x, y = CROP
+        cmd = (f"exec ffmpeg -nostdin -loglevel error -f v4l2 -input_format mjpeg -video_size 1920x1080 -framerate 30 "
+               f"-i {self.dev} -vf crop={w}:{h}:{x}:{y} -c:v mjpeg -q:v 2 -f image2pipe -")
+        self.proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", self.host, cmd], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL)
+        self.frames, self.cond, self.dead = [], threading.Condition(), False
+        threading.Thread(target=self._read, daemon=True).start()
+        self.shot(after=time.time() + 1.5)  # the first frames come before the controls take
+
+    def _v4l2(self, **kw):
+        args = ",".join(f"{k}={v}" for k, v in kw.items())
+        r = subprocess.run(self.ctl + [f"v4l2-ctl -d {self.dev} -c {args}"], capture_output=True, text=True, timeout=20)
+        if r.returncode:
+            raise OSError(f"camera: {r.stderr.strip() or 'no answer'}")
+
+    def set_exposure(self, exposure):
+        """In the camera's 0.1 ms steps; at 30 frames a second it takes no more than 333. Everything automatic off, the white balance too (its drift would read as
+        a colour difference)."""
+        self._v4l2(focus_automatic_continuous=0, auto_exposure=1, white_balance_automatic=0)
+        self._v4l2(focus_absolute=self.focus, exposure_time_absolute=exposure, gain=self.gain, white_balance_temperature=5000)
+        self.exposure = exposure
+
+    def _read(self):
+        buf = b""
+        while True:
+            b = self.proc.stdout.read1(1 << 16)
+            if not b:
+                break
+            buf += b
+            while True:
+                end = buf.find(b"\xff\xd9")
+                if end < 0:
+                    break
+                jpg, buf = buf[buf.find(b"\xff\xd8"):end + 2], buf[end + 2:]
+                with self.cond:
+                    self.frames.append((time.time(), jpg))
+                    del self.frames[:-240]
+                    self.cond.notify_all()
+        with self.cond:
+            self.dead = True
+            self.cond.notify_all()
+
+    def lag(self):
+        """How long after a change a frame that shows only what came after it arrives: its whole exposure, one frame
+        waiting in the driver, the way here."""
+        return max(self.exposure / 10000, 1 / 30) * 2 + 0.12
+
+    def since(self, t, n):
+        """The first `n` frames received after `t`."""
+        end = time.time() + 6 + n * self.exposure / 5000
+        with self.cond:
+            while True:
+                got = [f for f in self.frames if f[0] > t]
+                if len(got) >= n:
+                    return got[:n]
+                if self.dead or time.time() > end:
+                    raise OSError("the camera stopped")
+                self.cond.wait(0.5)
+
+    @staticmethod
+    def pixels(jpg):
+        return np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB")).astype(float)
+
+    def shot(self, after=None, n=6):
+        """The panel's rectangle as it is from now on (or from `after`): the mean of `n` frames."""
+        t = (after or time.time()) + self.lag()
+        return np.mean([self.pixels(j) for _, j in self.since(t, n)], axis=0)
+
+    def close(self):
+        self.proc.kill()
+        self.proc.wait()
+
+
+class NoCamera:
+    """The tool's own check (--port sim): the second simulator's picture instead of a photo."""
+    exposure = 0
+
+    def close(self):
+        pass
+
+
+# ---- The readbacks ----
+
+# Numbers that move by themselves and aren't on the screen: left out when two readbacks are compared.
+QUIET = re.compile(r" (?:frame|ago|mcu|switches|held_us|why|cpu|cpu24|cpu120|at24)=\S+")
+
+
+def plain(text, texts=False):
+    """A readback's lines to compare: the screen's own, without the counters; `texts`: only what was drawn (`t`)."""
+    out = []
+    for ln in text.splitlines():
+        kind = ln.split(" ", 1)[0]
+        if kind in ("audio", "decode", "restart") or (kind == "t") != texts:
+            continue
+        out.append(QUIET.sub("", ln))
+    return out
+
+
+class Booth:
+    """The radio, the simulator beside it and the camera: `shoot` compares the screen shown now."""
+
+    def __init__(self, r, sim_exe, camera, cal, out, log=say, port_sim=None):
+        self.r, self.exe, self.cam, self.cal, self.out, self.log = r, sim_exe, camera, cal, out, log
+        self.port_sim = port_sim  # the simulator standing in for the radio (its panel instead of photos)
+        self.quad = cal and cal["quad"]
+        self.look = cal and camlook.Look(**cal["look"])
+        self.results, self.steps, self.base, self.pairs = [], [], [], []
+        os.makedirs(os.path.join(out, "shots"), exist_ok=True)
+        self.flash = twin.read_flash(r, log=log)
+        self.sim = None
+        self.fresh_sim()
+
+    # -- both radios --
+    def fresh_sim(self):
+        """The simulator started again on the radio's flash as it is now."""
+        if self.sim:
+            self.sim.close()
+        self.sim = twin.Sim(self.exe, self.flash)
+        self.world()
+
+    def resync(self):
+        """After the two went apart: the radio's flash read again (what changed), a new simulator on it."""
+        self.flash = twin.read_flash(self.r, self.flash)
+        self.steps = []
+        self.fresh_sim()
+
+    def both(self, f):
+        """`f(radio)` on the radio and on the simulator at once; the radio's answer. The simulator's refusals are kept
+        for the shot's report."""
+        def other():
+            try:
+                f(self.sim.r)
+            except (fl.RadioError, OSError, TimeoutError) as e:
+                self.behind = f"{type(e).__name__}: {e}"
+        t = threading.Thread(target=other)
+        t.start()
+        try:
+            return f(self.r)
+        finally:
+            t.join()
+
+    behind = None
+
+    def keys(self, seq, long=False):
+        self.steps.append(["long" if long else "keys", seq])
+        self.both(lambda r: r.keys(seq, long=long))
+
+    def knob(self, n):
+        self.steps.append(["knob", n])
+        self.both(lambda r: r.knob(n))
+
+    def cmd(self, line):
+        self.steps.append(["cmd", line])
+        return self.both(lambda r: r.cmd(line))
+
+    def home(self):
+        self.keys("BACK:long")
+        self.steps = [s for s in self.steps if s[0] == "cmd"]  # settings and slots stay as set
+
+    def world(self, text=None):
+        """The radio's readback as the simulator's world. Returns the text."""
+        text = text or self.r.ui_text() + self.r.ui_text(4)
+        self.sim.world(text)
+        t = twin.radio_clock(self.r)
+        if t:
+            self.sim.clock(t)
+        self.clock = t
+        return text
+
+    def settle(self, timeout=1.5):
+        """The radio's readback once two in a row agree on the screen."""
+        end, was = time.time() + timeout, None
+        while True:
+            now = self.r.ui_text()
+            if plain(now) == was or time.time() > end:
+                return now
+            was = plain(now)
+            time.sleep(0.03)
+
+    # -- one screen --
+    def shoot(self, name, what="", masks=(), tries=2):
+        """The screen the radio shows now against the simulator's. Tried again when it differed (a value that moved
+        between the readbacks and the photo); the last try counts."""
+        for k in range(tries):
+            res = self._shoot(name, what, masks)
+            if res["result"] != "differ":
+                break
+        res["tries"] = k + 1
+        self.results.append(res)
+        self.log(f"  [{res['result']:7s}] {name}" + (f": {res['why']}" if res.get("why") else ""))
+        return res
+
+    def _shoot(self, name, what, masks):
+        res = dict(name=name, what=what, steps=list(self.steps), at=time.time(), why="")
+        first = self.settle()
+        m = re.match(r'screen (\S+) "([^"]*)"(?: title="([^"]*)")?', first)
+        res["screen"], res["title"] = (m.group(1), m.group(3) or m.group(2)) if m else ("?", "")
+        if " dark=1" in first:
+            return dict(res, result="skipped", why="the radio's screen is dark")
+        w1 = self.world(first + self.r.ui_text(4))
+        res["world"], res["clock"] = w1, self.clock
+        time.sleep(0.15)
+        t0 = time.time()
+        a = self.sim.frame()
+        photo = None if self.port_sim else self.cam.shot(after=t0)
+        if self.port_sim:
+            seen_px, _ = self.port_sim.frame()
+        drawn, drawn_sim = self.r.ui_text(3), self.sim.r.ui_text(3)
+        second = self.r.ui_text()
+        self.world(second + self.r.ui_text(4))
+        time.sleep(0.15)
+        b = self.sim.frame()
+        want, want2 = camlook.rgb565(a[0]), camlook.rgb565(b[0])
+        sim_ui = self.sim.r.ui_text()
+        mine, theirs = plain(sim_ui), plain(second)
+        res["said"] = diff_lines(theirs, mine)
+        res["drawn"] = diff_lines(plain(drawn, True), plain(drawn_sim, True))
+        res["behind"], self.behind = self.behind, None
+        if not mine or not theirs or mine[0] != theirs[0]:
+            res.update(result="skipped", why=f"the simulator is on another screen ({mine[0] if mine else 'none'})")
+            return self._pictures(res, want, photo, None, None)
+        # what moved while the photo was taken: between the simulator's pictures of the two readbacks
+        moving = np.abs(want - want2).max(-1) > 8
+        masks = [dict(m) for m in masks]
+        for _, box in camlook.clumps(camlook.blur(moving.astype(float), 1.5) > 0.05):
+            masks.append(dict(box=box, why="moved while it was photographed"))
+        if self.port_sim:
+            panel, seen, noise = camlook.rgb565(seen_px), want, 0.5
+        else:
+            dx, dy = camlook.nudge(photo, self.quad, want)
+            panel, seen, noise = camlook.warp(photo, self.quad, dx, dy), self.look.draw(want), self.look.noise
+            res["nudge"] = [dx, dy]
+        self.pairs.append((res, panel.astype(np.float32), want.astype(np.float32), masks))
+        self._judge(res, camlook.compare(panel, seen, noise, masks))
+        return self._pictures(res, want, panel, seen, self.heat)
+
+    def _judge(self, res, c):
+        self.heat = c["heat"]
+        res["clumps"] = [dict(px=n, box=b) for n, b in c["clumps"]]
+        res["masked"] = [dict(px=n, box=b, why=y) for n, b, y in c["masked"]]
+        res["heat"] = round(float(c["heat"].max()), 1)
+        res["result"] = "match" if c["ok"] else "differ"
+        if not c["ok"]:
+            res["kind"] = "drawn" if res["drawn"] or res["said"] else "panel"
+            n, box = c["clumps"][0]
+            res["why"] = f"{res['kind']}: {len(c['clumps'])} places, the largest {n} px at {tuple(int(v) for v in box)}"
+        else:
+            res.pop("kind", None)
+            # the lists differ though the pictures don't: said, never passed over
+            res["why"] = "same picture, other list: " + res["drawn"][0][:90] if res["drawn"] else ""
+
+    def refit(self):
+        """The camera's look fitted again on every screen of the run, and each judged again by it: colours no
+        calibration screen had are in now. A fault on some screens can't bend it (pixels that don't fit count less),
+        and a panel whose channels are swapped fails outright (Look.straight)."""
+        pairs = [p for p in self.pairs if p[0] in self.results]
+        if self.port_sim or len(pairs) < 20:
+            return
+        noise = self.look.noise
+        self.look = camlook.Look().fit([(p, w) for _, p, w, _ in pairs], most=240 * len(pairs) + 24000)
+        self.look.noise = noise
+        self.log(f"the camera's look over {len(pairs)} screens: left {self.look.left:.1f} levels, blur {self.look.blur_px}")
+        for res, panel, want, masks in pairs:
+            was, seen = res["result"], self.look.draw(want)
+            self._judge(res, camlook.compare(panel, seen, noise, masks))
+            self._pictures(res, want, panel, seen, self.heat)
+            if res["result"] != was:
+                self.log(f"  [{res['result']:7s}] {res['name']} (was {was}){': ' + res['why'] if res['why'] else ''}")
+
+    def _pictures(self, res, want, panel, seen, heat):
+        base = re.sub(r"[^A-Za-z0-9._-]+", "-", res["name"])
+        path = os.path.join(self.out, "shots", base)
+        save(want, path + ".sim.png")
+        if panel is not None and panel.shape[:2] == (camlook.H, camlook.W):
+            save(panel, path + ".photo.png")
+        if seen is not None:
+            save(seen, path + ".seen.png")
+        if heat is not None:
+            save(np.repeat(np.clip(heat * 6, 0, 255)[..., None], 3, -1), path + ".diff.png")
+        res["files"] = base
+        return res
+
+    def finish(self, info):
+        """results.json, the report and the replay folder."""
+        self.refit()
+        if self.look is not None:
+            info = dict(info, straight=self.look.straight(), look_left=getattr(self.look, "left", None))
+        slim = [{k: v for k, v in r.items() if k not in ("world",)} for r in self.results]
+        with open(os.path.join(self.out, "results.json"), "w") as f:
+            json.dump(dict(info, counts=counts(self.results), screens=slim), f, indent=1, default=float)
+        twin.save(os.path.join(self.out, "replay"), self.flash, dict(info, base=self.base),
+                  [dict(name=r["name"], steps=r["steps"], world=r.get("world", ""), clock=r.get("clock")) for r in self.results])
+        return report(self.out)
+
+    def close(self):
+        if self.sim:
+            self.sim.close()
+        self.cam.close()
+
+
+def diff_lines(theirs, mine, most=8):
+    """What the radio said and the simulator didn't (`radio ...`), and the other way round (`sim ...`)."""
+    a, b = set(theirs), set(mine)
+    out = [f"radio {x}" for x in theirs if x not in b] + [f"sim   {x}" for x in mine if x not in a]
+    return out[:most]
+
+
+def counts(results):
+    c = {k: sum(1 for r in results if r["result"] == k) for k in ("match", "differ", "skipped")}
+    c["compared"] = c["match"] + c["differ"]
+    c["masked"] = sum(1 for r in results if r.get("masked"))
+    return c
+
+
+def counts_line(c):
+    return (f"camera: {c['compared']} screens compared, {c['match']} match, {c['differ']} differ, {c['skipped']} skipped"
+            + (f"; {c['masked']} with masked places" if c["masked"] else ""))
+
+
+def save(img, path):
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(path)
+
+
+# ---- Calibration ----
+
+CAL_SCREENS = ("BACK:long", "MENU", "BACK:long MENU 0", "BACK:long MENU 0 7", "BACK:long HASH")
+
+
+def calibrate(booth, log=say):
+    """The exposure, the panel's corners and the camera's look, from a few screens; needs only a radio and simulator
+    that show the same thing. Returns the calibration (saved by the caller)."""
+    cam = booth.cam
+    booth.home()
+    time.sleep(0.5)
+    booth.world(booth.settle())
+    want = camlook.rgb565(booth.sim.frame()[0])
+    quad = booth.quad or QUAD
+    # the exposure: the brightest text just under the camera's limit
+    for _ in range(6):
+        top = float(np.percentile(camlook.warp(cam.shot(), quad, over=1).max(-1), 99.7))
+        log(f"  exposure {cam.exposure}, gain {cam.gain}: the brightest {top:.0f}")
+        if 205 <= top <= 240:
+            break
+        by = 1.6 if top < 120 else 0.6 if top > 252 else (222 / top) ** 2
+        if by > 1 and cam.exposure >= 333 or by < 1 and cam.gain > 40:
+            cam.gain = int(min(160, max(40, cam.gain * by)))
+            cam.set_exposure(333)
+        else:
+            cam.set_exposure(int(min(333, max(80, cam.exposure * by))))
+        time.sleep(0.5)
+    quad, s = camlook.fit_quad(cam.shot(n=8), quad, want, log)
+    log(f"  the panel's corners: {[[round(v, 1) for v in c] for c in quad]}, {s:.3f}")
+    if s < 0.8:
+        raise SystemExit(f"the panel isn't where it was, or shows something else (the pictures agree by {s:.2f} only)")
+    pairs, noise = [], []
+    for k in CAL_SCREENS:
+        booth.keys(k)
+        time.sleep(0.4)
+        booth.world(booth.settle())
+        time.sleep(0.15)
+        want = camlook.rgb565(booth.sim.frame()[0])
+        one, two = cam.shot(), cam.shot()
+        at = camlook.nudge(one, quad, want)
+        p, q = camlook.warp(one, quad, *at), camlook.warp(two, quad, *at)
+        noise.append(np.abs(p - q).mean() * 1.2533)
+        pairs.append((p, want))
+    booth.home()
+    look = camlook.Look().fit(pairs)
+    look.noise = float(max(1.0, np.mean(noise)))
+    log(f"  the look: blur {look.blur_px} px, left {look.left:.1f} levels, noise {look.noise:.1f}")
+    booth.quad, booth.look = quad, look
+    return dict(quad=quad, look=look.dump(), exposure=cam.exposure, focus=cam.focus, gain=cam.gain, crop=CROP,
+                at=datetime.datetime.now().isoformat(timespec="seconds"), score=s, left=look.left)
+
+
+# ---- The report ----
+
+def picture(path, wide=240):
+    if not os.path.exists(path):
+        return "<td class=none>none</td>"
+    im = Image.open(path).convert("RGB")
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=88)
+    return f"<td><img width={wide} src='data:image/jpeg;base64,{base64.b64encode(b.getvalue()).decode()}'></td>"
+
+
+CSS = """body{font:14px system-ui;margin:24px;background:#f6f6f4;color:#222}h1{font-size:22px}h2{font-size:16px;margin:28px 0 6px}
+table{border-spacing:8px 0}td{vertical-align:top}img{display:block;image-rendering:auto;border:1px solid #999}
+.s{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 14px;margin:12px 0}.match{color:#0a6b2d}.differ{color:#b00020}
+.skipped{color:#8a5a00}pre{white-space:pre-wrap;font-size:11px;margin:6px 0}small{color:#666}th{font-weight:500;text-align:left;font-size:12px}
+.none{width:240px;color:#999}@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#ddd}.s{background:#262626;border-color:#444}
+.match{color:#6fd08c}.differ{color:#ff8a8a}.skipped{color:#e5b35c}small{color:#aaa}}"""
+
+
+def report(folder):
+    """report.html from the folder's results.json: the differences first, then the skipped, then the matches."""
+    with open(os.path.join(folder, "results.json")) as f:
+        d = json.load(f)
+    e, c = html.escape, d["counts"]
+    order = {"differ": 0, "skipped": 1, "match": 2}
+    out = [f"<!doctype html><html lang=en-CA><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Radio "
+           f"and simulator, by camera</title><style>{CSS}</style><h1>The radio's screen and the simulator's</h1>",
+           f"<p><b>{e(counts_line(c))}</b><br>{e(d.get('label', ''))} · {e(d.get('started', ''))}</p>"]
+    if d.get("straight") is False:
+        out.append("<p class=differ><b>The camera's fit has the colours crossed: the panel may have red and blue swapped.</b></p>")
+    if d.get("not_covered"):
+        out.append("<h2>Not covered</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in d["not_covered"]) + "</ul>")
+    for r in sorted(d["screens"], key=lambda r: order[r["result"]]):
+        p = os.path.join(folder, "shots", r.get("files", "none"))
+        notes = [f"masked: {m['why']} at {tuple(m['box'])}" for m in r.get("masked", [])]
+        notes += [f"drawn: {x}" for x in r.get("drawn", [])] + [f"said: {x}" for x in r.get("said", [])]
+        keys = " ".join(str(s[1]) for s in r["steps"])
+        out.append(f"<div class=s><b class={r['result']}>{r['result']}</b> <b>{e(r['name'])}</b> <small>{e(r['screen'])} · {e(keys)}</small>"
+                   + (f"<br>{e(r['why'])}" if r.get("why") else "")
+                   + "<table><tr><th>photo<th>simulator<th>simulator as the camera sees it<th>difference</tr><tr>"
+                   + "".join(picture(f"{p}.{k}.png") for k in ("photo", "sim", "seen", "diff")) + "</tr></table>"
+                   + (f"<pre>{e(chr(10).join(notes))}</pre>" if notes else "") + "</div>")
+    path = os.path.join(folder, "report.html")
+    with open(path, "w") as f:
+        f.write("".join(out))
+    return path
+
+
+# ---- The commands ----
+
+def sim_exe(radio):
+    """The simulator this build is compared with: with the bench features when the radio's build has them."""
+    import uitest
+    return uitest.build_sim(radio)
+
+
+def flavour(r):
+    return "rt950xl" if fl.hello_flavour(fl.text(r.hello[3:])[1]) == "xl" else "rt950"
+
+
+class Rig:
+    """Everything a run needs, from the port: the radio (or a simulator standing in), the camera, the booth."""
+
+    def __init__(self, a, out=None):
+        self.stand_in = None
+        if a.port == "sim":
+            exe = sim_exe(a.radio)
+            self.stand_in = twin.Sim(exe, open(a.flash, "rb").read() if a.flash else sample_flash(exe))
+            self.r, self.port = self.stand_in.r, "a simulator"
+            self.stand_in.clock(int(time.time()))
+        else:
+            import uitest
+            self.port = fl.resolve_port(a.port)
+            self.r = uitest.Radio(self.port)
+        self.radio = flavour(self.r)
+        info = self.r.link.ok(fl.INFO)
+        self.info = dict(label=f"{'Ferrite XL ' if self.radio == 'rt950xl' else 'Ferrite '}{fl.text(info)[0]} {self.r.build}, "
+                               f"{'the radio' if not self.stand_in else 'a simulator standing in'}", radio=self.radio,
+                         build=self.r.build, started=datetime.datetime.now().isoformat(timespec="seconds"))
+        cal = None
+        if self.stand_in is None and os.path.exists(CAL):
+            with open(CAL) as f:
+                cal = json.load(f)
+        self.out = out or os.path.join(RESULTS, f"{datetime.datetime.now():%Y%m%d-%H%M%S}_camera_{self.radio}_{self.r.build}".replace("+", "-"))
+        cam = NoCamera() if self.stand_in else Camera(exposure=cal["exposure"], gain=cal["gain"]) if cal else Camera()
+        self.booth = Booth(self.r, sim_exe(self.radio), cam, cal, self.out, port_sim=self.stand_in)
+
+    def close(self):
+        self.booth.close()
+        if self.stand_in:
+            self.stand_in.close()
+        else:
+            self.r.close()
+
+
+def sample_flash(exe):
+    """The flash of a simulator on its sample data, read over the link (what stands in for a radio's)."""
+    import uitest
+    port = uitest.free_port()
+    p = subprocess.Popen([exe, "--term-headless", "600", "--term-tcp", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(3)
+        with fl.Radio(f"tcp:127.0.0.1:{port}") as r:
+            return twin.read_flash(r)
+    finally:
+        p.terminate()
+        p.wait()
+
+
+def replay(folder, names=(), out=None, log=say):
+    """A saved run's screens in the simulator, from its flash, keys and readbacks: {name: picture}."""
+    flash, d = twin.load(folder)
+    out = out or os.path.join(folder, "pictures")
+    os.makedirs(out, exist_ok=True)
+    exe, got = sim_exe(d.get("radio", "rt950")), {}
+    with twin.Sim(exe, flash) as s:
+        for sc in d["screens"]:
+            if names and sc["name"] not in names:
+                continue
+            s.r.press("BACK", long=True)
+            for how, what in sc["steps"]:
+                if how == "cmd":
+                    s.r.cmd(what)
+                elif how == "knob":
+                    s.r.knob(what)
+                else:
+                    s.r.keys(what, long=how == "long")
+            if sc.get("world"):
+                s.world(sc["world"])
+            if sc.get("clock"):
+                s.clock(sc["clock"])
+            time.sleep(0.3)
+            got[sc["name"]] = camlook.rgb565(s.frame()[0])
+            path = os.path.join(out, re.sub(r"[^A-Za-z0-9._-]+", "-", sc["name"]) + ".png")
+            save(got[sc["name"]], path)
+            log(path)
+    missing = set(names) - set(got)
+    if missing:
+        raise SystemExit(f"not in {folder}: {', '.join(sorted(missing))}")
+    return got
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["calibrate", "walk", "replay", "redraw", "report"])
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--port", help="the radio: a cable, a name from radios.toml, or `sim`: a simulator stands in (no camera)")
+    ap.add_argument("--radio", default="rt950", choices=["rt950", "rt950xl"], help="--port sim: which one")
+    ap.add_argument("--flash", help="--port sim: its flash image (default: the sample data)")
+    ap.add_argument("--only", help="walk: names with one of these (comma list)")
+    ap.add_argument("--out", help="the results folder")
+    a = ap.parse_args(argv)
+    if a.what == "report":
+        say(report(a.args[0]))
+        return 0
+    if a.what == "replay":
+        replay(a.args[0], a.args[1:], a.out)
+        return 0
+    rig = Rig(a, a.out)
+    try:
+        if a.what == "calibrate" or a.what == "walk" and not rig.stand_in and rig.booth.look is None:
+            cal = calibrate(rig.booth)
+            os.makedirs(os.path.dirname(CAL), exist_ok=True)
+            with open(CAL, "w") as f:
+                json.dump(cal, f)
+            say(f"calibration: {CAL}")
+        if a.what == "calibrate":
+            return 0
+        if a.what == "redraw":
+            import camwalk
+            return camwalk.redraw(rig.booth, a.args)
+        import camwalk
+        camwalk.walk(rig.booth, [x for x in (a.only or "").split(",") if x])
+        page = rig.booth.finish(dict(rig.info, not_covered=camwalk.NOT_COVERED))
+        c = counts(rig.booth.results)
+        say(counts_line(c))
+        say(page)
+        return 0 if c["compared"] and not c["differ"] and not c["skipped"] else 1
+    finally:
+        rig.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

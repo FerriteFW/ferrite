@@ -1,0 +1,268 @@
+//! A simulator standing beside a real radio (`--twin`, tools/camera.py): the radio's flash image, the same keys, and
+//! what the radio says about its world in place of the fake radio's. The world comes as the radio's own readback
+//! ([`ferrite_app::uistate`]: `ui`, and `ui radio`, LINK-19.6), so nothing here needs a format of its own and a saved
+//! readback replays the same screen later: the battery, GPS, temperature, MCU clock, chips and restart lines, and
+//! each card's signal and squelch.
+//!
+//! What the readback doesn't say stays the simulator's: the band scope's levels, the microphone's level, a scan's
+//! position at a moment.
+
+use ferrite_core::msg::{CalFault, CalState, Device, GpsState, LiveAll};
+use ferrite_ui::widgets as w;
+
+/// One line's words: `key=value` pairs, quotes taken off.
+struct Words<'a>(&'a str);
+
+impl<'a> Words<'a> {
+    fn get(&self, key: &str) -> Option<&'a str> {
+        let mut rest = self.0;
+        // skip quoted text while looking for ` key=`
+        let mut quoted = false;
+        let b = rest.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'\\' if quoted => i += 1,
+                b'"' => quoted = !quoted,
+                b' ' if !quoted && rest[i + 1..].starts_with(key) && rest[i + 1 + key.len()..].starts_with('=') => {
+                    rest = &rest[i + 2 + key.len()..];
+                    return Some(match rest.strip_prefix('"') {
+                        Some(q) => &q[..q.find('"').unwrap_or(q.len())],
+                        None => rest.split(' ').next().unwrap_or(""),
+                    });
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
+
+    fn num<T: TryFrom<i64>>(&self, key: &str) -> Option<T> {
+        let v = self.get(key)?;
+        let n = match v.strip_prefix("0x") {
+            Some(h) => i64::from_str_radix(h, 16).ok()?,
+            None => v.parse().ok()?,
+        };
+        T::try_from(n).ok()
+    }
+
+    fn flag(&self, key: &str, out: &mut bool) {
+        if let Some(n) = self.num::<i64>(key) {
+            *out = n != 0;
+        }
+    }
+
+    fn put<T: TryFrom<i64>>(&self, key: &str, out: &mut T) {
+        if let Some(n) = self.num(key) {
+            *out = n;
+        }
+    }
+
+    fn one_of(&self, key: &str, words: &str) -> Option<usize> {
+        let v = self.get(key)?;
+        words.split(' ').position(|w| w == v)
+    }
+}
+
+/// One slot as the radio's card said it: the level (dBm) and whether it receives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Heard {
+    pub rssi: i16,
+    pub open: bool,
+}
+
+/// The radio's world, as its readback said it.
+#[derive(Clone, Debug, Default)]
+pub struct Twin {
+    /// The readback's lines about the device, applied over the simulator's own at every step.
+    lines: Vec<String>,
+    pub slots: [Option<Heard>; 3],
+    pub dry: bool,
+}
+
+/// The level a card's reading stands for: the readback says the meter's segments and the S-units (or dBm), so any
+/// level giving both draws the same card.
+pub fn level(meter: u8, s: &str) -> Option<i16> {
+    (-140..=20).find(|&d| w::meter_level(d) == meter && (w::s_text(d).as_bytes() == s.as_bytes() || w::dbm_text(d).as_bytes() == s.as_bytes()))
+}
+
+impl Twin {
+    /// The world from a readback: `ui`'s text, `ui radio`'s, or both. Lines it doesn't know are left alone; what an
+    /// earlier readback said and this one doesn't stays.
+    pub fn read(&mut self, text: &str) {
+        for line in text.lines() {
+            let (kind, _) = line.split_once(' ').unwrap_or((line, ""));
+            let words = Words(line);
+            match kind {
+                "card" => {
+                    let Some(i) = line.as_bytes().get(5).and_then(|c| (*c).checked_sub(b'A')).filter(|i| *i < 3) else { continue };
+                    let (Some(m), Some(s)) = (words.num::<u8>("meter"), words.get("s")) else { continue };
+                    if let Some(rssi) = level(m, s) {
+                        self.slots[i as usize] = Some(Heard { rssi, open: words.num::<u8>("rx") == Some(1) });
+                    }
+                }
+                "firmware" | "mcu" | "flash" | "cal" | "chips" | "power" | "gps" | "restart" | "bar" => {
+                    if kind == "bar" || kind == "firmware" {
+                        words.flag("dry", &mut self.dry);
+                    }
+                    self.lines.retain(|l| l.split(' ').next() != Some(kind));
+                    self.lines.push(line.into());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The radio's world over the simulator's device.
+    pub fn device(&self, d: &mut Device) {
+        for line in &self.lines {
+            let l = Words(line);
+            let t = &mut d.selftest;
+            match line.split(' ').next().unwrap_or("") {
+                "firmware" => {
+                    l.flag("tx", &mut d.tx_built);
+                    l.flag("bench", &mut d.bench);
+                }
+                "mcu" => {
+                    l.put("idcode", &mut t.idcode);
+                    l.flag("ok", &mut t.mcu_ok);
+                    l.put("mhz", &mut d.mcu.mhz);
+                    if let Some(c) = l.num("temp") {
+                        d.mcu_temp = Some(c);
+                    }
+                    l.put("stack_free", &mut d.stack_free);
+                    l.put("ram_statics", &mut d.ram_statics);
+                    l.put("decoder_gap", &mut d.decoder_gap_ms);
+                    if let Some(u) = l.get("uid").and_then(uid) {
+                        t.uid = u;
+                    }
+                }
+                "flash" => {
+                    l.put("id", &mut t.flash_id);
+                    l.put("mb", &mut t.flash_mb);
+                }
+                "cal" => {
+                    use {CalFault as F, CalState as C};
+                    if let Some(i) = l.one_of("state", "unknown ok blank invalid crc_mismatch") {
+                        t.cal = [C::Unknown, C::Ok, C::Blank, C::Invalid, C::CrcMismatch][i];
+                    }
+                    if let Some(i) = l.one_of("fault", "none pa_curve level_order windows trim tone_gain unchecked") {
+                        t.cal_fault = [F::None, F::PaCurve, F::LevelOrder, F::Windows, F::Trim, F::ToneGain, F::Unchecked][i];
+                    }
+                    if let Some(at) = l.get("at") {
+                        for (o, v) in t.cal_at.iter_mut().zip(at.split(',')) {
+                            *o = v.parse().unwrap_or(0);
+                        }
+                    }
+                    l.put("battery_trim", &mut t.battery_trim);
+                }
+                "chips" => {
+                    l.put("bk4829", &mut t.chips);
+                    l.flag("si4732", &mut t.si4732);
+                    l.flag("ssb_patch", &mut t.ssb_patch);
+                    if let Some(r) = l.get("si_rev").and_then(|r| r.as_bytes().try_into().ok()) {
+                        t.si_rev = r;
+                    }
+                }
+                "power" => {
+                    l.put("mv", &mut d.battery_mv);
+                    l.put("pct", &mut d.battery_pct);
+                    l.flag("low", &mut d.battery_low);
+                    l.flag("cutoff", &mut d.battery_cutoff);
+                    l.flag("spkmic", &mut d.spkmic);
+                }
+                "gps" => {
+                    if let Some(i) = l.one_of("state", "off searching fix") {
+                        d.gps = [GpsState::Off, GpsState::Searching, GpsState::Fix][i];
+                    }
+                    l.put("sats", &mut d.sats);
+                    l.flag("bt", &mut d.bt);
+                    if l.num::<u8>("clock") == Some(0) {
+                        d.clock_min = None;
+                    }
+                }
+                "restart" => {
+                    d.restart[0] = match (l.get("after"), l.num::<u32>("pc")) {
+                        (Some("hang"), _) => 1,
+                        (Some("fault"), Some(pc)) => pc,
+                        _ => 0,
+                    };
+                    l.put("in_a_row", &mut d.restart[1]);
+                }
+                "bar" => {
+                    l.put("mcu", &mut d.mcu.mhz);
+                    l.put("switches", &mut d.mcu.switches);
+                    l.put("held_us", &mut d.mcu.held_us);
+                    l.put("why", &mut d.mcu.why);
+                    d.cpu_pct = l.num("cpu").or(d.cpu_pct);
+                    for (o, k) in d.cpu_speeds.iter_mut().zip(["cpu24", "cpu120", "at24"]) {
+                        *o = l.num(k).or(*o);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The radio's signals over the fake radio's.
+    pub fn live(&self, live: &mut LiveAll) {
+        for (s, h) in live.slots.iter_mut().zip(&self.slots) {
+            if let Some(h) = h {
+                (s.rssi, s.rssi_raw, s.squelch_open, s.carrier) = (h.rssi, h.rssi, h.open, h.open);
+            }
+        }
+    }
+}
+
+/// The unique ID's three words from its text ([`ferrite_core::uid::text`]).
+fn uid(s: &str) -> Option<[u32; 3]> {
+    let mut b = [0u8; 13]; // the last digit's padding runs past the 12 bytes
+    for (i, c) in s.bytes().take(20).enumerate() {
+        let v = ferrite_core::uid::DIGITS.iter().position(|&d| d == c)?;
+        for k in 0..5 {
+            let n = 5 * i + k;
+            b[n / 8] |= ((v >> (4 - k) & 1) as u8) << (7 - n % 8);
+        }
+    }
+    let word = |i: usize| u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+    let u = [word(0), word(1), word(2)];
+    (ferrite_core::uid::text(u).as_slice() == s.as_bytes()).then_some(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// LINK-19, LINK-19.6: a readback read into a device and a radio's live state says the same again: the values the
+    /// screens draw from, each through its own word.
+    #[test]
+    fn a_readback_sets_the_world() {
+        let id = [0x3F2A_91C0, 0x7D44_0E18, 0xA2B6_5C93];
+        let uid = ferrite_core::uid::text(id);
+        let mut t = Twin::default();
+        t.read(&format!(
+            "mcu idcode=0x70050347 ok=1 uid=\"{}\" mhz=24 temp=-3 stack_free=1200 ram_statics=9 decoder_gap=0\n\
+             cal state=invalid fault=windows at=1,2,0 battery_trim=-4\n\
+             power mv=7412 pct=41 low=1 cutoff=0 spkmic=0\ngps state=searching sats=4 clock=1 bt_on=1 bt=1\n\
+             card A active=1 head=\"VFO s=S9\" state=\"RX\" s=\"S7\" meter=13 rx=1 scan=0 kind=slot\n\
+             card B active=0 s=\"-121 dBm\" meter=1 rx=0 scan=0 kind=slot\n\
+             bar lock=0 dry=1 mcu=24 cpu=7 clock=14:32 utc=0 call=\"\"\n",
+            core::str::from_utf8(&uid).unwrap()
+        ));
+        let mut d = Device::default();
+        t.device(&mut d);
+        assert_eq!((d.selftest.uid, d.mcu_temp, d.stack_free), (id, Some(-3), 1200));
+        assert_eq!((d.selftest.cal, d.selftest.cal_fault, d.selftest.cal_at, d.selftest.battery_trim), (CalState::Invalid, CalFault::Windows, [1, 2, 0], -4));
+        assert_eq!((d.battery_mv, d.battery_pct, d.battery_low, d.gps, d.sats, d.bt), (7412, 41, true, GpsState::Searching, 4, true));
+        assert_eq!((d.cpu_pct, d.mcu.mhz, t.dry), (Some(7), 24, true));
+        let mut l = LiveAll::default();
+        t.live(&mut l);
+        assert_eq!((w::meter_level(l.slots[0].rssi), l.slots[0].squelch_open), (13, true));
+        assert_eq!((l.slots[1].rssi, l.slots[1].squelch_open), (-121, false));
+        // a later readback replaces what it says and leaves the rest
+        t.read("power mv=8000 pct=99 low=0 cutoff=0 spkmic=0");
+        t.device(&mut d);
+        assert_eq!((d.battery_pct, d.battery_low, d.sats), (99, false, 4));
+    }
+}

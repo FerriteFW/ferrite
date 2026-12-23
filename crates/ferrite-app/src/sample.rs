@@ -254,6 +254,8 @@ pub struct Sample {
     version: Cell<u32>,
     /// None: no fix (GPS searching).
     pub fix: Cell<Option<Fix>>,
+    /// No satellites in view ([`Sample::bare`]).
+    no_sky: Cell<bool>,
     /// Positions set or cleared since (`ChanWrite::PutPos`), over [`CHAN_POS`]; `no_positions` hides them all.
     pos_set: [Cell<Option<PosSet>>; 8],
     no_positions: Cell<bool>,
@@ -347,11 +349,35 @@ impl Sample {
             malformed: Cell::new((0, "")),
             version: Cell::new(1),
             fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false, phone_send: false })),
+            no_sky: Cell::new(false),
             call: Cell::new(Some(txt("VA7FER-9"))),
             pos_set: core::array::from_fn(|_| Cell::new(None)),
             no_positions: Cell::new(false),
             acars: crate::acars::AcarsLive::new(),
         }
+    }
+
+    /// Nothing of the sample: what a real radio's RAM holds just after power-on (nothing heard, sent or marked, no
+    /// fix), over a flash image read from it. The simulator that stands beside a real radio (`--twin`) uses it, so its
+    /// screens show the radio's data and none of the sample's.
+    pub fn bare() -> Self {
+        let mut s = Self::blank();
+        s.chans.iter().for_each(|c| c.set(None));
+        s.zones.set(0);
+        s.presets.iter().for_each(|p| p.set(None));
+        s.dtmf.iter().for_each(|d| d.set(None));
+        s.dtmf_names.iter().for_each(|d| d.set(Buf::new()));
+        s.events_cleared.set(true);
+        s.msgs_gone.set(true);
+        s.heard_cleared.set(true);
+        s.wp_gone.set(u32::MAX);
+        s.contacts.set([None; 12]);
+        s.skips_gone.set(u32::MAX);
+        s.fix.set(None);
+        s.call.set(None);
+        s.no_sky.set(true);
+        s.aprs.nothing_sent();
+        s
     }
 
     /// The simulators' KISS port: a frame from the client sent (`sent`) or one heard passed to it (APRS-17's
@@ -706,7 +732,7 @@ impl Data for Sample {
         self.fix.get()
     }
     fn sats(&self) -> u8 {
-        SATS.len() as u8
+        if self.no_sky.get() { 0 } else { SATS.len() as u8 }
     }
     fn sat(&self, i: u8) -> Option<Sat> {
         let &(prn, snr, used, beidou, elev, azim) = SATS.get(i as usize)?;

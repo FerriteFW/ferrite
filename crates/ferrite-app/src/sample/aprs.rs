@@ -89,6 +89,11 @@ pub(super) struct AprsSim {
 const ECHO_AFTER_S: u32 = 2;
 
 impl AprsSim {
+    /// None of the made-up beacons ([`super::Sample::bare`]).
+    pub fn nothing_sent(&mut self) {
+        self.sent = SentLog::new();
+    }
+
     pub fn new() -> Self {
         AprsSim {
             cfg: Cell::new(AprsCfg::DEFAULT),

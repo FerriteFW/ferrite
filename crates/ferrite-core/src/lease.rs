@@ -24,9 +24,10 @@ pub enum Held {
     Sat,
     /// ACARS (ACARS-11).
     Acars,
+    Rs41,
 }
 
-const HELD: [Held; 8] = [Held::Scope, Held::Counter, Held::Broadcast, Held::Hf, Held::Crossband, Held::ToneSearch, Held::Sat, Held::Acars];
+const HELD: [Held; 9] = [Held::Scope, Held::Counter, Held::Broadcast, Held::Hf, Held::Crossband, Held::ToneSearch, Held::Sat, Held::Acars, Held::Rs41];
 
 impl Held {
     /// The command that stops it, as the UI would send it.
@@ -40,6 +41,7 @@ impl Held {
             Held::ToneSearch => RadioCmd::ToneSearch { slot: 0, on: false },
             Held::Sat => RadioCmd::SatRx(0),
             Held::Acars => RadioCmd::AcarsRx(0),
+            Held::Rs41 => RadioCmd::Rs41Rx(0),
         }
     }
 }
@@ -48,7 +50,7 @@ impl Held {
 /// decision 115), so two can be held at once; one renewal covers both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lease {
-    held: u8,
+    held: u16,
     at: u32,
 }
 
@@ -92,6 +94,8 @@ impl Lease {
             RadioCmd::SatRx(_) => self.start(Held::Sat, now),
             RadioCmd::AcarsRx(0) => self.stop(Held::Acars),
             RadioCmd::AcarsRx(_) => self.start(Held::Acars, now),
+            RadioCmd::Rs41Rx(0) => self.stop(Held::Rs41),
+            RadioCmd::Rs41Rx(_) => self.start(Held::Rs41, now),
             // The input task's, not the UI's: no sign the UI is running.
             RadioCmd::Accessory(_) => {}
             _ => self.renew(now),
@@ -216,6 +220,9 @@ mod tests {
             RadioCmd::Hf { freq: 1, mode: 0, on: true },
             RadioCmd::Crossband(Some(XbCfg::DEFAULT)),
             RadioCmd::ToneSearch { slot: 0, on: true },
+            RadioCmd::SatRx(14_580_000),
+            RadioCmd::AcarsRx(13_155_000),
+            RadioCmd::Rs41Rx(40_300_000),
         ];
         for (h, c) in HELD.into_iter().zip(starts) {
             let mut l = Lease::new();

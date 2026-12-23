@@ -736,6 +736,7 @@ pub async fn task() {
     let mut decode = super::decode::Decode::new();
     let mut sstv = super::sstv::Sstv::new();
     let mut acars = super::acars::Acars::new();
+    let mut rs41 = super::rs41::Rs41::default();
     // MODE-6: the command taken from the App that the Radio task's channel had no room for; it goes first.
     let mut held: Option<RadioCmd> = None;
     // LINK-38: when the screen was last drawn, and whether input since wants it drawn now.
@@ -1175,6 +1176,7 @@ pub async fn task() {
             if house || acars.due(app, &live) {
                 acars.poll(app, store, &live);
             }
+            rs41.poll(app, &live);
         }
         sec!(2); // aprs, decode
         // PWR-26.1: a key just in raises the clock here, before its commands go: its beep, started by the Radio task

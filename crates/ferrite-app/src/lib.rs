@@ -618,6 +618,7 @@ pub struct App {
     pub(crate) link_frames: frames::Frames,
     /// Fox hunt (MENU 0 4 7): the level's history and its short window.
     pub(crate) fox: screens::fox::FoxState,
+    pub(crate) rs41: screens::rs41::Tracker,
 }
 
 /// Screens remembered for BACK: menu, group, item and one more.
@@ -756,6 +757,7 @@ impl App {
             card: screens::msgcard::Card::NONE,
             link_frames: frames::Frames::new(),
             fox: screens::fox::FoxState::default(),
+            rs41: screens::rs41::Tracker::default(),
         };
         app.region_steps(); // VFO-18: the region's step on 2 m and 1.25 m (saved slots bring their own)
         for s in 0..SLOTS as u8 {

@@ -395,8 +395,8 @@ fn keyed_remote_mode(app: &App, live: &LiveAll, l: &mut Line) {
     }
     kn(l, "remote", app.remote_keyed() as u32);
     use screens::activity::Mode;
-    const _: () = assert!(Mode::Acars as usize == 9);
-    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars", app.radio.mode as usize);
+    const _: () = assert!(Mode::Rs41 as usize == 10);
+    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars rs41", app.radio.mode as usize);
 }
 
 /// The compact status (LINK-19, `UI` what=2; the terminal's `ui status`): one short line for a slow link
@@ -819,6 +819,23 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         Screen::Sat(s) => sat_lines(app, &s, d),
         Screen::Sstv(s) => sstv_lines(app, cx, &s, d),
         Screen::Acars(a) => acars_lines(app, cx, &a, d),
+        Screen::Rs41(screen) => {
+            if let Some(l) = d.ln() {
+                l.push(b"rs41 freq=");
+                l.push(ferrite_ui::widgets::freq3(app.rs41.freq).as_bytes());
+                kn(l, "radio", (app.rs41_session(cx.live) != 0) as u32);
+                kn(l, "frames", app.rs41.frames);
+                kn(l, "scan", app.rs41.scanning() as u32);
+                kn(l, "ptu", screen.ptu as u32);
+                if let Some(f) = app.rs41.last {
+                    kq(l, "id", &f.id);
+                    kn(l, "frame", f.number as u32);
+                    kn(l, "fixed", f.corrected as u32);
+                    kn(l, "cal", f.weather.pages as u32);
+                    kn(l, "gps", f.position.is_some() as u32);
+                }
+            }
+        }
         Screen::Pin(p) => {
             // PIN-2, PIN-3: the heading, a star per digit typed (never the digits), the wait or attempts left
             if let Some(l) = d.ln() {
@@ -1595,6 +1612,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Tones(_) => "Tones",
         Screen::Sstv(_) => "Sstv",
         Screen::Acars(_) => "Acars",
+        Screen::Rs41(_) => "Rs41",
         Screen::Fox(_) => "Fox",
         Screen::Text(_) => "Text",
         Screen::Save(_) => "Save",

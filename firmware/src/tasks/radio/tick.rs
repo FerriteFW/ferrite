@@ -83,7 +83,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
+        if self.hf.is_some() || self.sat.is_some() || self.decoder_rx.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
             self.pager_park(); // DEC-23.1: the modem off while another mode has the chips
         }
         if self.hf.is_some() {
@@ -115,11 +115,11 @@ impl Radio {
             crate::restart::mark_radio(ferrite_core::hangmark::radio::SAT);
             return self.sat_tick().await;
         }
-        // ACARS-11: likewise ACARS, with the VHF chip while its screen is open.
-        if self.acars.is_some() {
+        // ACARS-11: ACARS or RS41 owns the receiver while its screen is open.
+        if self.decoder_rx.is_some() {
             self.unread(0); // SQL-21: ACARS reads no slot
             crate::restart::mark_radio(ferrite_core::hangmark::radio::ACARS);
-            return self.acars_tick().await;
+            return self.decoder_tick().await;
         }
         // The crossband repeater owns both chips while it runs (XB-13: no watch, scan or Battery Save); local PTT
         // holds it (XB-14), and that transmission runs as any other.

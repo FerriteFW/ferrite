@@ -41,6 +41,179 @@ fn menu0(t: &mut T, path: &[u8]) {
     }
 }
 
+#[test]
+fn rs41_tunes_only_while_open_and_discards_old_candidates() {
+    use ferrite_core::rs41::{Frame, Position};
+    let mut t = ready();
+    let mut fb = FrameBuffer::new();
+    tune(&mut t, 14_652_000);
+    menu0(&mut t, &[4, 9]);
+    if !ferrite_core::rs41::AVAILABLE {
+        assert_ne!(t.app.radio.mode, Mode::Rs41);
+        assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Rs41Rx(_))));
+        return;
+    }
+    assert!(matches!(t.app.screen(), Screen::Rs41(_)), "{:?}", t.app.screen());
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(40_300_000)));
+    assert_eq!(t.app.rs41_session(&t.live), 0);
+    t.live.mode = ModeLive::Rs41 { freq: 40_300_000, rssi: -101 };
+    t.wait(150);
+    let session = t.app.rs41_session(&t.live);
+    assert_ne!(session, 0);
+    let f = Frame {
+        id: *b"T1234567",
+        number: 65535,
+        position: Some(Position { lat: -347207712, lon: 1386927744, altitude: 12345, sats: 12 }),
+        corrected: 24,
+        weather: Default::default(),
+    };
+    t.app.rs41_heard(session, f);
+    t.app.rs41_heard(session, f);
+    assert_eq!(t.app.rs41.frames, 1);
+    t.render(&mut fb);
+    t.wait(1100);
+    t.app.rs41_heard(session, Frame { number: 0, position: None, ..f });
+    assert_eq!(t.app.rs41.frames, 2);
+    assert!(t.app.rs41.last.unwrap().position.is_none());
+    t.render(&mut fb);
+    t.tap(Key::Digit(4));
+    t.tap(Key::Exit);
+    assert_eq!(t.app.radio.mode, Mode::Rs41);
+    for d in [3, 9, 9, 9, 9, 9] {
+        t.tap(Key::Digit(d));
+    }
+    assert_eq!(t.app.rs41.freq, 40_300_000);
+    t.wait(3200);
+    for d in [4, 0, 2, 7, 5, 0] {
+        t.tap(Key::Digit(d));
+    }
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(40_275_000)));
+    assert_eq!(t.app.rs41_session(&t.live), 0);
+    assert_eq!(t.app.rs41.frames, 0);
+    t.live.mode = ModeLive::Rs41 { freq: 40_275_000, rssi: -98 };
+    assert_ne!(t.app.rs41_session(&t.live), session);
+    t.app.rs41_heard(session, f);
+    assert!(t.app.rs41.last.is_none());
+    t.knob(1);
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(40_275_100)));
+    t.tap(Key::Exit);
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(0)));
+    assert_eq!(t.freq(), 14_652_000);
+}
+
+#[test]
+fn rs41_scan_waits_for_tune_and_a_valid_packet() {
+    if !ferrite_core::rs41::AVAILABLE {
+        return;
+    }
+    use ferrite_core::rs41::{Frame, Weather};
+    let mut t = ready();
+    let mut fb = FrameBuffer::new();
+    tune(&mut t, 14_652_000);
+    t.open(Dest::Rs41);
+    t.cmds();
+    t.tap(Key::Side(2));
+    assert!(t.app.rs41.scanning());
+    t.wait(3000);
+    assert_eq!(t.app.rs41.freq, 40_300_000);
+    t.live.mode = ModeLive::Rs41 { freq: 40_300_000, rssi: -126 };
+    t.wait(500);
+    assert_eq!(t.app.rs41.freq, 40_300_000);
+    t.wait(100);
+    assert_eq!(t.app.rs41.freq, 40_302_500);
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(40_302_500)));
+    t.live.mode = ModeLive::Rs41 { freq: 40_302_500, rssi: -76 };
+    t.wait(1600);
+    t.render(&mut fb);
+    let stale = t.app.rs41_session(&t.live);
+    assert_ne!(stale, 0);
+    t.wait(500);
+    assert_eq!(t.app.rs41.freq, 40_305_000);
+    t.live.mode = ModeLive::Rs41 { freq: 40_305_000, rssi: -98 };
+    t.wait(200);
+    let f = Frame {
+        id: *b"T1234567",
+        number: 3,
+        corrected: 4,
+        position: None,
+        weather: Weather { pages: 50, temperature: Some(-1050), humidity: Some(1000), pressure: Some(10297), barometer: true },
+    };
+    t.app.rs41_heard(stale, f);
+    assert!(t.app.rs41.last.is_none());
+    let session = t.app.rs41_session(&t.live);
+    t.app.rs41_heard(session, f);
+    t.tap(Key::Menu);
+    t.render(&mut fb);
+    t.wait(4500);
+    t.app.rs41_heard(session, f); // A duplicate must not keep the lock alive.
+    assert_eq!(t.app.rs41.last, Some(f));
+    t.render(&mut fb);
+    t.wait(1600);
+    assert_eq!(t.app.rs41.freq, 40_307_500);
+    assert!(t.app.rs41.last.is_none());
+    t.tap(Key::Star);
+    assert_eq!(t.app.rs41.freq, 40_310_000);
+    t.tap(Key::Exit);
+    assert!(matches!(t.app.screen(), Screen::Rs41(_)));
+    t.tap(Key::Side(2));
+    assert!(!t.app.rs41.scanning());
+    t.tap(Key::Side(2));
+    t.knob(-1);
+    assert!(!t.app.rs41.scanning());
+    t.tap(Key::Side(2));
+    t.tap(Key::Digit(4));
+    assert!(!t.app.rs41.scanning());
+    t.tap(Key::Exit);
+    t.tap(Key::Exit);
+    assert_eq!(t.freq(), 14_652_000);
+    assert!(t.cmds().contains(&RadioCmd::Rs41Rx(0)));
+}
+
+#[test]
+fn rs41_yields_to_ptt_and_restores_the_station() {
+    if !ferrite_core::rs41::AVAILABLE {
+        return;
+    }
+    let mut t = ready();
+    tune(&mut t, 14_652_000);
+    t.open(Dest::Rs41);
+    t.cmds();
+    ptt(&mut t, true);
+    let cmds = t.cmds();
+    let stop = cmds.iter().position(|c| *c == RadioCmd::Rs41Rx(0)).unwrap();
+    let tx = cmds.iter().position(|c| matches!(c, RadioCmd::Transmit { on: true, .. })).unwrap();
+    assert!(stop < tx);
+    ptt(&mut t, false);
+    assert_eq!(t.freq(), 14_652_000);
+    assert_ne!(t.app.radio.mode, Mode::Rs41);
+}
+
+#[test]
+fn rs41_repeated_retunes_leave_the_vfo_alone() {
+    if !ferrite_core::rs41::AVAILABLE {
+        return;
+    }
+    let mut t = ready();
+    tune(&mut t, 40_270_000);
+    let mut prior = 0;
+    for _ in 0..100 {
+        t.open(Dest::Rs41);
+        assert!(t.cmds().contains(&RadioCmd::Rs41Rx(40_270_000)));
+        t.knob(-1);
+        t.live.mode = ModeLive::Rs41 { freq: 40_269_900, rssi: -93 };
+        let session = t.app.rs41_session(&t.live);
+        assert_ne!(session, 0);
+        assert_ne!(session, prior);
+        prior = session;
+        t.tap(Key::Exit);
+        let cmds = t.cmds();
+        assert!(cmds.contains(&RadioCmd::Rs41Rx(0)));
+        assert!(!cmds.iter().any(|c| matches!(c, RadioCmd::Transmit { on: true, .. })));
+        assert_eq!(t.app.rs41_session(&t.live), 0);
+        assert_eq!(t.freq(), 40_270_000);
+    }
+}
+
 fn refused(t: &T) -> Option<Refusal> {
     match t.app.screen() {
         Screen::TxRefused(r) => Some(r.why),
@@ -1832,6 +2005,7 @@ fn stops(m: Mode, c: &RadioCmd) -> bool {
         Mode::Xb => matches!(c, RadioCmd::Crossband(None)),
         Mode::Sat => matches!(c, RadioCmd::SatRx(0)),
         Mode::Acars => matches!(c, RadioCmd::AcarsRx(0)),
+        Mode::Rs41 => matches!(c, RadioCmd::Rs41Rx(0)),
         Mode::Off => false,
     }
 }
@@ -1858,6 +2032,7 @@ fn start(t: &mut T, m: Mode) {
         }
         Mode::Sat => t.open(Dest::Satellites),
         Mode::Acars => t.open(Dest::Acars),
+        Mode::Rs41 => t.open(Dest::Rs41),
         Mode::Off => {}
     }
     assert_eq!(t.app.radio.mode, m, "{m:?} runs");
@@ -2152,6 +2327,7 @@ fn random_use_keeps_modes_in_step() {
         Xb,
         Sat,
         Acars,
+        Rs41,
     }
     // the exclusive part (the broadcast is tracked apart: it may play beside the strip)
     fn kind(m: Mode) -> Option<Kind> {
@@ -2164,6 +2340,7 @@ fn random_use_keeps_modes_in_step() {
             Mode::Xb => Some(Kind::Xb),
             Mode::Sat => Some(Kind::Sat),
             Mode::Acars => Some(Kind::Acars),
+            Mode::Rs41 => Some(Kind::Rs41),
         }
     }
     // the Radio task's view: what a command starts (Some) or stops (None)
@@ -2177,6 +2354,7 @@ fn random_use_keeps_modes_in_step() {
             RadioCmd::Crossband(x) => (Kind::Xb, x.is_some()),
             RadioCmd::SatRx(f) => (Kind::Sat, *f != 0),
             RadioCmd::AcarsRx(f) => (Kind::Acars, *f != 0),
+            RadioCmd::Rs41Rx(f) => (Kind::Rs41, *f != 0),
             _ => return None,
         })
     }
@@ -2290,7 +2468,7 @@ fn random_use_keeps_modes_in_step() {
                 assert_eq!(m, Mode::Strip, "seed {seed} step {step} ({what}): only home's strip sweeps beside a broadcast");
                 assert!(!t.app.in_bcast_band(t.app.active), "seed {seed} step {step} ({what}): not with the broadcast slot active (HOME-14)");
             }
-            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_));
+            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_) | Screen::Rs41(_));
             if t.app.screen() == Screen::Home && t.app.set.layout == 0 && !t.app.back.iter().flatten().any(mode_screen) {
                 let want = if t.app.bcast_plays() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
                 assert_eq!(m, want, "seed {seed} step {step} ({what}): home is normal receive, or the broadcast slot's");

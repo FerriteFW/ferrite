@@ -123,13 +123,27 @@ impl Rs {
         let r = self.check();
         let n = block.len();
         assert!(n == k + r && n <= 255);
-        let gap = 255 - n;
+        Self::correct(block, k, r, false)
+    }
 
-        // Syndromes S_i = c(α^(i+1)).
+    /// RS41 uses 24 roots starting at 1 (α⁰), shortening *before* the data.
+    /// Input in descending polynomial order, including the 24 check bytes last.
+    pub fn decode_rs41(block: &mut [u8; 156]) -> Result<usize, Uncorrectable> {
+        let count = Self::correct(block, 132, 24, true)?;
+        if count != 0 && (0..24).any(|e| block.iter().fold(0, |v, &b| gf::mul_exp(v, e) ^ b) != 0) {
+            return Err(Uncorrectable);
+        }
+        Ok(count)
+    }
+
+    fn correct(block: &mut [u8], k: usize, r: usize, rs41: bool) -> Result<usize, Uncorrectable> {
+        let n = block.len();
+        let gap = if rs41 { 0 } else { 255 - n };
+
         let mut s = [0u8; MAX_ROOTS];
         let mut any = 0u8;
         for i in 0..r {
-            let e = i + 1;
+            let e = if rs41 { i } else { i + 1 };
             let mut acc = 0u8;
             for &c in &block[..k] {
                 acc = gf::mul_exp(acc, e) ^ c;
@@ -196,7 +210,7 @@ impl Rs {
         let mut fixes = [(0u8, 0u8); MAX_ROOTS / 2];
         for j in 0..n {
             // Degree of block[j] in the 255-byte codeword.
-            let p = if j < k { 254 - j } else { n - 1 - j };
+            let p = n - 1 - j + if j < k { gap } else { 0 };
             let xinv = (255 - p) % 255; // log of X^-1
             let mut v = 0u8;
             for i in 0..=l {
@@ -210,7 +224,7 @@ impl Rs {
             if found == l {
                 return Err(Uncorrectable);
             }
-            // e = Ω(X^-1) / Λ'(X^-1) (first root α^1, so no X factor).
+            // Forney: multiply Ω(X^-1)/Λ'(X^-1) by X only for first root α⁰.
             let mut num = 0u8;
             for i in 0..l {
                 num ^= gf::mul(omega[i], gf::pow(xinv * i));
@@ -224,7 +238,8 @@ impl Rs {
             if den == 0 || num == 0 {
                 return Err(Uncorrectable);
             }
-            fixes[found] = (j as u8, gf::div(num, den));
+            let error = gf::div(num, den);
+            fixes[found] = (j as u8, if rs41 { gf::mul_exp(error, p) } else { error });
             found += 1;
         }
         if found != l {

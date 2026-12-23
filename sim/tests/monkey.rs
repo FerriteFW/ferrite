@@ -315,6 +315,13 @@ fn found(steps: &[Step]) {
 
 use Step::*;
 
+/// Switching to text messages can shorten the list enough to drop the scroll cue.
+#[test]
+fn found_acars_filter_scroll_cue() {
+    let acars = jump_names().position(|n| n.starts_with("B26 ")).expect("B26 ACARS");
+    found(&[Jump(acars), Wait(300), Tap(Key::Star)]);
+}
+
 #[test]
 fn found_home_stale_after_battery_low() {
     found(&[Tap(Key::Hash), Knob(3), Tap(Key::Left), Event(ferrite_sim::simcore::Event::Battery), Wait(100), Wait(4000)]);

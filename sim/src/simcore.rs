@@ -352,9 +352,13 @@ fn freq_text(f: freq::Freq10) -> String {
     String::from_utf8_lossy(&b[..n]).into_owned()
 }
 
+fn destinations() -> impl Iterator<Item = Dest> {
+    nav::ALL.into_iter().filter(|d| *d != Dest::Rs41 || ferrite_core::rs41::AVAILABLE)
+}
+
 /// The screens [`SimCore::jump`] offers: home, then every destination in the manual's inventory.
 pub fn jump_names() -> impl Iterator<Item = String> {
-    core::iter::once(String::from("Home")).chain(nav::ALL.iter().map(|d| {
+    core::iter::once(String::from("Home")).chain(destinations().map(|d| {
         let (name, _, id) = d.info();
         format!("{id} {name}")
     }))
@@ -1165,7 +1169,7 @@ impl SimCore {
             return;
         }
         self.app.go_home();
-        if let Some(&d) = i.checked_sub(1).and_then(|i| nav::ALL.get(i)) {
+        if let Some(d) = i.checked_sub(1).and_then(|i| destinations().nth(i)) {
             self.app.open(d);
         }
     }

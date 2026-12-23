@@ -125,7 +125,8 @@ impl Radio {
             #[cfg(feature = "tx")]
             RadioCmd::Crossband(c) => self.crossband(c).await,
             RadioCmd::SatRx(f) => self.sat_rx(f).await,
-            RadioCmd::AcarsRx(f) => self.acars_rx(f).await,
+            RadioCmd::AcarsRx(f) => self.decoder_listen(acars::Profile::Acars, f).await,
+            RadioCmd::Rs41Rx(f) => self.decoder_listen(acars::Profile::Rs41, f).await,
             RadioCmd::SatUp(f) => self.sat_up(f).await,
             #[cfg(feature = "tx")]
             RadioCmd::Transmit { slot: sat::SAT_SLOT, on } if self.sat.is_some() => {

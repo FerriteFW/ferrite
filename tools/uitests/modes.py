@@ -12,6 +12,26 @@ from .core import test
 QUIET = "146.55"
 
 
+@test("RS41-1", pages=("Home", "Rs41"))
+def rs41_listen_retune_and_leave(t):
+    """Tune a sonde without moving the active VFO. Wait for radio acknowledgement after each change."""
+    t.need(t.radio != "rm08", "RT-950 Pro receiver")
+    t.home()
+    t.eq(t.keys("OK 0 4 9").id, "Rs41", "decoder page")
+    t.keys("4 0 2 7 5 0")
+    u = t.wait(lambda u: (u["rs41"] or {}).get("radio") == 1, what="RS41 receiver")
+    t.eq(u["rs41"]["freq"], "402.750", "six digits in kHz")
+    t.eq(u.state["mode"], "rs41", "exclusive reception")
+    t.eq(t.knob(1)["rs41"]["freq"], "402.751", "one kHz")
+    t.eq(t.keys("4 BACK").id, "Rs41", "cancel incomplete frequency")
+    t.eq(t.keys("SIDE2")["rs41"]["scan"], 1, "start band scan")
+    t.wait(lambda u: (u["rs41"] or {}).get("freq") not in (None, "402.750"), timeout=6, what="automatic retune")
+    t.eq(t.keys("OK")["rs41"]["ptu"], 1, "weather page")
+    t.eq(t.keys("BACK")["rs41"]["ptu"], 0, "back to position")
+    t.eq(t.keys("SIDE2")["rs41"]["scan"], 0, "stop on current frequency")
+    t.eq(t.keys("BACK").state["mode"], "off", "release receiver")
+
+
 # ---- HF mode ----
 
 def hf_line(u):

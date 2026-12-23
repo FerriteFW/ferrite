@@ -24,6 +24,7 @@ bench-extra = ["bench"]
 
 [dependencies]
 uafsk.workspace = true
+ufx25.workspace = true
 upocsag.workspace = true
 udsc.workspace = true
 udsp.workspace = true

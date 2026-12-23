@@ -28,6 +28,7 @@ pub enum Decoder {
     Acars(crate::acarsrx::Demod) = 4,
     /// CW IDs (DEC-25), on the slot heard while 0 4 6 is on and APRS doesn't want the slot.
     Cw(udsp::cw::Decoder) = 5,
+    Rs41((u32, crate::rs41::Demod)) = 6,
 }
 
 /// One variant of [`Decoder`] as the language lays it out under `repr(u8)`: the tag, then the decoder.
@@ -61,6 +62,7 @@ pub enum Claim {
     None,
     Sstv,
     Acars,
+    Rs41(u32),
 }
 
 /// What a decoder found, handed to the event bus.
@@ -78,6 +80,7 @@ pub enum Found<'a> {
     SstvEnd(bool),
     /// ACARS-11: a frame's bytes after SOH, up to its CRC.
     Acars(&'a [u8]),
+    Rs41(u32, &'a crate::rs41::Payload),
     /// DEC-25: a Morse character (A-Z, 0-9, punctuation, b' ' between words).
     Cw(u8),
 }
@@ -116,6 +119,7 @@ impl Decoder {
         match self {
             Decoder::Sstv(_) => Claim::Sstv,
             Decoder::Acars(_) => Claim::Acars,
+            Decoder::Rs41((session, _)) => Claim::Rs41(*session),
             _ => Claim::None,
         }
     }
@@ -134,6 +138,9 @@ impl Decoder {
         match (claim, kind) {
             (Claim::Sstv, _) => set_sstv(self),
             (Claim::Acars, _) => set_acars(self),
+            (Claim::Rs41(session), _) => put::<(u32, crate::rs41::Demod)>(self, 6, |s| {
+                s.write((session, crate::rs41::Demod::new()));
+            }),
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
@@ -175,6 +182,7 @@ impl Decoder {
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
+            Decoder::Rs41((s, d)) => d.push(block, |b| found(Found::Rs41(*s, b))),
             Decoder::Cw(d) => push_cw(d, block, &mut found),
         }
     }
@@ -344,7 +352,8 @@ mod tests {
     fn set_puts_each_kind_in_place() {
         use crate::msg::DecoderKind as K;
         type Is = fn(&Decoder) -> bool;
-        let want: [(Claim, K, Is); 6] = [
+        let want: [(Claim, K, Is); 7] = [
+            (Claim::Rs41(42), K::Afsk, |d| matches!(d, Decoder::Rs41((42, _)))),
             (Claim::Sstv, K::Off, |d| matches!(d, Decoder::Sstv(_))),
             (Claim::Acars, K::Afsk, |d| matches!(d, Decoder::Acars(_))),
             (Claim::None, K::Afsk, |d| matches!(d, Decoder::Afsk(_))),

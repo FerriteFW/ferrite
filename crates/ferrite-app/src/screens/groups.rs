@@ -198,6 +198,7 @@ const G4: Items = items!(
     "CW decode|Off|", txtc!("A repeater's Morse ID, on the slot's card. Uses more battery."),
     "Fox hunt||", txtc!("The signal level, big, with its peak and history."),
     "Message card|On|", txtc!("An APRS message to you: a card over home, or a 3 s toast."),
+    "RS41||", txtc!("Scan for weather balloons. Position and weather data. Uses more battery."),
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),
@@ -506,6 +507,8 @@ pub(crate) const DRY_ONLY_WHY: &str = "always on";
 /// Why an item can't be used here, if it can't (MENU-14).
 pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     match p {
+        [4, 9] if !ferrite_core::rs41::AVAILABLE => Some("RT-950 only"),
+        [4, 9] if app.low_power() => Some("Low Power Mode"),
         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
         [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY), // Battery Save: the RM-08 has none (13.8 V)

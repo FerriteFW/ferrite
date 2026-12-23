@@ -171,5 +171,13 @@ fn keys_on_screens_50_59() {
 }
 #[test]
 fn keys_on_screens_60_69() {
-    check(60, 70.max(jump_names().count()));
+    check(60, 76);
+}
+
+#[test]
+fn keys_on_screens_76_onward() {
+    let n = jump_names().count();
+    if n > 76 {
+        check(76, n);
+    }
 }

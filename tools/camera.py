@@ -283,7 +283,8 @@ def judge_all(pairs, rim, noise, pictures, log):
     fitted on all of them. Returns the look and what the comparison catches (caught())."""
     look = camlook.Looks().fit([(p, w, r["theme"]) for r, p, w, _ in pairs])
     look.noise = noise
-    log(f"the camera's look over {len(pairs)} screens: left {look.left:.1f} levels")
+    shine = 0 if look.glint is None else float(look.glint.max())
+    log(f"the camera's look over {len(pairs)} screens: left {look.left:.1f} levels; the room's light at the panel's edge up to {shine:.0f}")
     good = []
 
     def one(pair):
@@ -743,7 +744,7 @@ def calibrate(booth, log=say):
     rim = camlook.under_rim(camlook.warp(cam.shot(), quad), camlook.rgb565(booth.sim.frame()[0]))
     booth.home()
     booth.cmd(f"set 0 7 1 1 {was}")
-    if rim.mean() > 0.04:
+    if rim.mean() > 0.06:  # (4 to 5 % on black, by the hour: the light on the front's edge)
         raise SystemExit(f"{100 * rim.mean():.0f} % of the panel is hidden from the camera: aim it again")
     log(f"  under the radio's rim: {int(rim.sum())} of {rim.size} pixels, rows {np.nonzero(rim.any(1))[0].tolist()}")
     booth.rim = rim

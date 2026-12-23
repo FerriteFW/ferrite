@@ -360,6 +360,7 @@ class Looks:
     """A Look for each theme (`theme` of the readback): the camera's glare and gamma differ between a white screen and a
     black one more than one fit can hold. A theme with fewer than FEW screens is drawn by the fit over all of them."""
     FEW = 4
+    glint = None  # (the room's light on the panel's edge, from this run: _glint)
 
     def __init__(self, all_=None, themes=None, noise=3.0):
         self.all = Look(**all_) if isinstance(all_, dict) else all_
@@ -374,10 +375,24 @@ class Looks:
             by.setdefault(t, []).append((p, w))
         self.themes = {t: Look().fit(v) for t, v in by.items() if len(by) > 1 and len(v) >= self.FEW}
         self.left = self.all.left if not self.themes else max(x.left for x in self.themes.values())
+        self.glint = self._glint(trios)
         return self
 
+    def _glint(self, trios, few=20, side=14, most=30.0):
+        """The room's light mirrored at the panel's sides and foot (the day moves it from run to run): what every
+        screen's photograph has more than its drawing there, whatever it shows. Smooth, only light added, never at
+        the top (the status bar is on every screen, and its faults must count) nor further in than `side` pixels."""
+        if len(trios) < few:
+            return None
+        some = trios[:: max(1, len(trios) // 60)]
+        d = np.median([p - self.draw(w, t) for p, w, t in some], axis=0)
+        x, y = np.meshgrid(np.arange(W), np.arange(H))
+        near = np.clip(side - np.minimum(np.minimum(x, W - 1 - x), H - 1 - y), 0, 4) / 4 * (y > 24)
+        return (np.clip(blur(d, 2.5), 0, most) * near[..., None]).astype(np.float32)
+
     def draw(self, want, theme=None):
-        return self.themes.get(theme, self.all).draw(want)
+        seen = self.themes.get(theme, self.all).draw(want)
+        return seen if self.glint is None else np.minimum(seen + self.glint, 255)
 
     def straight(self):
         return self.all.straight()

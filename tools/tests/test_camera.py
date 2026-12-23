@@ -125,6 +125,27 @@ class Camera(unittest.TestCase):
         w = self.want["home"]
         self.assertTrue(self.compare(w, w, light=0.0004)["ok"])
 
+    def test_the_rooms_light_at_the_edge_passes_and_a_fault_on_every_screen_does_not(self):
+        """A glint at the panel's side, the same on every screen, isn't a difference; a mark further in, or in the
+        status bar, on every screen still is."""
+        def shown(w, i):
+            p = cl.warp(photograph(w, seed=i), self.quad)
+            y, x = np.mgrid[0:cl.H, 0:cl.W]
+            p = p + (22 * np.exp(-((y - 285) / 9) ** 2 - ((x - 237) / 4) ** 2))[..., None]
+            p[150:156, 200:206] += 60  # the fault
+            p[4:10, 232:238] += 60
+            return p
+        trios = [(shown(w, i), w, "0") for i, w in enumerate(self.fits)]
+        looks = cl.Looks().fit(trios)
+        r = cl.compare(trios[0][0], looks.draw(trios[0][1], "0"), 1.5)
+        at = [tuple(int(v) for v in b) for _, b in r["clumps"]]
+        self.assertFalse([b for b in at if b[1] > 250], "the glint")
+        self.assertTrue([b for b in at if b[0] > 190 and 140 < b[1] < 160], "the mark")
+        self.assertTrue([b for b in at if b[3] < 16], "the mark in the bar")
+        looks.glint = None
+        r = cl.compare(trios[0][0], looks.draw(trios[0][1], "0"), 1.5)
+        self.assertTrue([b for _, b in r["clumps"] if b[1] > 250], "seen without the edge's light")
+
     def test_faults_are_caught(self):
         w = self.want["d2-more"]
         y = int(np.argmax((w.max(-1) > 200).sum(1)[40:]) + 40)  # a row with bright text

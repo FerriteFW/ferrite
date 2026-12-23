@@ -20,7 +20,7 @@ and `panel`, where the picture differs though the lists agree (stale pixels, col
 
 A screen is `match` only when its photo was compared and nothing differed. `skipped` says why it wasn't compared.
 
-The camera is a Logitech C920 on the Xeon (FERRITE_CAMERA=user@host:/dev/videoN). Only the panel's rectangle
+The camera is a Logitech C920 on another computer (FERRITE_CAMERA=user@host:/dev/videoN). Only the panel's rectangle
 (CROP) ever leaves ffmpeg there: whatever else is in the frame is never written, sent or shown.
 
 Results: bench-results/<time>_camera_<build>/: report.html, results.json, shots/, and replay/ (the flash image, the keys
@@ -53,7 +53,7 @@ import twin  # noqa: E402
 FERRITE = os.path.dirname(HERE)
 ROOT = os.path.dirname(FERRITE)
 RESULTS = os.path.join(ROOT, "bench-results")
-CAMERA = os.environ.get("FERRITE_CAMERA", "infamy@192.168.7.162:/dev/video0")
+CAMERA = os.environ.get("FERRITE_CAMERA", "")  # user@host:/dev/videoN
 CAL = os.path.expanduser("~/.config/ferrite/camera.json")
 # The panel's rectangle in the 1920 x 1080 frame (w, h, x, y), with a few pixels of the bezel round it.
 CROP = (592, 696, 612, 24)
@@ -75,6 +75,8 @@ class Camera:
     """The panel's rectangle of the camera's picture, streamed: `shot()` the mean of the next whole frames."""
 
     def __init__(self, where=CAMERA, exposure=500, gain=40, focus=57):
+        if ":" not in where:
+            sys.exit("FERRITE_CAMERA=user@host:/dev/videoN says where the camera is")
         self.host, _, self.dev = where.rpartition(":")
         self.focus, self.gain = focus, gain
         self.ctl = ["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=auto", "-o", "ControlPersist=60",

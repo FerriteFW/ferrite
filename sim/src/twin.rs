@@ -94,6 +94,8 @@ pub struct Twin {
     gps_sleep: Option<u16>,
     /// The bar's battery still at its dashes (SBAR-9.3).
     settling: bool,
+    /// The SSB patch as it loads, %, while its card is up on the short-wave page (HF-3).
+    patch: Option<u8>,
     /// Each card's kind of programme and its state, for its broadcast line.
     cards: [(String, String); 3],
 }
@@ -162,6 +164,7 @@ impl Twin {
                 "recent" => self.recent = Some(line.split('"').skip(1).step_by(2).map(String::from).collect()),
                 "screen" => {
                     // what only a drawn text says is told again by this readback's own, or is over
+                    self.patch = None;
                     (self.settling, self.gps_sleep) = (false, self.gps_sleep.filter(|_| !line.starts_with("screen Status ")));
                 }
                 "state" => self.active = words.one_of("active", "A B C").unwrap_or(self.active),
@@ -176,6 +179,9 @@ impl Twin {
                     self.floor = lo.filter(|_| words.num::<u8>("manual") == Some(0)).or(self.floor);
                 }
                 "t" if line.split(' ').any(|w| w.ends_with(",\"--\"") && w.split(',').nth(1).and_then(|y| y.parse::<u8>().ok()).is_some_and(|y| y < 18)) => self.settling = true,
+                "t" if line.contains("\"Loading SSB patch\"") => {
+                    self.patch = line.split('"').find_map(|w| w.strip_suffix('%')?.trim().parse().ok()).or(Some(0));
+                }
                 "t" if line.contains("\"Sleep ") => self.gps_sleep = line.split("\"Sleep ").nth(1).and_then(|r| r.split(' ').next()?.parse().ok()),
                 "squelch" | "tsearch" | "t" => {
                     // (the squelch editor over a menu says its level only in what it draws: "Noise S5 · audio opens")
@@ -305,7 +311,8 @@ impl Twin {
                 (s.rssi, s.rssi_raw, s.squelch_open, s.carrier) = (h.rssi, h.rssi, h.open, h.open);
             }
         }
-        if let (ferrite_core::msg::ModeLive::Hf { rssi, snr, .. }, Some((dbm, n))) = (&mut live.mode, self.hf) {
+        if let (ferrite_core::msg::ModeLive::Hf { rssi, snr, loading, .. }, Some((dbm, n))) = (&mut live.mode, self.hf) {
+            *loading = self.patch.unwrap_or(255);
             *rssi = dbm;
             *snr = n.unwrap_or(*snr);
         }
@@ -378,7 +385,10 @@ mod tests {
         t.read("hf freq=9.58000 band=\"31 m\" signal=\"S5  SNR 12\" entry=\"\" tx=0 seek=0");
         l.mode = ferrite_core::msg::ModeLive::Hf { freq: 958_000, rssi: -20, snr: 1, si4732: true, loading: 255 };
         t.live(&mut l);
-        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { rssi: -97, snr: 12, .. }));
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { rssi: -97, snr: 12, loading: 255, .. }));
+        t.read("t 8,132,150,17,1,f79e,-,\"Loading SSB patch\" 200,134,30,13,0,9d15,-,\"43 %\"");
+        t.live(&mut l);
+        assert!(matches!(l.mode, ferrite_core::msg::ModeLive::Hf { loading: 43, .. }));
         t.read("t 15,154,210,10,2966 15,154,115,10,9d15\nt 15,167,189,16,0,9d15,-,\"Noise S6 \u{b7} audio opens past\"");
         t.live(&mut l);
         assert_eq!(w::s_text(l.slots[1].rssi).as_bytes(), b"S6");

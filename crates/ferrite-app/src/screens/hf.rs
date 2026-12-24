@@ -925,24 +925,6 @@ impl View for Hf {
             }
             return;
         }
-        if self.memory {
-            match (e.key, e.press) {
-                (Key::Up | Key::Down, Short | Repeat) => {
-                    let d = if e.key == Key::Up { -1 } else { 1 };
-                    let cur = self.cur.step(d, store.count(), ROWS1_FULL, &|i| hf_mem_keep(store, i));
-                    Hf { cur, ..self }.put(app);
-                }
-                (Key::Menu, Short) => {
-                    if let Some(ch) = hf_mem_at(store, self.cur.sel) {
-                        super::hf::recall(app, &ch);
-                        Hf { memory: false, ..self }.put(app);
-                    }
-                }
-                (Key::Exit, Short) | (Key::VfoMem, Short) => Hf { memory: false, ..self }.put(app),
-                _ => {}
-            }
-            return;
-        }
         if self.n > 0 {
             // Typing a frequency.
             match (e.key, e.press) {

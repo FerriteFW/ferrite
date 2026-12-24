@@ -42,7 +42,7 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
                     name.push(b" ");
                     name.push(ch.name());
                 }
-                let _ = uwrite!(value, "{} kHz {}", ch.rx / 100, mode_name(ch.cfg.mode));
+                let _ = uwrite!(value, "{} {}", ch.rx / 100, mode_name(ch.cfg.mode));
                 app.row1(lcd, row, name.as_bytes(), value.as_bytes(), false, i == this.cur.sel, false);
             }
         });

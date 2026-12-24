@@ -20,13 +20,14 @@ use ufmt::uwrite;
 /// [`ChEdit`]'s drawing.
 pub(super) fn render(this: ChEdit, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     let a = app.active;
-    let Some(ch) = app.slots[a as usize].ch else { return };
+    let direct = this.stored_num().is_some();
+    let Some(ch) = this.channel(app, cx.store) else { return };
     let cell = this.cell;
     // Top line: letter, number, the zone box, EDIT.
     let zone = cx.store.zone_label(ch.zone, b"None", b"?");
     let zone = zone.as_bytes();
     if app.dirty(R_TOP, Mix::new().h(&a).h(&ch.num).h(&zone).h(&(cell == ZONE)).get()) {
-        w::badge(lcd, 7, 26, a, true, BG);
+        if !direct { w::badge(lcd, 7, 26, a, true, BG); }
         let mut l = Buf::<32>::new();
         chan_label(ch.num, &mut l);
         // the zone box starts after the number as wide as it is ("CH 1234" with 4,000 channels), so it never
@@ -37,7 +38,7 @@ pub(super) fn render(this: ChEdit, app: &mut App, lcd: &mut impl Panel, cx: &Cx<
         w::field(lcd, 27, zx - 27, 24, 41, 38, l.as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Left) });
         field_box(lcd, zx, 23, 190 - zx, 20, b"Zone", zone, cell == ZONE, false);
         lcd.fill(190, 23, 2, 20, BG);
-        w::tag(lcd, 232, 25, b"EDIT", BLUE, BG);
+        w::tag(lcd, 232, 25, if direct { b"HF" } else { b"EDIT" }, BLUE, BG);
     }
     if app.dirty(R_NOTE, Mix::new().h(&ch.name).h(&(cell == NAME)).get()) {
         // 20 tall, as the zone box: the 46 px digits reach up to row 68 (ferrite#33: the box touched them)
@@ -91,7 +92,7 @@ pub(super) fn render(this: ChEdit, app: &mut App, lcd: &mut impl Panel, cx: &Cx<
     if app.dirty(R_HELP, Mix::new().h(&note).h(&col).get()) {
         w::field(lcd, 7, 226, 242, 259, 255, note.as_bytes(), &w::st(&UI_12, col, BG, Align::Left));
     }
-    other_slots(app, lcd, cx.live);
+    if !direct { other_slots(app, lcd, cx.live); }
 }
 
 const GY: i32 = 108;

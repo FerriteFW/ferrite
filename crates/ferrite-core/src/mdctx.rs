@@ -62,12 +62,13 @@ mod tests {
     use super::*;
     use crate::mdcrx::decode_tones;
 
-    // Independent FFSK tone bits after sync, packed MSB first (1 = 1800 Hz, 0 = 1200 Hz), from the PTT-ID and
-    // radio-check examples at https://github.com/MattCheramie/GopherTrunk/blob/main/internal/radio/mdc1200/synth_test.go
-    // Pin both directions. A transposed interleaver passes a round trip if both ends use the same indices.
+    // Independent wire vectors from the MDC1200 framing rules:
+    // https://easstation.com/docs/reference/protocols/MDC1200#35-payload--14-bytes
+    // Calculated with crc_hqx and bit reflection, polynomial XOR shifts, then
+    // matrix transposition and differential encoding. Pin both codec directions.
     const FRAMES: [(Packet, [u8; PACKET_BYTES]); 2] = [
-        (Packet { op: 0x01, arg: 0x80, id: 0x1234 }, [0x49, 0xDE, 0x3F, 0x39, 0x05, 0xD5, 0xB3, 0x06, 0x00, 0x12, 0x14, 0xF3, 0x3A, 0xCC]),
-        (Packet { op: 0x63, arg: 0x00, id: 0xABCD }, [0x5D, 0xDA, 0x40, 0xAD, 0xA1, 0xED, 0x22, 0x95, 0x00, 0x3A, 0xEE, 0x7D, 0xD8, 0xC5]),
+        (Packet { op: 0x01, arg: 0x80, id: 0x265B }, [0x51, 0xCD, 0xB6, 0x2E, 0x0F, 0xD8, 0x2B, 0x0E, 0xA7, 0x22, 0x00, 0xF0, 0x14, 0xD4]),
+        (Packet { op: 0x63, arg: 0x00, id: 0x7429 }, [0x58, 0xD3, 0x51, 0xAB, 0x86, 0xCF, 0x1B, 0xB6, 0xB9, 0x2B, 0xC0, 0x77, 0xE8, 0xD8]),
     ];
 
     #[test]

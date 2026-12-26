@@ -1361,7 +1361,7 @@ fn message_card_is_stored_and_an_older_record_loads_on() {
     back.load(&mut SliceSource(&v.0));
     assert!(!back.msg_card, "kept");
     let mut old = Settings::DEFAULT;
-    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::BYTES_0917]));
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::BYTES_0917 - crate::persist::BYTES_AFTER_0918]));
     assert!(old.msg_card, "an older record: on");
 }
 

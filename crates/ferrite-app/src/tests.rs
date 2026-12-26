@@ -1218,6 +1218,8 @@ mod hf_ptt;
 mod dim;
 /// The BK4829's voice filters (SND-15).
 mod audio_filters;
+/// 0 7 7 4 Battery % (SBAR-9.2).
+mod batt_pct;
 /// Property tests: random streams over the exclusive modes, monitors and scans (MODE-1, PWR-24.4, SQL-14.1, SCAN-6).
 mod props_modes;
 

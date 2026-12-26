@@ -40,10 +40,17 @@ const ON_PURPOSE: [(Version, &str, Option<&str>, &str); 4] = [
     ((0, 9, 11), "pictures.1.", None, "slot 1 is a second picture to send, one received is kept (decision 558)"),
 ];
 
+/// Values written differently today, same meaning: (key, then, today).
+const SAME_VALUE: [(&str, &str, &str); 2] = [
+    ("settings.dtmf_rx", "true", "1"),
+    ("settings.dtmf_rx", "false", "0"),
+];
+
 /// Settings under another name in the menu now: the old one, today's.
-const RENAMED: [(&str, &str); 12] = [
+const RENAMED: [(&str, &str); 13] = [
     ("Channel display", "Channel shows"),
     ("Coordinate format", "Coordinates"),
+    ("DTMF decode", "DTMF / MDC"),
     ("First digit delay", "Start delay"),
     ("GPS during RX/TX", "GPS off during"),
     ("Home layout", "Layout"),
@@ -161,7 +168,8 @@ fn differs(i: &Image, was: &Flat, now: &Flat, used: &mut BTreeSet<usize>) -> Vec
     let mut v = Vec::new();
     for (k, w) in was {
         let n = now.get(k);
-        if n == Some(w) {
+        let same = SAME_VALUE.iter().any(|(at, was, is)| k == at && *was == w.to_string() && *is == n.map(|x| x.to_string()).unwrap_or_default());
+        if same || n == Some(w) {
             continue;
         }
         let told = ON_PURPOSE.iter().position(|(last, at, to, _)| i.version <= *last && k.starts_with(at) && n.map(|x| x.to_string()) == to.map(String::from));

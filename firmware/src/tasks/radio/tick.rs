@@ -65,6 +65,7 @@ impl Radio {
     }
 
     pub(super) async fn tick(&mut self) {
+        self.mdc_audio = None;
         crate::restart::mark_radio(ferrite_core::hangmark::radio::TICK); // SAFE-8.4: the tick, then its parts as they run
         // SAFE-14: the PTT inputs looked at every tick, so the guard learns they were let go after boot. Looked at
         // only at key-up (as until Oct 13, 2026), PTT is pressed then and every key-up was refused on the radio.
@@ -324,8 +325,14 @@ impl Radio {
                     o
                 }
                 None => {
+                    use ferrite_core::softsq::{MDC_CLOSE_MS, Limits};
                     #[cfg(feature = "bench")]
                     let was = self.chip_sq[n as usize].open();
+                    // The BK4829 can drop its SQL bit partway through a Post-ID while RSSI still shows the carrier.
+                    // Extend closure for the FM slot already feeding the decoder, using its calibrated threshold.
+                    let hold_mdc = self.mdc_on && self.mdc_live == self.tuned[n as usize]
+                        && self.sq_regs[n as usize].is_some_and(|r| raw >= Limits::from_regs(r).rssi_open);
+                    let close_ms = if hold_mdc { close_ms.max(MDC_CLOSE_MS) } else { close_ms };
                     let o = self.chip_sq[n as usize].step(st.squelch_open, fast, dt, close_ms);
                     rise[n as usize] = self.chip_sq[n as usize].rising();
                     #[cfg(feature = "bench")]
@@ -556,6 +563,16 @@ impl Radio {
             sl.heard_tone = self.hints[i].heard;
             sl.relay = out.cancelled && self.watch_set & 1 << i != 0 && Sel::rx(self.slots[i].freq).relay() != active_relay;
         }
+        self.mdc_audio = audio_chip
+            .filter(|&n| {
+                let i = n as usize;
+                listening == Some(n) && sq[i] && self.sq_key[i] == self.tuned[i]
+            })
+            .and_then(|n| self.tuned[n as usize])
+            .filter(|&(s, _)| {
+                let i = s as usize;
+                i < SLOTS && !self.slots[i].am && self.live.slots[i].squelch_open && self.live.slots[i].carrier
+            });
         // APRS-21.2: a slot deferring to the APRS slot shows its signal (the watch already gave it its squelch).
         if let Some(p) = out.defer_to {
             let rssi = self.live.slots[p as usize].rssi;

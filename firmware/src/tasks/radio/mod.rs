@@ -92,6 +92,7 @@ mod same;
 mod pager;
 pub use beep::DECODER_GAP_MS;
 mod dtmf;
+mod mdc;
 mod cw;
 mod bcast;
 mod hf;
@@ -139,7 +140,7 @@ static SPEAKER_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBo
 
 /// Speaker amplifier and the shared audio stage (both roles likely, from stock).
 #[inline(never)]
-fn speaker(on: bool) {
+pub(super) fn speaker(on: bool) {
     SPEAKER_ON.store(on, core::sync::atomic::Ordering::Relaxed);
     pb8(on);
     // The RM-08's PE4 is its local audio path, held high as stock holds it whenever it isn't transmitting (switching
@@ -379,9 +380,16 @@ struct Radio {
     same_on: bool,
     /// DEC-6: the DTMF detector wanted, and each slot's digits.
     dtmf_on: bool,
+    /// MDC1200 (0 4 3): enabled, routed audio, and the session last published to the DSP task.
+    mdc_on: bool,
+    mdc_audio: Option<(u8, Freq10)>,
+    mdc_live: Option<(u8, Freq10)>,
+    mdc_session: u32,
+    mdc_sent: u32,
     /// DEC-7.2: when the chip decoders last had their turn (ms), while SAME or the pager has a chip.
     decoders_at: Option<u32>,
     dtmf: [ferrite_core::dtmfrx::Track; SLOTS],
+    mdc: [ferrite_core::mdcrx::Track; SLOTS],
     /// DEC-25: CW decode wanted (0 4 6), the slot the DSP task was last told ([`ferrite_core::msg::CW_NONE`]: none)
     /// and the last slot it decoded, and each slot's text.
     cw_on: bool,
@@ -570,6 +578,10 @@ struct Tx {
     /// this transmission is one (no end tone or CW ID after it: TONE-11).
     dtmf: (u8, u8),
     digits: [u8; 16],
+    /// 0 8 6 3: MDC1200 unit ID sent when 0 8 4 is MDC1200.
+    mdc_end_id: u16,
+    /// The exact ID of the software burst that was sent, for local playback after unkey.
+    mdc_sent_id: u16,
     dialled: bool,
     /// DTMF-1: the sequence being dialled ([`Radio::dial_step`]).
     dial: Option<Dial>,
@@ -630,7 +642,7 @@ fn now_ms() -> u64 {
 /// Bring-up log: a tag and a number, as plain bytes (no formatter: this task stays in the fast flash). Only bench
 /// builds have the cable log (`cable-log`); the others drop the call here, not after formatting the line.
 #[inline(always)]
-fn log(tag: &[u8], v: u32) {
+pub(super) fn log(tag: &[u8], v: u32) {
     if cfg!(feature = "cable-log") {
         log_line(tag, v);
     }
@@ -933,7 +945,8 @@ impl Radio {
 
     /// The snapshot out after a command or a tick, and what other tasks read from it.
     #[inline(never)]
-    fn publish(&self) {
+    fn publish(&mut self) {
+        self.mdc_tick(now_ms() as u32);
         let snap = &self.live;
         // The GPS task's view (GPS-4, GPS-22): keyed, and any slot receiving.
         let rx = snap.slots.iter().any(|s| s.squelch_open);
@@ -1052,8 +1065,14 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             scope_cfg: (60, 100, false),
             same_on: false,
             dtmf_on: false,
+            mdc_on: false,
+            mdc_audio: None,
+            mdc_live: None,
+            mdc_session: 0,
+            mdc_sent: 0,
             decoders_at: None,
             dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
+            mdc: [ferrite_core::mdcrx::Track::NEW; SLOTS],
             cw_on: false,
             cw_sent: ferrite_core::msg::CW_NONE,
             cw_last: 0,
@@ -1095,6 +1114,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
                 sidetone: true,
                 dtmf: (100, 30),
                 digits: [0; 16],
+                mdc_end_id: ferrite_core::mdctx::DEFAULT_ID,
+                mdc_sent_id: 0,
                 dialled: false,
                 dial: None,
                 chip: None,

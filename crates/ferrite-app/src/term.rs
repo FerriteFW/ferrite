@@ -85,6 +85,7 @@ pub(crate) fn radio_setting(app: &App) -> Option<([u8; 3], usize)> {
     match app.screen {
         Screen::Group(g) if g.sub == 0 => Some(([g.g, g.row + 1, 0], 2)),
         Screen::Group(g) => Some(([g.g, g.sub, g.row + 1], 3)),
+        Screen::Dtmf(pad) => pad.id_path().map(|p| (p, 3)),
         _ => None,
     }
 }

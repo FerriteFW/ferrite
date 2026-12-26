@@ -194,6 +194,11 @@ pub(super) fn dma2_use(user: u8, on: bool) {
 /// Playback on: PA4 analog, DAC1 on TMR6's update at the DAC rate, DMA2 channel 3 circular from [`DAC_BUF`]
 /// (the caller has filled both halves), PC12 high.
 pub fn play_start() {
+    play_start_to(true);
+}
+
+/// Start DAC playback, enabling the microphone-line switch only for transmit audio.
+pub fn play_start_to(tx: bool) {
     pin(GPIOA, 4).config(Mode::Analog);
     dma2_use(DMA2_PLAY, true);
     super::modify_shared(CRM_APB1EN, 0, CRM_APB1_TMR6 | CRM_APB1_DAC);
@@ -213,7 +218,7 @@ pub fn play_start() {
     wr(TMR6 + TMR_PR, reload(DAC_HZ) - 1);
     wr(TMR6 + TMR_CTRL2, TMR_CTRL2_PTOS_OVF);
     wr(TMR6 + TMR_SWEVT, 1);
-    MIC_INJECT.output(true, Mode::OutPp);
+    MIC_INJECT.output(tx, Mode::OutPp);
     irq::enable(IRQ_DAC_DMA, PRIO);
     wr(TMR6 + TMR_CTRL1, TMR_CTRL1_CNTEN);
 }

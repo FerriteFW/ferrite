@@ -2053,6 +2053,9 @@ fn apply_settings(app: &mut App, rec: &[u8]) -> Status {
     keep_protected(&mut new, &old);
     *app.set = new;
     app.send_radio_settings();
+    if (new.end_tone, new.tail_mode) != (old.end_tone, old.tail_mode) {
+        app.send_slot_tones();
+    }
     if new.lpm != old.lpm {
         app.set_lpm_mode(new.lpm); // PWR-24.1: as the menu turns it (On goes in, Off comes out)
     }

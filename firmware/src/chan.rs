@@ -61,6 +61,8 @@ pub static GPS_PHASE: AtomicU32 = AtomicU32::new(0);
 /// What the radio is doing, for the GPS task (GPS-4, GPS-22): set by the Radio task with each snapshot.
 pub static RF_STATE: AtomicU8 = AtomicU8::new(0);
 pub const RF_BUSY_KEYED: u8 = 1;
+/// Set by the UI task as soon as shutdown starts so long keyed end-tone sequences abort promptly (TX-33).
+pub static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 /// Dry TX (TX-48): the PA drive held at 0 on every key-up of a `tx` build. Written only by the UI task, from the
 /// App's switch, before it hands the Radio task any command ([`crate::tasks::ui`]'s `to_radio`); read by
 /// [`crate::hal::pa::set`] and the cable's keyed send rule. False at every power-on: never stored.
@@ -117,6 +119,10 @@ pub static TERM_OUT_LOCK: AtomicBool = AtomicBool::new(false);
 /// LINK-13.4, decision 290: what the receive audio carries now (`ferrite_core::rxaudio::source`), set by the Radio
 /// task, read by the DSP task as it frames each block.
 pub static AUDIO_SRC: AtomicU16 = AtomicU16::new(0x00FF);
+
+/// MDC1200 audio session: low two bits are slot + 1 (zero means closed), remaining bits
+/// distinguish successive openings and retunes. The Radio task writes it, the DSP task reads it.
+pub static MDC_AUDIO: AtomicU32 = AtomicU32::new(0);
 
 /// The Radio task: what is heard now, into [`AUDIO_SRC`] (`ferrite_core::rxaudio::source`).
 pub fn heard_now(open: [bool; 3], bcast: Option<u8>, hf: bool) {

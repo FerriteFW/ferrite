@@ -58,6 +58,46 @@ impl Heard {
     }
 }
 
+/// The signalling shown on a slot's card (0 4 3). Only one detector can run, so the snapshot uses the
+/// same seven bytes for both. A length outside the DTMF range marks the four bytes of an MDC packet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Signal {
+    data: [u8; MAX / 2],
+    len: u8,
+}
+
+impl From<Heard> for Signal {
+    fn from(d: Heard) -> Self {
+        Self { data: d.d, len: d.n }
+    }
+}
+
+impl From<crate::mdcrx::Heard> for Signal {
+    fn from(m: crate::mdcrx::Heard) -> Self {
+        if m.is_empty() {
+            return Self::default();
+        }
+        let [hi, lo] = m.id.to_be_bytes();
+        Self { data: [m.op, m.arg, hi, lo, 0, 0], len: Self::MDC }
+    }
+}
+
+impl Signal {
+    const MDC: u8 = u8::MAX;
+
+    pub fn dtmf(self) -> Heard {
+        if self.len == Self::MDC { Heard::NONE } else { Heard { d: self.data, n: self.len } }
+    }
+
+    pub fn mdc(self) -> crate::mdcrx::Heard {
+        if self.len != Self::MDC {
+            return crate::mdcrx::Heard::NONE;
+        }
+        let [op, arg, hi, lo, ..] = self.data;
+        crate::mdcrx::Heard { id: u16::from_be_bytes([hi, lo]), op, arg }
+    }
+}
+
 /// A slot's digits and when the last came: the Radio task keeps one per slot and publishes [`Track::heard`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Track {
@@ -90,6 +130,23 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_signal_holds_either_decoder_in_seven_bytes() {
+        assert_eq!(core::mem::size_of::<Signal>(), 7);
+        assert_eq!(Signal::from(crate::mdcrx::Heard::NONE), Signal::default());
+        let mut digits = Heard::NONE;
+        for n in 0..=MAX {
+            let signal = Signal::from(digits);
+            assert_eq!(signal.dtmf(), digits);
+            assert!(signal.mdc().is_empty());
+            digits.push(n as u8);
+        }
+        let mdc = crate::mdcrx::Heard { id: 0xABCD, op: crate::mdcrx::OP_EMERGENCY, arg: 0x80 };
+        let signal = Signal::from(mdc);
+        assert_eq!(signal.mdc(), mdc);
+        assert!(signal.dtmf().is_empty());
+    }
 
     fn text(h: &Heard) -> [u8; MAX] {
         let mut b = [b' '; MAX];

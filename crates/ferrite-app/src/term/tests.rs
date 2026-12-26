@@ -790,6 +790,20 @@ fn dump_format() {
     }
 }
 
+#[test]
+fn end_tone_picker_skips_retired_dtmf_value() {
+    let mut r = Rig::main();
+    r.app.set.end_tone = 6;
+    r.cmd("get 0 8 4");
+    assert!(r.raw().contains("End tone: Off"));
+    assert_eq!(r.app.slot_tones(0).0, 0);
+
+    r.cmd("set 0 8 4 MDC1200");
+    assert_eq!(r.app.set.end_tone, 7);
+    assert_eq!(r.app.slot_tones(0).0, ferrite_core::tonegen::END_TONE_MDC);
+    assert!(r.raw().contains("End tone: MDC1200"));
+}
+
 /// TERM-13: dump, load on a blank radio, dump again: the same text.
 #[test]
 fn dump_load_round_trip() {

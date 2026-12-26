@@ -49,6 +49,10 @@ pub const fn chip_close_ms(f: u32) -> u16 {
         CHIP_CLOSE_MS
     }
 }
+
+/// A single MDC1200 end burst lasts about 160 ms. Keep an already open SQL long enough to receive it when the
+/// hardware bit drops on the data tones and the carrier still passes the calibrated RSSI threshold.
+pub const MDC_CLOSE_MS: u16 = 200;
 /// SQL-18.8: how long a CTCSS or DCS match must stay lost, at least [`MIN_READS`] readings, before an open
 /// squelch mutes for the tone: stock holds through a missed detection (a count of 10 at its 10 ms loop, V0.27
 /// 0x0801CDA4), so a lone missed reading doesn't drop the audio.
@@ -409,6 +413,24 @@ mod tests {
             assert!(c.step(false, false, 10, CHIP_CLOSE_HF_MS), "held");
         }
         assert!(!c.step(false, false, 10, CHIP_CLOSE_HF_MS), "240 ms");
+    }
+
+    #[test]
+    fn mdc_close_delay_never_opens_and_ends_when_carrier_drops() {
+        let mut c = ChipSq::default();
+        assert!(!c.step(false, false, 200, MDC_CLOSE_MS));
+        assert!(!c.step(true, false, 10, MDC_CLOSE_MS));
+        assert!(!c.step(true, false, 10, MDC_CLOSE_MS));
+        assert!(c.step(true, false, 10, MDC_CLOSE_MS));
+        for _ in 0..15 {
+            assert!(c.step(false, false, 10, MDC_CLOSE_MS));
+        }
+        let mut weak = c;
+        assert!(!weak.step(false, false, 10, CHIP_CLOSE_MS));
+        for _ in 0..4 {
+            assert!(c.step(false, false, 10, MDC_CLOSE_MS));
+        }
+        assert!(!c.step(false, false, 10, MDC_CLOSE_MS));
     }
 
     /// SQL-18.7: at a lone slot's 50 ms poll: two readings open (100 ms), two closed readings close (100 ms); a

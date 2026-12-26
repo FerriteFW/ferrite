@@ -230,9 +230,14 @@ impl App {
         self.set.same_on() && !self.low_power()
     }
 
-    /// DEC-6: the DTMF detector (0 4 3), never in the mode.
+    /// DEC-6: the DTMF detector (0 4 3 = DTMF), never in Low Power Mode.
     pub fn dtmf_wanted(&self) -> bool {
-        self.set.dtmf_rx && !self.low_power()
+        self.set.dtmf_rx == 1 && !self.low_power()
+    }
+
+    /// MDC1200 audio decoder (0 4 3 = MDC1200), never in Low Power Mode.
+    pub fn mdc_wanted(&self) -> bool {
+        self.set.dtmf_rx == 2 && !self.low_power()
     }
 
     /// PWR-24: KISS on (KISS-6), never in the mode.

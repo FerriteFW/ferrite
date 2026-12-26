@@ -301,6 +301,7 @@ impl Radio {
             RadioCmd::Same(on) => self.same_on = on,
             RadioCmd::Pager(baud) => self.pager.baud = baud, // DEC-23
             RadioCmd::DtmfRx(on) => self.dtmf_on = on,
+            RadioCmd::MdcRx(on) => self.mdc_on = on,
             RadioCmd::CwRx(on) => self.cw_on = on,
             RadioCmd::PermitVol(v) => self.permit_vol = v.clamp(ferrite_core::permit::VOL_MIN, ferrite_core::permit::VOL_MAX),
             RadioCmd::PermitStep { i, hz, ms } => {
@@ -333,13 +334,16 @@ impl Radio {
             }
             #[cfg(feature = "tx")]
             RadioCmd::DtmfSend { len } => self.dial(len),
+            #[cfg(feature = "tx")]
+            RadioCmd::MdcEndId(id) => self.tx.mdc_end_id = id,
             // Nothing transmits in this build.
             #[cfg(not(feature = "tx"))]
             RadioCmd::TxTones { .. }
             | RadioCmd::CwCall { .. }
             | RadioCmd::DtmfTiming { .. }
             | RadioCmd::DtmfSeq { .. }
-            | RadioCmd::DtmfSend { .. } => {}
+            | RadioCmd::DtmfSend { .. }
+            | RadioCmd::MdcEndId(_) => {}
             // Not on the radio yet, each waiting on something named in the manual's Status lines: band scope,
             // tone search, crossband (chapters 21, 22, 19): their own exclusive modes, after 2d.
             RadioCmd::ScopeCfg { bars, dwell, strip } => self.scope_cfg = (bars, dwell, strip),

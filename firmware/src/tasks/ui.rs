@@ -127,6 +127,7 @@ fn power_log(what: &str) {
 }
 
 async fn send_shutdown(app: &mut App, held: &mut Option<RadioCmd>) {
+    crate::chan::SHUTTING_DOWN.store(true, Relaxed);
     let t = Instant::now();
     loop {
         to_radio(app, held);

@@ -36,6 +36,9 @@ pub mod dcs;
 pub mod decoders;
 pub mod cwrx;
 pub mod dtmfrx;
+pub mod mdcaudio;
+pub mod mdcrx;
+pub mod mdctx;
 #[cfg(feature = "bench")]
 pub mod fskbench;
 pub mod freq;

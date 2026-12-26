@@ -16,6 +16,15 @@ pub const END_TONES: [&[Step]; 6] = [
     &[(1000, 60), (1250, 60), (1500, 60)],    // Chirp
     &[(2475, 250)],                           // Quindar
 ];
+/// Stored value for MDC1200 Post-ID (0 8 6 3). Value 6 is reserved for the removed DTMF end tone.
+pub const END_TONE_MDC: u8 = 7;
+/// Resolve a stored end tone. The removed value and unknown values are off.
+pub const fn end_tone(stored: u8) -> u8 {
+    match stored {
+        0..=5 | END_TONE_MDC => stored,
+        _ => 0,
+    }
+}
 
 /// TONE-8.1 (ferrite#296): the end tone a PTT over just sent on air, to play again on the radio's own speaker once
 /// receive is back. Only a PTT over's: a crossband pass's end tone (XB) or one from an earlier key-up is never

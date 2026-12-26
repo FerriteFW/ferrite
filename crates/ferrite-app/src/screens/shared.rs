@@ -910,8 +910,10 @@ impl App {
             ("APRS on C", DIM) // APRS-21.2: C listens here; the card shows RX when C receives
         } else if !watched {
             ("off", DIM)
-        } else if !lv.dtmf.is_empty() {
+        } else if !lv.dtmf().is_empty() {
             ("DTMF", GREEN) // DEC-6.1: the card shows "DTMF 101#" ([`wide_state`])
+        } else if !lv.mdc().is_empty() {
+            ("MDC", GREEN) // MDC1200 heard: the card shows "MDC 1234" ([`wide_state`])
         } else if !lv.cw.is_empty() {
             ("CW", GREEN) // DEC-25.1: the card shows "CW PI3UTR" ([`wide_state`])
         } else if lv.heard_tone != 0 {
@@ -938,10 +940,16 @@ pub(crate) fn wide_state(state: &str, lv: &ferrite_core::msg::SlotLive, own: u16
     match state {
         "heard" => heard_text(lv.heard_tone, own, b),
         "DTMF" => {
+            let d = lv.dtmf();
             b.set(b"DTMF ");
-            for i in 0..lv.dtmf.len() {
-                b.push(&[lv.dtmf.char(i)]);
+            for i in 0..d.len() {
+                b.push(&[d.char(i)]);
             }
+        }
+        "MDC" => {
+            let mut tmp = [0u8; 16];
+            let n = lv.mdc().format(&mut tmp);
+            b.set(&tmp[..n]);
         }
         "CW" => {
             b.set(b"CW ");

@@ -694,7 +694,7 @@
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
   | set 0 4 2 6 Off                   # Named only
-  | set 0 4 3 On                      # DTMF decode
+  | set 0 4 3 DTMF                    # DTMF / MDC
   | set 0 4 4 On                      # Popups
   | set 0 4 6 Off                     # CW decode
   | set 0 4 8 On                      # Message card
@@ -768,6 +768,7 @@
   | set 0 8 5 4 On                    # Sidetone
   | set 0 8 5 5 300 ms                # Start delay
   | set 0 8 6 2 Off                   # CW ID
+  | set 0 8 6 3 1234                  # MDC1200 ID
   | set 0 8 7 Off                     # Busy lockout default
   | set 0 8 8 1 Normal                # Subtone level
   | set 0 8 8 2 Off                   # Tail removal
@@ -971,7 +972,7 @@
   | set 0 4 2 4 None                  # Capcode filter
   | set 0 4 2 5 1200                  # Speed
   | set 0 4 2 6 Off                   # Named only
-  | set 0 4 3 On                      # DTMF decode
+  | set 0 4 3 DTMF                    # DTMF / MDC
   | set 0 4 4 On                      # Popups
   | set 0 4 6 Off                     # CW decode
   | set 0 4 8 On                      # Message card
@@ -1045,6 +1046,7 @@
   | set 0 8 5 4 On                    # Sidetone
   | set 0 8 5 5 300 ms                # Start delay
   | set 0 8 6 2 Off                   # CW ID
+  | set 0 8 6 3 1234                  # MDC1200 ID
   | set 0 8 7 Off                     # Busy lockout default
   | set 0 8 8 1 Normal                # Subtone level
   | set 0 8 8 2 Off                   # Tail removal

@@ -331,7 +331,7 @@ impl Twin {
             }
         }
         for (i, s) in live.slots.iter_mut().enumerate() {
-            s.dtmf = self.dtmf[i];
+            s.signal = self.dtmf[i].into();
             s.hits = self.hits[i].unwrap_or(s.hits);
             if let Some(f) = self.scan[i].filter(|_| s.scanning) {
                 s.freq = f;
@@ -455,7 +455,7 @@ mod tests {
         l.slots[1].scanning = true;
         t.read("card B active=0 head=\"SCAN \u{b7} VHF\" state=\"DTMF\" hint=\"DTMF 9#\" freq=147.37500 name=\"\" hits=4 s=\"S1\" meter=1 rx=1 scan=1 kind=slot");
         t.live(&mut l);
-        assert_eq!((l.slots[1].dtmf.len(), l.slots[1].dtmf.char(1), l.slots[1].freq, l.slots[1].hits), (2, b'#', 14_737_500, 4));
+        assert_eq!((l.slots[1].dtmf().len(), l.slots[1].dtmf().char(1), l.slots[1].freq, l.slots[1].hits), (2, b'#', 14_737_500, 4));
         // the module's sleep, as the Status page draws it; More's recent settings
         t.read("t 8,187,40,13,0,9d15,-,\"GPS\" 155,187,77,13,0,9d15,-,\"Sleep 333 s\"\nrecent \"Watch\" \"Squelch\"");
         t.device(&mut d);

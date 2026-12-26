@@ -182,7 +182,7 @@ fn settings() -> Settings {
     s.acars_text = true;
     s.pocsag_named = true;
     s.aprs_mute = false;
-    s.dtmf_rx = false;
+    s.dtmf_rx = 0;
     s.cw_rx = true;
     s.aprs_share = 1;
     s.local = 2;

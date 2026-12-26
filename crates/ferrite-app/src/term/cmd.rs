@@ -1297,6 +1297,8 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
     if want.is_empty() {
         return Err(no!(t, "set needs a value, e.g. set 0 7 1 Dark"));
     }
+    // Older dumps used On when 0 4 3 only switched the DTMF detector.
+    let want = if p == [4, 3] && same(want, b"on") { b"DTMF" } else { want };
     // Typed values (DEC-4's capcode, APRS-26's custom path): taken as written, "None" clears.
     match p {
         [4, 2, 4] => {
@@ -1342,9 +1344,14 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
             }
             app.set_aprs_custom_path(up.as_bytes());
         }
+        [8, 6, 3] => {
+            app.set.mdc_end_id = crate::settings::Settings::parse_mdc_id(want)
+                .ok_or_else(|| no!(t, "MDC1200 ID: 1-4 hex digits"))?;
+            app.send_mdc_end_id();
+        }
         _ => {}
     }
-    if matches!(p, [4, 2, 4] | [5, 9, 2] | [5, 5, 3] | [5, 4] | [4, 2, 3]) {
+    if matches!(p, [4, 2, 4] | [5, 9, 2] | [5, 5, 3] | [5, 4] | [4, 2, 3] | [8, 6, 3]) {
         let mut v = Buf::<24>::new();
         value(app, dev, p, &mut v);
         let mut m = Msg::new();

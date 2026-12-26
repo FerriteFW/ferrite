@@ -82,9 +82,13 @@ impl ferrite_radio::Hw for Radio {
     #[cfg(feature = "tx")]
     async fn end_tone(&mut self) {
         let e = self.tx.end[self.tx.slot as usize % 4];
-        let t = tonegen::END_TONES.get(e as usize).copied().unwrap_or(&[]);
-        self.play_keyed(&mut t.iter().copied()).await;
-        self.tx.end_heard.sent(e); // TONE-8.1: heard here too, once a PTT over's unkey is done
+        if e == tonegen::END_TONE_MDC {
+            self.play_mdc_end().await;
+        } else {
+            let t = tonegen::END_TONES.get(e as usize).copied().unwrap_or(&[]);
+            self.play_keyed(&mut t.iter().copied()).await;
+            self.tx.end_heard.sent(e); // TONE-8.1: heard here too, once a PTT over's unkey is done
+        }
     }
     #[cfg(feature = "tx")]
     async fn cw_id(&mut self) {

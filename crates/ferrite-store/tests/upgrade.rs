@@ -56,7 +56,12 @@ const RENAMED: [(&str, &str); 12] = [
     ("Wake screen on", "Wake on"),
 ];
 /// Values in other words now: `value # name` then, and today's (None: the setting is gone, [`ON_PURPOSE`]).
-const REWORDED: [(&str, Option<&str>); 2] = [("Off on both # GPS during RX/TX", Some("Both # GPS off during")), ("On # Terminal colour", None)];
+const REWORDED: [(&str, Option<&str>); 4] = [
+    ("Off on both # GPS during RX/TX", Some("Both # GPS off during")),
+    ("On # Terminal colour", None),
+    ("Off # DTMF decode", Some("Off # DTMF / MDC")),
+    ("On # DTMF decode", Some("DTMF # DTMF / MDC")),
+];
 
 /// These tests are the RT-950 Pro's (both its UIs): the RM-08 has no release to update from.
 fn applies() -> bool {
@@ -162,6 +167,10 @@ fn differs(i: &Image, was: &Flat, now: &Flat, used: &mut BTreeSet<usize>) -> Vec
     for (k, w) in was {
         let n = now.get(k);
         if n == Some(w) {
+            continue;
+        }
+        // The receive decoder keeps the old DTMF boolean's 0/1 encoding in its new selector.
+        if k == "settings.dtmf_rx" && w.as_bool().map(u64::from).is_some_and(|old| n.and_then(Value::as_u64) == Some(old)) {
             continue;
         }
         let told = ON_PURPOSE.iter().position(|(last, at, to, _)| i.version <= *last && k.starts_with(at) && n.map(|x| x.to_string()) == to.map(String::from));

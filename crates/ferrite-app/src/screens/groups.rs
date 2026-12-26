@@ -193,7 +193,7 @@ const G3: Items = items!(
 const G4: Items = items!(
     "Event log||", txtc!("Every decode and alert."),
     "POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."),
-    "DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."),
+    "DTMF / MDC|DTMF|", txtc!("DTMF digits or MDC1200 ID heard, on the slot's card."),
     "Popups|On|", txtc!("A 3 s toast for each decode."),
     "Weather alerts|On|", txtc!("SAME and your location codes."),
     "CW decode|Off|", txtc!("A repeater's Morse ID on the card. Uses more battery."),
@@ -240,7 +240,7 @@ const G8: Items = items!(
     "Mic gain|8|", txtc!("The radio's mic and a speaker mic, each its own."),
     "End tone|Off|", txtc!("A short tone as you let go of PTT."),
     "DTMF|100 ms|", txtc!("Dialer, memories, timing."),
-    "Callsign and ID|Empty|", txtc!("Your callsign, and CW ID."),
+    "Callsign and ID|Empty|", txtc!("Your callsign, CW ID and MDC1200 ID."),
     "Busy lockout default|Off|", txtc!("For new channels and the VFO."),
     "Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX, audio filters."),
 );
@@ -385,6 +385,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
     ((8, 6), items!(
         "Callsign|Empty|", txtc!("For APRS, CW ID, power-on message."),
         "CW ID|Off|", txtc!("Send your callsign in CW."),
+        "MDC1200 ID|1234|", txtc!("4-digit hex unit ID sent as MDC1200 end tone (0 8 4)."),
     )),
     ((8, 8), items!(
         "Subtone level|Normal|", txtc!("CTCSS/DCS strength: raise for a deaf repeater."),
@@ -607,6 +608,8 @@ enum At {
     Aprs(u16),
     /// A `bool` field of the APRS settings.
     AprsBool(u16),
+    /// The picker skips the retired DTMF end tone at stored value 6.
+    EndTone,
     /// A `Kind::Special` row: nothing here.
     None,
     /// The RM-08's Bluetooth levels (0 3 9 5, 0 3 9 6): 0 BT volume, 1 BT mic gain, 2 what it is for (0 3 9 7)
@@ -634,6 +637,10 @@ impl Setting {
             At::Gps => crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
             // SAFETY: the same, by `aprs!`, for `AprsCfg`.
             At::Aprs(o) | At::AprsBool(o) => unsafe { *(a as *const AprsCfg as *const u8).add(o as usize) },
+            At::EndTone => match ferrite_core::tonegen::end_tone(s.end_tone) {
+                ferrite_core::tonegen::END_TONE_MDC => 6,
+                n => n,
+            },
             At::None => 0,
             #[cfg(feature = "bt-audio")]
             At::Bt(0) => crate::z_bluetooth::vol(s),
@@ -661,6 +668,7 @@ impl Setting {
             // SAFETY: the same, by `aprs!`, for `AprsCfg`.
             At::Aprs(o) => unsafe { *q.add(o as usize) = v },
             At::AprsBool(o) => unsafe { *q.add(o as usize) = (v != 0) as u8 },
+            At::EndTone => s.end_tone = if v == 6 { ferrite_core::tonegen::END_TONE_MDC } else { v },
             At::None => {}
             #[cfg(feature = "bt-audio")]
             At::Bt(0) => crate::z_bluetooth::set_vol(s, v),
@@ -806,6 +814,7 @@ pub(crate) fn typed(p: &[u8]) -> Option<&'static str> {
         [4, 2, 4] => "a capcode up to 2097151, or None",
         [5, 5, 3] => "up to 40 characters, or None",
         [5, 9, 2] => "one or two entries like WIDE1-1,WIDE2-1, or None",
+        [8, 6, 3] => "1-4 hex digits",
         _ => return None,
     })
 }
@@ -853,7 +862,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 116 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -878,7 +887,7 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([4, 2, 4], special),
     field!([4, 2, 5], pocsag_fast: u8, pick!(crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
     field!([4, 2, 6], pocsag_named: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-24.2
-    field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
+    field!([4, 3, 0], dtmf_rx: u8, pick!(crate::settings::SIG_DECODE), Nothing), // DEC-6 / MDC1200
     field!([4, 4, 0], popups: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([4, 5, 1], same: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([4, 6, 0], cw_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-25
@@ -962,13 +971,14 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([8, 2, 3], vox_tail: u8, Kind::Round(VOX_TAILS.len() as u8, vox_tail_text), Vox),
     field!([8, 3, 1], mic_gain: u8, Kind::Level(1, ferrite_core::vox::MIC_MAX, 1, mic_gain_text), MicGain),
     field!([8, 3, 2], spk_gain: u8, Kind::Level(1, ferrite_core::vox::MIC_MAX, 1, mic_gain_text), MicGain), // VOX-15.4
-    field!([8, 4, 0], end_tone: u8, pick!(END_TONE_NAMES), SlotTones),
+    Setting { path: [8, 4, 0], kind: pick!(END_TONE_NAMES), at: At::EndTone, tell: Tell::SlotTones },
     // 50-200 ms in 10 ms steps (DTMF-3)
     field!([8, 5, 3], dtmf_ms: u8, Kind::Level(50, 200, 10, dtmf_ms_text), TxTones),
     field!([8, 5, 4], dtmf_sidetone: bool, Kind::Flip(&ON_OFF), TxTones),
     // 0-1000 ms in 50 ms steps (DTMF-3)
     field!([8, 5, 5], dtmf_delay: u8, Kind::Level(0, 100, 5, dtmf_delay_text), TxTones),
     field!([8, 6, 2], cw_id: u8, pick!(CW_ID_MODES), TxTones),
+    field!([8, 6, 3], special),
     field!([8, 7, 0], busy_default: bool, Kind::Flip(&ON_OFF), BusyDefault),
     field!([8, 8, 1], tone_level: u8, Kind::Stops(&(&crate::settings::TONE_LEVELS as &[&str])), ToneLevel),
     field!([8, 8, 2], tail_mode: u8, pick!(TAIL_MODES), SlotTones),
@@ -1235,6 +1245,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         [8, 6] | [8, 6, 1] => {
             b.set(if s.callsign.is_empty() { b"Empty".as_slice() } else { s.callsign.as_bytes() });
             !s.callsign.is_empty()
+        }
+        [8, 6, 3] => {
+            let hex = s.mdc_end_hex();
+            b.set(&hex);
+            s.mdc_end_id != crate::settings::Settings::DEFAULT.mdc_end_id
         }
         [8, 8, 4] => {
             pick(b, &ON_OFF, s.extend_tx as u8);
@@ -1633,6 +1648,10 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         }
         [8, 2] => reset(app, &[8, 2, 1]),
         [8, 3] => reset(app, &[8, 3, 1]),
+        [8, 6, 3] => {
+            s.mdc_end_id = d.mdc_end_id;
+            app.send_mdc_end_id();
+        }
         [7, 1] => reset(app, &[7, 1, 1]), // DISP-18.2
         _ => {
             if let Some(r) = row(p).filter(|r| !matches!(r.kind, Kind::Special)) {
@@ -1920,6 +1939,7 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
         [8, 6, 1] => {
             super::setup::callsign(app);
         }
+        [8, 6, 3] => app.open_screen(Screen::Dtmf(super::dtmf::DtmfPad::mdc_id(app))),
         // OK on Text edits it (16 characters); the knob still picks off, callsign or text.
         [7, 3, 2] if ok && app.set.pon == 2 => {
             app.text = Buf::from(app.set.pon_text.as_bytes());

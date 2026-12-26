@@ -178,6 +178,8 @@ pub enum RadioCmd {
     Pager(u16),
     /// DEC-6: the BK4829's DTMF detector on (0 4 3).
     DtmfRx(bool),
+    /// MDC1200 receive decode (0 4 9): on or off.
+    MdcRx(bool),
     /// DEC-25: CW decode wanted (0 4 6 on, and nothing that needs the audio capture: DEC-25.4).
     CwRx(bool),
     /// HF mode: enter on a frequency and mode (as [`Param::Mode`]), retune, or leave (HF-3, HF-4). Entering
@@ -221,6 +223,8 @@ pub enum RadioCmd {
     /// Send the first `len` symbols of the sequence on the transmission just keyed (DTMF-3's timing), then say so
     /// in [`TxLive::dtmf_sent`]; the UI unkeys. The key-up is a data one: no end tone or CW ID after it (TONE-11).
     DtmfSend { len: u8 },
+    /// MDC1200 unit ID for the post-ID burst (0 8 6 3).
+    MdcEndId(u16),
     /// TONE-21: talk permit step `i` (0-5) of 0 7 5 7's sequence, (Hz, ms) as `permit::Step`; 0 ms ends it. All six
     /// with 0 ms (talk permit off) is no talk permit. One step a command, so a command stays 8 bytes.
     PermitStep { i: u8, hz: u16, ms: u16 },
@@ -401,6 +405,16 @@ pub enum DspCmd {
     /// DEC-25: the slot whose squelch is open, for the CW decoder ([`DecoderKind::Cw`]: the capture runs while
     /// it is set), or [`CW_NONE`]. The Radio task sends it while 0 4 6 is on.
     Cw(u8),
+    /// The squelch-gated MDC1200 audio source changed (its current session is shared with the DSP task).
+    Mdc,
+    /// One software-generated Post-ID burst, routed to the transmitter or the local speaker.
+    MdcPlay { id: u16, output: MdcOutput, deadline: u64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MdcOutput {
+    Transmit { narrow: bool },
+    Speaker { level: u8 },
 }
 
 /// [`DspCmd::Cw`]: no slot to decode.
@@ -473,10 +487,20 @@ pub struct SlotLive {
     pub skips: u8,
     /// The tone hint (TSRCH-13): the tone word heard on a carrier the slot's tone squelch keeps shut, 0 none.
     pub heard_tone: u16,
-    /// DTMF heard on the slot (DEC-6.1): the digits its card shows for a while.
-    pub dtmf: crate::dtmfrx::Heard,
+    /// Signalling heard on the slot (0 4 3: DTMF digits or MDC1200 unit ID, sharing 7 bytes).
+    pub signal: crate::dtmfrx::Signal,
     /// CW heard on the slot (DEC-25.1): the Morse its card shows for a while.
     pub cw: crate::cwrx::Heard,
+}
+
+impl SlotLive {
+    pub fn dtmf(&self) -> crate::dtmfrx::Heard {
+        self.signal.dtmf()
+    }
+
+    pub fn mdc(&self) -> crate::mdcrx::Heard {
+        self.signal.mdc()
+    }
 }
 
 /// All three slots, published by the Radio task as one snapshot; [`Live`] stays the single-receiver view.

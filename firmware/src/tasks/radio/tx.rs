@@ -1,6 +1,7 @@
 //! Transmit (the `tx` build).
 
 use super::*;
+use ferrite_core::msg::MdcOutput;
 
 /// The `tx` build's transmit side (manual chapter 15).
 #[cfg(feature = "tx")]
@@ -584,6 +585,82 @@ impl Radio {
         radio_chip::tones_end(self.chip(n));
     }
 
+    /// Keyed wait sliced in 20 ms steps (within stallcheck's 40 ms budget) that aborts immediately on shutdown.
+    async fn wait_keyed(&self, mut ms: u32) -> bool {
+        while ms > 0 {
+            if crate::chan::SHUTTING_DOWN.load(core::sync::atomic::Ordering::Relaxed) {
+                return false;
+            }
+            if ms >= 20 {
+                Timer::after_millis(20).await;
+                ms -= 20;
+            } else {
+                Timer::after_millis(5).await;
+                ms = ms.saturating_sub(5);
+            }
+        }
+        !crate::chan::SHUTTING_DOWN.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Play one MDC1200 burst through DAC1. Service the chip decoders during local playback.
+    async fn mdc_audio(&mut self, id: u16, output: MdcOutput) -> bool {
+        use core::sync::atomic::Ordering::Relaxed;
+        let deadline = now_ms() + 300;
+        let done = &crate::tasks::dsp::MDC_PLAY_DONE;
+        done.reset();
+        if crate::chan::DSP.try_send(ferrite_core::msg::DspCmd::MdcPlay { id, output, deadline }).is_err() {
+            return false;
+        }
+        // Leave a DMA half for the DSP to turn off its route before we proceed with the unkey.
+        while now_ms() < deadline + 10 {
+            if let Some((stamp, sent)) = done.try_take() {
+                if stamp == deadline {
+                    return sent && !crate::chan::SHUTTING_DOWN.load(Relaxed);
+                }
+            }
+            match output {
+                MdcOutput::Transmit { .. } => Timer::after_millis(5).await,
+                MdcOutput::Speaker { .. } => self.sound_wait(5_000).await,
+            }
+        }
+        false
+    }
+
+    /// 0 8 4 = MDC1200: send the software Post-ID burst using the APRS DAC-to-modulator audio path.
+    pub(super) async fn play_mdc_end(&mut self) {
+        let Some(n) = self.tx.chip.filter(|&n| self.has(n)) else { return };
+        self.chip(n).tx_source(bk4829::tx::Source::Tones);
+        // Borrow the audio route only for the burst. Crossband unkeys through a separate cleanup path.
+        // The RM-08 has no accessory route. Its ACC_ROUTE alias is the speaker mute.
+        let previous_route = (ferrite_core::model::MODEL.id == 1).then(|| {
+            let on = crate::board::ACC_ROUTE.read();
+            crate::board::ACC_ROUTE.write(false);
+            on
+        });
+        let previous_stage = AMP_EN[0].read();
+        super::pb8(true);
+        let id = self.tx.mdc_end_id;
+        let sent = if self.wait_keyed(tonegen::TONE_LEAD_MS as u32).await {
+            let saved = radio_chip::tx_test_filters(&mut self.chip(n), ferrite_core::txfilters::Filters::Data);
+            self.chip(n).mic_gain(ferrite_core::vox::MIC_DATA);
+            self.chip(n).tx_source(bk4829::tx::Source::Mic);
+            let sent = self.mdc_audio(id, MdcOutput::Transmit { narrow: self.tx.narrow }).await;
+            self.chip(n).tx_source(bk4829::tx::Source::Tones);
+            radio_chip::tx_test_restore(&mut self.chip(n), &saved);
+            sent
+        } else {
+            false
+        };
+        if let Some(on) = previous_route {
+            crate::board::ACC_ROUTE.write(on);
+        }
+        AMP_EN[0].write(previous_stage);
+        if sent {
+            self.tx.mdc_sent_id = id;
+            self.tx.end_heard.sent(tonegen::END_TONE_MDC);
+        }
+    }
+
     /// TONE-8.1 (ferrite#296): the end tone a PTT over just sent on air, played again on the radio's own speaker as
     /// stock's release beep is heard, from the MCU's DAC at the key beeps' volume (SND-11; a signal already playing
     /// skips it, SND-13). As the message chime: the amp on once and the notes back to back, so it sounds as on air
@@ -591,8 +668,23 @@ impl Radio {
     /// plays it after the first tick past the unkey, so the receivers are back first and the UI has the unkey.
     pub(super) async fn end_tone_heard(&mut self) {
         let e = self.tx.end_heard.take_due();
-        let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
+        if e == tonegen::END_TONE_MDC {
+            if self.dac_taken() || playing {
+                return;
+            }
+            for n in 0..2u8 {
+                if self.has(n) && self.tuned[n as usize].is_some() {
+                    radio_chip::beep_mute(&mut self.chip(n));
+                }
+            }
+            let sent = self.mdc_audio(self.tx.mdc_sent_id, MdcOutput::Speaker { level: self.beep_level }).await;
+            if sent {
+                log(b"end tone heard ", e as u32);
+            }
+            return;
+        }
+        let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
         if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
             return;
         }

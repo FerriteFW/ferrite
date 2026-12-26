@@ -195,8 +195,8 @@ macro_rules! settings_fields {
             tx_hpf, preemph, rx_hpf, deemph, spk_gain,
             // 0.9.15's block (TONE-21.5's 0 7 5 8, SND-16's 0 7 5 9): new bytes go after it
             permit_vol, rx_gate,
-            // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
-            msg_card,
+            // 0.9.17's message card, five reserved bytes and MDC1200 ID (0 8 6 3): new bytes go after it
+            msg_card, spare_end_id, mdc_end_id,
         } }
     };
 }
@@ -434,9 +434,9 @@ pub(crate) const SPK_GAIN_BYTES: usize = 1;
 #[cfg(test)]
 pub(crate) const BYTES_0915: usize = 2;
 
-/// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
+/// 0.9.17's bytes: 0 4 8's Message card (1) + reserved bytes (5) + 0 8 6 3's MDC1200 ID (2).
 #[cfg(test)]
-pub(crate) const BYTES_0917: usize = 1;
+pub(crate) const BYTES_0917: usize = 8;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -966,7 +966,7 @@ mod tests {
         let mut b = App::new(leak(true), alert());
         b.restore_state(&mut SliceSource(&v.0), &store);
         assert_eq!(b.active, 2);
-        assert!(b.out.q.len() <= 25, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 25: TONE-21.5's volume
+        assert!(b.out.q.len() <= 26, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 26 includes the end IDs
         assert_eq!(boot_cmds(&mut b)[0], Some(2), "MODE-6.5: the saved active slot reaches the Radio task");
     }
 

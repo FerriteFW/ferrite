@@ -26,8 +26,11 @@ use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 use crate::screens::geometry::dtmf::*;
 
-/// The dialer's memory link: none (a plain dial) or the memory it was opened from.
+/// The dialer's memory link: none (a plain dial), MDC1200 ID (0 8 6 3), or a memory slot.
 const NONE: u8 = 0xFF;
+const MDC_ID: u8 = 0xFD;
+
+const HEX_CHARS: &[u8; 16] = b"0123456789ABCDEF";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DtmfPad {
@@ -47,6 +50,54 @@ impl DtmfPad {
     pub fn memories() -> Self {
         DtmfPad { list: true, cur: 0, digits: Dtmf::default() }
     }
+
+    /// 0 8 6 3: MDC1200 unit ID dialer (1-4 hex digits `0-9 A-F`, hold 1-6 for A-F).
+    pub fn mdc_id(app: &App) -> Self {
+        let mut digits = Dtmf::default();
+        let id = app.set.mdc_end_id;
+        for shift in [12, 8, 4, 0] {
+            digits.push(((id >> shift) & 0xF) as u8);
+        }
+        DtmfPad { list: false, cur: MDC_ID, digits }
+    }
+
+    /// TERM-17: the terminal leaves the ID being typed on the radio alone.
+    pub(crate) fn id_path(self) -> Option<[u8; 3]> {
+        match self.cur {
+            MDC_ID => Some([8, 6, 3]),
+            _ => None,
+        }
+    }
+
+    fn max_len(self) -> u8 {
+        match self.cur {
+            MDC_ID => 4,
+            _ => Dtmf::MAX,
+        }
+    }
+
+    fn format_digits(self, out: &mut Buf<16>) {
+        if self.cur == MDC_ID {
+            for i in 0..self.digits.len {
+                out.push(&[HEX_CHARS[self.digits.get(i) as usize & 15]]);
+            }
+        } else {
+            self.digits.text(out);
+        }
+    }
+}
+
+/// Saves the MDC1200 ID (0 8 6 3) and returns to the menu.
+fn save_id(app: &mut App, s: DtmfPad) {
+    let mut t = Buf::<16>::new();
+    s.format_digits(&mut t);
+    let Some(id) = crate::settings::Settings::parse_mdc_id(t.as_bytes()) else {
+        return app.toast_t(b"MDC1200 ID", txt!("type 1-4 hex digits"));
+    };
+    app.set.mdc_end_id = id;
+    app.send_mdc_end_id();
+    app.back();
+    app.toast_t(b"MDC1200 ID", txt!("saved"));
 }
 
 /// Sends what the dialer holds on the active slot: the transmit checks first (DTMF-1).
@@ -76,11 +127,23 @@ fn keep(app: &mut App, s: DtmfPad, store: &impl ChannelStore) {
 
 impl View for DtmfPad {
     fn name(self) -> &'static str {
-        if self.list { "DTMF memories" } else { "DTMF dialer" }
+        if self.list {
+            "DTMF memories"
+        } else if self.cur == MDC_ID {
+            "MDC1200 ID"
+        } else {
+            "DTMF dialer"
+        }
     }
 
     fn title(self, _: &App, b: &mut Buf<10>) {
-        b.set(if self.list { b"DTMF mem" } else { b"DTMF" });
+        b.set(if self.list {
+            b"DTMF mem"
+        } else if self.cur == MDC_ID {
+            b"MDC1200"
+        } else {
+            b"DTMF"
+        });
     }
 
     fn timeout(self) -> Option<u32> {
@@ -129,19 +192,33 @@ impl View for DtmfPad {
                 (Key::Exit, Short) => return app.back(),
                 _ => return,
             }
+        } else if s.cur == MDC_ID {
+            match (e.key, e.press) {
+                (Key::Digit(d), Short) if s.digits.len < s.max_len() => {
+                    s.digits.push(d);
+                }
+                // A-F: hold 1-6 (consistent with DTMF's hold 1-4 for A-D)
+                (Key::Digit(d @ 1..=6), Long) if s.digits.len < s.max_len() => {
+                    s.digits.push(9 + d);
+                }
+                (Key::Menu, Short) => return save_id(app, s),
+                (Key::Exit, Short) if s.digits.len > 0 => s.digits.pop(),
+                (Key::Exit, Short) => return app.back(),
+                _ => return,
+            }
         } else {
             match (e.key, e.press) {
-                (Key::Digit(d), Short) => {
+                (Key::Digit(d), Short) if s.digits.len < s.max_len() => {
                     s.digits.push(d);
                 }
                 // A-D: hold 1-4 (the pad has no A-D keys)
-                (Key::Digit(d @ 1..=4), Long) => {
+                (Key::Digit(d @ 1..=4), Long) if s.digits.len < s.max_len() => {
                     s.digits.push(9 + d);
                 }
-                (Key::Star, Short) => {
+                (Key::Star, Short) if s.digits.len < s.max_len() => {
                     s.digits.push(14);
                 }
-                (Key::Hash, Short) => {
+                (Key::Hash, Short) if s.digits.len < s.max_len() => {
                     s.digits.push(15);
                 }
                 (Key::Menu, Short) => return send(app, &s.digits),
@@ -179,31 +256,38 @@ impl View for DtmfPad {
             app.help_txt(lcd, MEM_HELP.0, MEM_HELP.1, txt!("OK opens one; # names it; * clears it.", rm08 = "Push: open, # name, * clear"), b"MENU 0 8 5 2");
             return;
         }
-        // Dialer: what's typed, large; the slot it goes out on; how A-D are typed.
+        // Dialer / ID editor: what's typed, large.
         let mut t = Buf::<16>::new();
-        self.digits.text(&mut t);
+        self.format_digits(&mut t);
         let mut head = Buf::<24>::new();
-        if self.cur != NONE {
+        if self.cur == MDC_ID {
+            head.set(b"MDC1200 ID");
+        } else if self.cur != NONE {
             let _ = uwrite!(head, "Memory {} ", self.cur + 1);
             head.push(cx.store.data().dtmf_name(self.cur).as_bytes());
         } else {
             head.set(b"Dialer");
         }
         let mut right = Buf::<16>::new();
-        let _ = uwrite!(right, "{}/16", self.digits.len);
+        let _ = uwrite!(right, "{}/{}", self.digits.len, self.max_len());
         app.list_head(lcd, head.as_bytes(), right.as_bytes());
         if app.dirty(R_NOTE, Mix::new().h(&t).get()) {
             ferrite_ui::canvas::banded(lcd, 8, BOX_Y, W - 16, 60, BG, |lcd| {
                 lcd.frame_r(8, BOX_Y, W - 16, 60, 3, if t.is_empty() { LINE } else { BLUE });
-                let s: &[u8] = if t.is_empty() { b"type the digits" } else { t.as_bytes() };
+                let placeholder: &[u8] = if self.cur == MDC_ID { b"type hex ID" } else { b"type the digits" };
+                let s: &[u8] = if t.is_empty() { placeholder } else { t.as_bytes() };
                 let (f, c) = if t.is_empty() { (&BODY, DIM) } else { (&TITLE, TEXT) };
                 w::field(lcd, 12, W - 24, BOX_Y + 10, BOX_Y + 50, BOX_Y + 36, s, &w::st(f, c, BG, Align::Center));
             });
         }
-        let a = app.active;
         let mut slot = Buf::<32>::new();
-        let _ = uwrite!(slot, "Sends on slot {} \u{b7} ", ["A", "B", "C"][a as usize % 3]);
-        slot.push(w::freq3(app.slot(a).freq()).as_bytes());
+        if self.cur == MDC_ID {
+            slot.set(b"Post-ID on PTT release (0 8 4)");
+        } else {
+            let a = app.active;
+            let _ = uwrite!(slot, "Sends on slot {} \u{b7} ", ["A", "B", "C"][a as usize % 3]);
+            slot.push(w::freq3(app.slot(a).freq()).as_bytes());
+        }
         if app.dirty(R_LINE, Mix::new().h(&slot).get()) {
             if SLOT_LINES > 1 {
                 // (a narrow screen's big text: "Sends on slot A" over the frequency)
@@ -212,12 +296,18 @@ impl View for DtmfPad {
                 w::field(lcd, 8, W - 16, SLOT_Y, SLOT_Y + 18, SLOT_Y + 14, slot.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
             }
         }
-        app.help_txt(lcd, w::HINT_Y - HELP_H - 4, HELP_H, txt!("Hold 1-4 for A-D. Hold MENU keeps it as a memory.", rm08 = "Hold 1-4 for A-D. Hold Push or MENU: save it."), b"MENU 0 8 5 1");
+        if self.cur == MDC_ID {
+            app.help_txt(lcd, w::HINT_Y - HELP_H - 4, HELP_H, txt!("Hold 1-6 for A-F. OK saves 1-4 hex digits.", rm08 = "Hold 1-6 for A-F. Push or MENU saves."), b"MENU 0 8 6 3");
+        } else {
+            app.help_txt(lcd, w::HINT_Y - HELP_H - 4, HELP_H, txt!("Hold 1-4 for A-D. Hold MENU keeps it as a memory.", rm08 = "Hold 1-4 for A-D. Hold Push or MENU: save it."), b"MENU 0 8 5 1");
+        }
     }
 
     fn hints(self, _: &App) -> Hints {
         if self.list {
             hints!("OK" "Open", "#" "Name", "*" "Clear")
+        } else if self.cur == MDC_ID {
+            hints!("0-9" "Type", "OK" "Save", "BACK" "Delete")
         } else {
             hints!("0-9 * #" "Type", "OK" "Send", "BACK" "Delete")
         }

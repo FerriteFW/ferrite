@@ -25,12 +25,13 @@ pub struct Decode {
     same: Option<bool>,
     pager: Option<u16>,
     dtmf: Option<bool>,
+    mdc: Option<bool>,
     cw: Option<bool>,
 }
 
 impl Decode {
     pub const fn new() -> Self {
-        Decode { same: None, pager: None, dtmf: None, cw: None }
+        Decode { same: None, pager: None, dtmf: None, mdc: None, cw: None }
     }
 
     /// One turn of the UI task's loop.
@@ -43,6 +44,10 @@ impl Decode {
         let dtmf = app.dtmf_wanted(); // DEC-6
         if self.dtmf != Some(dtmf) && RADIO.try_send(RadioCmd::DtmfRx(dtmf)).is_ok() {
             self.dtmf = Some(dtmf);
+        }
+        let mdc = app.mdc_wanted();
+        if self.mdc != Some(mdc) && RADIO.try_send(RadioCmd::MdcRx(mdc)).is_ok() {
+            self.mdc = Some(mdc);
         }
         let cw = app.cw_wanted(); // DEC-25, DEC-25.4
         if self.cw != Some(cw) && RADIO.try_send(RadioCmd::CwRx(cw)).is_ok() {

@@ -928,7 +928,7 @@ fn m_gather(app: &mut App, cx: &Cx<impl ChannelStore>, s: u8, a: u8) -> MRow {
         (info, ic) = (Buf::from(b"* turns it back on"), SUB);
     }
     // DEC-6.1.1: DTMF heard or a tone hint takes the state word while the slot still receives; the frame stays
-    let rx = (state == "RX" || matches!(state, "DTMF" | "CW" | "heard") && lv.squelch_open) && !tx;
+    let rx = (state == "RX" || matches!(state, "DTMF" | "MDC" | "CW" | "heard") && lv.squelch_open) && !tx;
     MRow { s, sel: s == a, kind, tx, rx, digits, big, full, mode, power, pc, lead, text, info, ic, pill, pill_c }
 }
 

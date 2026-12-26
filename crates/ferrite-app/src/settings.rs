@@ -398,8 +398,9 @@ pub struct Settings {
     pub sq_chip_old: bool,
     /// 0 5 9 6: C starts muted in APRS mode (APRS-2, APRS-15.2); \* on C in APRS mode flips it.
     pub aprs_mute: bool,
-    /// 0 4 3 DTMF decode (DEC-6): the digits heard on a slot's card.
-    pub dtmf_rx: bool,
+    /// 0 4 3 (DEC-6): receive signalling decoder: 0 Off, 1 DTMF (default), 2 MDC1200.
+    /// Stored in the same 1-byte slot as the old bool (0 = Off, 1 = DTMF, 2 = MDC1200).
+    pub dtmf_rx: u8,
     /// 0 4 6 CW decode (DEC-25): a repeater's Morse ID on the slot's card; off by default (the audio capture runs
     /// whenever a slot is heard).
     pub cw_rx: bool,
@@ -468,7 +469,14 @@ pub struct Settings {
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+    /// Reserved bytes at the former DTMF end ID position. Keep the saved MDC1200 ID at its original offset.
+    pub(crate) spare_end_id: [u8; 5],
+    /// 0 8 6 3: MDC1200 unit ID (4-digit hex) sent as Post-ID when 0 8 4 is MDC1200.
+    pub mdc_end_id: u16,
 }
+
+/// 0 4 3: receive signalling decoder choices (stored as 0 Off, 1 DTMF, 2 MDC1200).
+pub const SIG_DECODE: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\x00DTMF\x00MDC1200\0");
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
 pub const PERMIT_VOL_ZERO: u8 = (-ferrite_core::permit::VOL_MIN) as u8;
@@ -507,8 +515,8 @@ pub const ARRIVAL_M: [u16; 6] = [0, 50, 100, 200, 500, 1000];
 pub const TAIL_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Receive\0Transmit\0Both\0");
 /// 0 8 8 3's values (TONE-5).
 pub const TAIL_PHASES: ferrite_core::strtab::List = ferrite_core::strtab::List("55 Hz\x00120\u{b0}\x00180\u{b0}\x00240\u{b0}\0");
-/// 0 8 4's values (TONE-10), as `tonegen::END_TONES`.
-pub const END_TONE_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Beep\0Two-tone up\0Two-tone down\0Chirp\0Quindar\0");
+/// 0 8 4's values (TONE-10), as `tonegen::END_TONES` followed by MDC1200.
+pub const END_TONE_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Beep\0Two-tone up\0Two-tone down\0Chirp\0Quindar\0MDC1200\0");
 /// 0 8 6 2's values (VOX-12).
 pub const CW_ID_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Every 10 min\0On unkey\0");
 
@@ -735,7 +743,7 @@ impl Settings {
         pocsag_named: false,
         sq_chip_old: false,
         aprs_mute: true,
-        dtmf_rx: true,
+        dtmf_rx: 1,
         cw_rx: false,
         aprs_share: 0,
         local: crate::local::DEFAULT_RANGE,
@@ -761,7 +769,29 @@ impl Settings {
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
         msg_card: true,
+        spare_end_id: [0; 5],
+        mdc_end_id: ferrite_core::mdctx::DEFAULT_ID,
     };
+
+    /// Formats 0 8 6 3's MDC1200 unit ID as 4 uppercase hex digits (e.g. `"1234"`).
+    pub fn mdc_end_hex(&self) -> [u8; 4] {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        let id = self.mdc_end_id;
+        [HEX[(id >> 12 & 0xF) as usize], HEX[(id >> 8 & 0xF) as usize], HEX[(id >> 4 & 0xF) as usize], HEX[(id & 0xF) as usize]]
+    }
+
+    /// Parses 1-4 hex digits into an MDC1200 unit ID (`u16`).
+    pub fn parse_mdc_id(s: &[u8]) -> Option<u16> {
+        if s.is_empty() || s.len() > 4 {
+            return None;
+        }
+        let mut v = 0u16;
+        for &c in s {
+            let d = (c as char).to_digit(16)?;
+            v = (v << 4) | d as u16;
+        }
+        Some(v)
+    }
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
     /// settings write). FM AGC (0 2 6 2) is 0-10 and the clock (0 6 6) 0-1; the menu multiplies both in a u8,
@@ -797,6 +827,9 @@ impl Settings {
         }
         if self.fm_agc > AGC_MAX {
             self.fm_agc = Self::DEFAULT.fm_agc;
+        }
+        if self.dtmf_rx as usize >= SIG_DECODE.len() {
+            self.dtmf_rx = Self::DEFAULT.dtmf_rx;
         }
         if self.clock as usize >= CLOCKS.len() {
             self.clock = Self::DEFAULT.clock;

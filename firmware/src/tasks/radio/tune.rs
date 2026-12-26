@@ -121,6 +121,10 @@ impl Radio {
         }
         // SQL-18.10: light only from a receive tune this chip is still in (awake, tuned, not since used otherwise)
         let old = self.tuned[n as usize];
+        if self.mdc_live.is_some() && self.mdc_live == old {
+            self.mdc_audio = None;
+            self.mdc_tick(now_ms() as u32);
+        }
         let from = old.is_some() || kept; // BCR-23.1: a kept chip returns light too
         let receiving = !asleep && self.rx_set[n as usize].is_some();
         self.light[n as usize] = (from && receiving).then(|| old.map(|o| o.0) == want.map(|w| w.0));
@@ -434,7 +438,7 @@ impl Radio {
             #[cfg(feature = "tx")]
             Param::Power => return self.tx.power[slot as usize % 4] = value.clamp(0, 2) as u8,
             #[cfg(feature = "tx")]
-            Param::EndTone => return self.tx.end[slot as usize % 4] = (value as u8).min(tonegen::END_TONES.len() as u8 - 1),
+            Param::EndTone => return self.tx.end[slot as usize % 4] = tonegen::end_tone(value as u8),
             Param::Tail => {
                 s.rx_tail = value & 1 != 0;
                 #[cfg(feature = "tx")]

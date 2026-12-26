@@ -2261,6 +2261,7 @@ impl App {
         self.out.push(RadioCmd::TxTimeout(self.set.tx_timeout_s() as u16));
         self.send_vox();
         self.send_tx_tones();
+        self.send_mdc_end_id();
         self.send_si_opts();
         self.out.push(RadioCmd::AudioFilters(self.set.audio_filters())); // SND-15
     }
@@ -2310,6 +2311,11 @@ impl App {
         self.send_permit();
     }
 
+    /// Send the complete pair on edits and full settings syncs, including a reset or a link write.
+    pub(crate) fn send_mdc_end_id(&mut self) {
+        self.out.push(RadioCmd::MdcEndId(self.set.mdc_end_id));
+    }
+
     /// TONE-21: 0 7 5 7's talk permit sequence to the Radio task, a step a command (all 0 ms while it is off), after
     /// 0 7 5 8's volume (TONE-21.5).
     pub(crate) fn send_permit(&mut self) {
@@ -2337,7 +2343,7 @@ impl App {
         }
         let ch = self.slots[slot as usize % SLOTS].ch.filter(|_| !self.slots[slot as usize % SLOTS].vfo_mode);
         let end = match ch.map_or(0, |c| c.end_tone()) {
-            0 => self.set.end_tone % 6,
+            0 => ferrite_core::tonegen::end_tone(self.set.end_tone),
             e => e - 1, // Off, then the presets in 0 8 4's order
         };
         let tail = match ch.map_or(0, |c| c.tail()) {

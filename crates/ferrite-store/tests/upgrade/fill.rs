@@ -188,7 +188,8 @@ fn settings() -> Settings {
     s.local = 2;
     s.sat_min_el = 4;
     s.decode_log = true;
-    s.tracker = true;
+    s.tracker = 1; //@ pub tracker: u8
+    //~ s.tracker = true; //@ pub tracker: bool
     s.kiss_via = 1;
     s.resume_tool = 2;
     s.theme_color = 3;

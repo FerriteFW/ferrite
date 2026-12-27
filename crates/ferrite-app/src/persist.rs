@@ -778,15 +778,15 @@ mod tests {
     /// with Tracker off and the port Bluetooth, so no radio starts beaconing on its own after the update.
     #[test]
     fn tracker_and_kiss_port_round_trip() {
-        let a = Settings { tracker: true, kiss_via: 1, ..Settings::DEFAULT };
+        let a = Settings { tracker: 1, kiss_via: 1, ..Settings::DEFAULT };
         let mut v = Vec2(std::vec::Vec::new());
         a.save(&mut v);
         let mut b = Settings::DEFAULT;
         b.load(&mut SliceSource(&v.0));
-        assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (true, 1, 1));
+        assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (1, 1, 1));
         let mut old = Settings::DEFAULT;
         old.load(&mut SliceSource(&v.0[..v.0.len() - 8 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour, airband display, e-mail's rest or talk permit
-        assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (false, 2, 0));
+        assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (0, 2, 0));
     }
 
     /// GPS-1.4: a radio keeps the setting it has. 0 6 1's byte is where the old on/off bool was, with Off and On

@@ -532,9 +532,6 @@ pub struct App {
     /// The APRS settings from the APRS store ([`aprs`]), and whether they were loaded and need writing back.
     aprs: aprs::AprsCfg,
     aprs_st: u8,
-    /// APRS-29.2: 0 5 6 1's mode before Tracker started its own beacons (it was off or manual), put back when 0 5 3
-    /// leaves Tracker unless 0 5 6 1 changed meanwhile, so stepping through Tracker to On leaves no beacons behind.
-    tracker_was: Option<u8>,
     /// DEC-20: the 0 5 3 value Pager replaced when 0 4 2 2 turned it on (RAM only: Off after a restart).
     pager_was: Option<u8>,
     /// MODE-5.1: # paused home's scope strip (single + scope), so the watch and APRS have the receiver (RAM only).
@@ -727,7 +724,6 @@ impl App {
             lit: 0,
             aprs: aprs::AprsCfg::DEFAULT,
             aprs_st: 0,
-            tracker_was: None,
             pager_was: None,
             strip_paused: false,
             want_reset: false,

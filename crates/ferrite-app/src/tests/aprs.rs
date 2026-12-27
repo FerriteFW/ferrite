@@ -1168,14 +1168,14 @@ fn aprs_mode_selector_off_tracker_on_kiss() {
     a.tick();
     assert_eq!(shown(&a, &mut b), "KISS");
     assert_eq!((a.app.set.kiss_port, a.app.aprs_holder()), (2, Some(Holder::Kiss)), "Bluetooth, 0 5 8's default");
-    assert!(!a.app.set.aprs_mode && !a.app.set.tracker);
+    assert!(!a.app.set.aprs_mode && a.app.set.tracker == 0);
     change(&mut a.app, &[5, 8], 1);
     assert_eq!((a.app.set.kiss_port, a.app.set.kiss_via), (1, 1), "0 5 8 moves KISS to the cable");
     change(&mut a.app, &[5, 3], 1);
     a.tick();
     // DEC-20, APRS-29.3: Pager after KISS, the same switch as 0 4 2 2
     assert_eq!((shown(&a, &mut b), a.app.aprs_holder(), a.app.set.kiss_port), ("Pager".into(), Some(Holder::Pager), 0));
-    assert!(a.app.set.pocsag_on && !a.app.set.aprs_mode && !a.app.set.tracker);
+    assert!(a.app.set.pocsag_on && !a.app.set.aprs_mode && a.app.set.tracker == 0);
     change(&mut a.app, &[5, 3], 1);
     a.tick();
     assert_eq!((shown(&a, &mut b), a.app.aprs_holder(), a.app.set.kiss_port), ("Off".into(), None, 0));
@@ -1187,6 +1187,38 @@ fn aprs_mode_selector_off_tracker_on_kiss() {
     assert_eq!(a.app.aprs_cfg().beacon, 3, "already automatic: kept");
     change(&mut a.app, &[5, 3], 1);
     assert_eq!(a.app.aprs_cfg().beacon, 3);
+}
+
+/// APRS-29.2: a restart in Tracker keeps what 0 5 6 1 was before it, so leaving Tracker afterwards still puts it back
+/// and On sends no beacons nobody asked for (found on black, Dec 27, 2026: beacons stayed on every 10 min).
+#[test]
+fn tracker_gives_the_beacon_mode_back_after_a_restart() {
+    use crate::persist::Persist;
+    use crate::screens::groups::change;
+    struct Bytes(std::vec::Vec<u8>);
+    impl crate::persist::Sink for Bytes {
+        fn put(&mut self, b: &[u8]) {
+            self.0.extend_from_slice(b);
+        }
+    }
+    // off, manual, and every 2 min (the user's own: kept)
+    for (was, after) in [(0, 0), (1, 1), (3, 3)] {
+        let mut a = A::new();
+        a.app.set_aprs(AprsCfg { beacon: was, ..*a.app.aprs_cfg() });
+        change(&mut a.app, &[5, 3], 1);
+        assert!(a.app.aprs_cfg().beacons_on(), "a tracker beacons");
+        let mut rec = Bytes(std::vec::Vec::new());
+        a.app.set.save(&mut rec);
+        let cfg = *a.app.aprs_cfg();
+        // the restart: a new App from what was saved
+        let mut b = A::new();
+        b.app.set.load(&mut crate::persist::SliceSource(&rec.0));
+        b.app.set_aprs(cfg);
+        assert_eq!(b.app.set.aprs_select(), 1, "Tracker still");
+        change(&mut b.app, &[5, 3], 1);
+        assert_eq!(b.app.set.aprs_select(), 2, "On");
+        assert_eq!(b.app.aprs_cfg().beacon, after, "0 5 6 1 was {was}");
+    }
 }
 
 /// MODE-5.1, DEC-20: Pager mode's C blocks home's strip as APRS's does: C active on the single + scope layout, no

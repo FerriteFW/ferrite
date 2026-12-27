@@ -412,8 +412,10 @@ pub struct Settings {
     pub sat_min_el: u8,
     /// 0 5 9 8 Decode log (APRS-56): each packet heard but not decoded goes to the event log. Off by default.
     pub decode_log: bool,
-    /// 0 5 3 (APRS-29.2): Tracker, timed or smart beacons only on slot C, with APRS mode and KISS off.
-    pub tracker: bool,
+    /// 0 5 3 (APRS-29.2): Tracker, timed or smart beacons only on slot C, with APRS mode and KISS off. 0 no, 1 yes; 2 up:
+    /// yes, and 0 5 6 1 was this less 2 (off or manual) before Tracker started its own beacons, put back when 0 5 3
+    /// leaves it. A bool until 0.9.19, and read as one by older versions, so any of them is Tracker there.
+    pub tracker: u8,
     /// 0 5 8 (KISS-6.1): the KISS port 0 5 3's KISS uses, 1 cable or 2 Bluetooth ([`KISS_VIA`]); kept while KISS is off.
     pub kiss_via: u8,
     /// BOOT-19 (decision 469): the tool open at the last power off, 1 + its index in [`crate::TOOLS`], 0 none
@@ -617,7 +619,7 @@ impl Settings {
             2
         } else if self.pocsag_on {
             4 // DEC-20
-        } else if self.tracker {
+        } else if self.tracker != 0 {
             1
         } else {
             0
@@ -741,7 +743,7 @@ impl Settings {
         local: crate::local::DEFAULT_RANGE,
         sat_min_el: SAT_MIN_EL_START,
         decode_log: false,
-        tracker: false,
+        tracker: 0,
         kiss_via: 2,
         resume_tool: 0,
         theme_color: 0,

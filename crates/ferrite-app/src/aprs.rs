@@ -582,6 +582,8 @@ const DIRTY: u8 = 2;
 const AFTER_VOICE: u8 = 4;
 /// APRS-29.2: the beacon mode Tracker starts with when 0 5 6 1 is off or manual: every 10 min.
 pub const TRACKER_BEACON: u8 = 5;
+/// [`crate::settings::Settings::tracker`] from here up: 0 5 6 1's mode before Tracker, plus this.
+const TRACKER_WAS: u8 = 2;
 
 /// What held C at the last tick, [`Holder::bits`] (KISS-9, APRS-29: KISS or beacons turning on or off move it, from
 /// any path that sets them).
@@ -712,7 +714,7 @@ impl App {
     /// the master switch, so beacons never hold C or go out with it Off (APRS-29.1, decision 439; Alex: "if aprs is
     /// off dont beacon", ferrite#101). Manual ("Beacon now" only) doesn't count.
     pub fn beacons_on(&self) -> bool {
-        (self.set.aprs_mode || self.set.tracker) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-83
+        (self.set.aprs_mode || self.set.tracker != 0) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-83
     }
 
     /// KISS-10: why the radio won't send APRS of its own now (KISS on: the app sends), if so.
@@ -737,7 +739,7 @@ impl App {
             Some(Holder::Mode)
         } else if self.set.pocsag_on {
             Some(Holder::Pager) // DEC-20: 0 5 3's Pager
-        } else if self.set.tracker && self.beacons_on() {
+        } else if self.set.tracker != 0 && self.beacons_on() {
             Some(Holder::Beacon) // APRS-29.2: Tracker
         } else {
             None
@@ -939,19 +941,19 @@ impl App {
         self.set.pocsag_on = v == 4; // DEC-20: Pager, the same switch as 0 4 2 2
         // Leaving Tracker: the beacon mode it set itself goes back to what it was (off or manual).
         if v != 1 {
-            if let Some(was) = self.tracker_was.take() {
-                if self.aprs.beacon == TRACKER_BEACON {
-                    self.edit_aprs(was as i32, |c, v| c.beacon = v as u8);
-                }
+            if self.set.tracker >= TRACKER_WAS && self.aprs.beacon == TRACKER_BEACON {
+                self.edit_aprs((self.set.tracker - TRACKER_WAS) as i32, |c, v| c.beacon = v as u8);
             }
+            self.set.tracker = 0;
         }
         let port = self.set.kiss_port_kept();
         self.set.kiss_via = port;
-        self.set.tracker = v == 1;
         self.set.kiss_port = if v == 3 { port } else { 0 };
         if v == 1 && !self.aprs.beacons_on() {
-            self.tracker_was = Some(self.aprs.beacon);
+            self.set.tracker = TRACKER_WAS.saturating_add(self.aprs.beacon); // off or manual, as stored
             self.edit_aprs(0, |c, _| c.beacon = TRACKER_BEACON);
+        } else if v == 1 {
+            self.set.tracker = self.set.tracker.max(1);
         }
         self.set_aprs_mode(v == 2);
         match v {

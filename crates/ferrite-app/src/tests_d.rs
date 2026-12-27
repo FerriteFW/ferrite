@@ -735,6 +735,49 @@ fn power_on_reset_before_the_pin() {
     assert_eq!(t.app.screen(), Screen::Home);
 }
 
+/// KEY-12 (ferrite#893): the RM-08 has no ◀, so where setup has you type its EXIT deletes, the hint bar saying so,
+/// and with nothing left it goes back as before. The RT-950's BACK never deletes there: ◀ does.
+#[test]
+fn exit_deletes_where_setup_types() {
+    let hint = |t: &T| t.app.screen().hints(&t.app).as_slice().iter().any(|h| h.1 == "Delete");
+    let mut t = T::new();
+    t.app.set.set_callsign(b"VA7");
+    menu0(&mut t, &[8, 6, 1]); // the callsign's page alone
+    assert!(matches!(t.app.screen(), Screen::Setup(Setup { page: 1, .. })));
+    if !crate::UD_ONLY {
+        assert!(!hint(&t));
+        t.tap(Key::Left);
+        assert_eq!(t.app.callsign(), b"VA");
+        t.tap(Key::Exit);
+        assert_eq!(t.app.callsign(), b"VA", "BACK leaves");
+        assert_eq!(t.app.screen(), Screen::Group(Group { g: 8, sub: 6, row: 0 }));
+        return;
+    }
+    for left in [&b"VA"[..], b"V", b""] {
+        assert!(hint(&t));
+        t.tap(Key::Exit);
+        assert_eq!(t.app.callsign(), left);
+        assert!(matches!(t.app.screen(), Screen::Setup(_)), "still typing");
+    }
+    assert!(!hint(&t));
+    t.tap(Key::Exit);
+    assert_eq!(t.app.screen(), Screen::Group(Group { g: 8, sub: 6, row: 0 }), "nothing left: EXIT goes back");
+    // the owner card: the line with the focus
+    t.app.set.set_owner_line(0, b"AB");
+    t.app.set.set_owner_line(1, b"CD");
+    t.app.go_home();
+    menu0(&mut t, &[9, 7, 1]);
+    for _ in 0..3 {
+        t.tap(Key::Menu);
+    }
+    t.tap(Key::Down);
+    t.tap(Key::Exit);
+    assert_eq!((t.app.set.owner_line(0).as_bytes(), t.app.set.owner_line(1).as_bytes()), (&b"AB"[..], &b"C"[..]));
+    t.tap(Key::Exit);
+    t.tap(Key::Exit);
+    assert!(matches!(t.app.screen(), Screen::Setup(Setup { page: 2, .. })), "an empty line: the page before");
+}
+
 /// SETUP-11: setup page 4 writes the owner card (lower case, digits, '@' by multi-tap: KEY-12); MENU 0 7 3 3
 /// turns the boot screen to it (D13), and back to the logo with #.
 #[test]

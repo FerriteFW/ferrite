@@ -113,6 +113,72 @@ pub fn reply(s: Status) -> [u8; 3] {
     [START, s as u8, START.wrapping_add(s as u8)]
 }
 
+/// The mic's line as [`Answer`] drives it (the RM-08's UART4). Nothing in it may wait.
+pub trait Line {
+    /// The receiver off, the line driven.
+    fn start(&mut self);
+    /// The UART takes another byte now.
+    fn room(&mut self) -> bool;
+    fn put(&mut self, b: u8);
+    /// The last byte's stop bit has gone.
+    fn done(&mut self) -> bool;
+    /// The line let go, the receiver on.
+    fn end(&mut self);
+}
+
+/// Turns an answer may take (one goes in three): past it the line is let go, whatever the UART says.
+const ANSWER_TURNS: u8 = 10;
+
+/// A [`reply`] on its way out, a turn of the input task (2 ms) at a time. Each turn hands over what the UART has room
+/// for and comes back at once: sent with a wait for each byte, it held every interrupt at the input task's level or
+/// below for up to 4.5 ms, several times a second (the mic checks in by itself), and the USB sound card's packets with
+/// them (Dec 27, 2026: 20 a second went out twice).
+#[derive(Default)]
+pub struct Answer {
+    frame: [u8; 3],
+    sent: u8,
+    /// Turns so far; 0 when nothing is going out.
+    turns: u8,
+}
+
+impl Answer {
+    pub const fn new() -> Self {
+        Answer { frame: [0; 3], sent: 0, turns: 0 }
+    }
+
+    /// One is going out: the line is the radio's.
+    pub fn on(&self) -> bool {
+        self.turns != 0
+    }
+
+    pub fn begin(&mut self, frame: [u8; 3], line: &mut impl Line) {
+        *self = Answer { frame, sent: 0, turns: 0 };
+        line.start();
+        self.turn_on(line);
+    }
+
+    pub fn turn(&mut self, line: &mut impl Line) {
+        if self.on() {
+            self.turn_on(line);
+        }
+    }
+
+    fn turn_on(&mut self, line: &mut impl Line) {
+        self.turns += 1;
+        while let Some(&b) = self.frame.get(self.sent as usize) {
+            if !line.room() {
+                break;
+            }
+            line.put(b);
+            self.sent += 1;
+        }
+        if self.sent as usize == self.frame.len() && line.done() || self.turns >= ANSWER_TURNS {
+            line.end();
+            self.turns = 0;
+        }
+    }
+}
+
 /// Bytes in, frames out: finds A5, takes four bytes, and starts again at the next A5 after a bad one (a lost byte
 /// or a second start byte in the middle). The caller answers each `Some` with [`reply`] when the sum was right.
 #[derive(Default)]
@@ -178,6 +244,86 @@ pub fn down(held: Option<(u8, u32)>, code: u8, ms: u32) -> Down {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A UART at 9600: a byte in the data register behind the one going out, 1042 us each. Its clock moves only between
+    /// turns: a sender that waited would never get on.
+    #[derive(Default)]
+    struct Uart {
+        us: u32,
+        /// When the byte going out ends, and the one behind it.
+        shift: Option<(u8, u32)>,
+        next: Option<u8>,
+        out: std::vec::Vec<(u8, u32)>,
+        driven: bool,
+        stuck: bool,
+    }
+    const BYTE_US: u32 = 1042;
+    impl Uart {
+        fn run(&mut self, us: u32) {
+            self.us += us;
+            while let Some((b, end)) = self.shift.filter(|&(_, e)| e <= self.us && !self.stuck) {
+                assert!(self.driven, "let go with a byte going out");
+                self.out.push((b, end));
+                self.shift = self.next.take().map(|n| (n, end + BYTE_US));
+            }
+        }
+    }
+    impl Line for Uart {
+        fn start(&mut self) {
+            assert!(!self.driven);
+            self.driven = true;
+        }
+        fn room(&mut self) -> bool {
+            self.next.is_none()
+        }
+        fn put(&mut self, b: u8) {
+            assert!(self.driven && self.next.is_none());
+            if self.shift.is_none() {
+                self.shift = Some((b, self.us + BYTE_US));
+            } else {
+                self.next = Some(b);
+            }
+        }
+        fn done(&mut self) -> bool {
+            self.shift.is_none() && self.next.is_none()
+        }
+        fn end(&mut self) {
+            assert!(self.driven);
+            self.driven = false;
+        }
+    }
+
+    /// LINK-78: the answer to the mic goes out over a few of the input task's turns with no wait in any of them, its
+    /// three bytes back to back, and the line is the mic's again soon after the last; a UART that never finishes gets
+    /// it back too.
+    #[test]
+    fn an_answer_never_waits() {
+        let (mut u, mut a) = (Uart::default(), Answer::new());
+        a.turn(&mut u);
+        assert!(!a.on() && !u.driven, "nothing to send, nothing driven");
+        for round in 0..3 {
+            let t0 = u.us;
+            a.begin(reply(Status::Receiving), &mut u);
+            let mut turns = 1;
+            while a.on() {
+                u.run(2000);
+                a.turn(&mut u);
+                turns += 1;
+            }
+            assert_eq!(turns, 3, "round {round}");
+            assert!(!u.driven);
+            let got: std::vec::Vec<_> = core::mem::take(&mut u.out);
+            assert_eq!(got, [(0xA5, t0 + BYTE_US), (3, t0 + 2 * BYTE_US), (0xA8, t0 + 3 * BYTE_US)]);
+        }
+        u.stuck = true;
+        a.begin(reply(Status::Idle), &mut u);
+        for _ in 1..ANSWER_TURNS {
+            assert!(a.on() && u.driven);
+            u.run(2000);
+            a.turn(&mut u);
+        }
+        assert!(!a.on() && !u.driven, "20 ms at most");
+    }
 
     fn frame(t: u8, c: u8) -> [u8; 4] {
         [START, t, c, START.wrapping_add(t).wrapping_add(c)]

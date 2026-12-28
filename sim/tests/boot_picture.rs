@@ -158,7 +158,8 @@ fn the_terminal_refuses_a_picture_that_is_not_there() {
     assert_eq!(r.sim.app().settings().boot_card, 0, "as it was");
     term(&mut r, "set 0 7 3 4 5 s");
     assert_eq!(r.sim.app().settings().picture_time, 1);
-    r.menu("0 7 3").expect_text("Picture time").expect_text("Picture off");
+    r.menu("0 7 3").press(Key::Down).press(Key::Down).press(Key::Down);
+    r.expect_text("Picture time").expect_text("Picture off"); // (Ferrite XL: the reason in the help line)
     let mut r = on(0, |_| {});
     r.wait(3000);
     term(&mut r, "set 0 7 3 3 Logo");

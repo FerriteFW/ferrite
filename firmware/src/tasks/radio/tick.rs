@@ -390,6 +390,14 @@ impl Radio {
                 Check::Rssi => rssi > *fl + FAST_MARGIN_DB,
                 Check::Squelch => open,
             };
+            // SCAN-29: an empty stop says so by its RSSI and noise long before the chip's squelch bit
+            // settles. FM only: AM's noise reading isn't measured.
+            if fast && !open && !aprs && !self.slots[s as usize].am && now.wrapping_sub(self.tuned_at[n as usize]) >= scan::QUIET_MS {
+                if let Some(regs) = self.sq_regs[n as usize] {
+                    let z = if soft.is_some() { noise } else { self.chip(n).noise() };
+                    self.scans[s as usize].quiet = ferrite_core::softsq::Limits::from_regs(regs).quiet(raw, z);
+                }
+            }
             // SCAN-20.4 (decision 585): a channel scan's stop with a receive tone hits only once the chip hears it;
             // range scans stop on any carrier, as before
             if self.chans.is_on(s as usize) {

@@ -749,7 +749,7 @@ def sizes(m):
 
 # ---- writing the parts over the link (LINK-59 - LINK-62) ---------------------------------------------------------
 DATA_READ, DATA_WRITE = 0x61, 0x62
-OK, BUSY = 0, 7
+OK, BAD_FRAME, BUSY = 0, 1, 7
 PROGRAM_MAX = 64
 def hello_layouts(hello):
     """LINK-62: (the layout the firmware stores, the one the chip's data is in), from HELLO's answer: after the
@@ -811,7 +811,9 @@ def write_parts(ask, hello, parts, say=print, busy_s=15.0, clock=None, layout=LA
             st, rest = ask(ty, payload)
             if st == OK:
                 return rest
-            if st != BUSY or clock.time() > end:
+            # a frame damaged on the way (seen at Low Power Mode's 24 MHz) did nothing: sent again, not given up on,
+            # which left the radio without its data until the parts were written again
+            if st not in (BUSY, BAD_FRAME) or clock.time() > end:
                 raise Refused([f"the radio answered {st} to 0x{ty:02X}: nothing more written; run --parts-only again"])
             clock.sleep(0.02)
 

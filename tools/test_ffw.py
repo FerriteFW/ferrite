@@ -234,6 +234,21 @@ class Write(unittest.TestCase):
         self.assertTrue(r.stamped)
         self.assertEqual({a for op, a in r.ops if op == "erase"}, {0x090000, 0x240000})
 
+    def test_a_damaged_frame_is_sent_again(self):
+        """A frame the radio answers "bad frame" did nothing: it is sent again, and the parts and their stamp go in
+        (black in Low Power Mode, Dec 27, 2026: the install gave up half way and the radio showed no channels)."""
+        b, pub = make()
+        m, entries, _ = ffw.check(b, pubkey_text=pub)
+        r, n = FakeRadio(), [0]
+
+        def ask(ty, payload):
+            n[0] += 1
+            return (ffw.BAD_FRAME, b"") if n[0] % 5 == 0 else r.ask(ty, payload)
+        ffw.write_parts(ask, r.hello, ffw.spi_parts(m, entries), say=lambda s: None, clock=Clock())
+        for name, a, d in ffw.spi_parts(m, entries):
+            self.assertEqual(bytes(r.chip[a:a + len(d)]), d, name)
+        self.assertTrue(r.stamped)
+
     def test_one_part_alone(self):
         """flash.py --parts-only --part airlines.bin: only that part is erased and written, then the stamp."""
         b, pub = make()

@@ -245,6 +245,8 @@ struct Radio {
     sq_key: [Option<(u8, Freq10)>; 2],
     /// SQL-18.5: when each chip's squelch was last read (ms), so a reading counts for its own time.
     sq_at: [u32; 2],
+    /// SCAN-29: when each chip was last tuned (ms).
+    tuned_at: [u32; 2],
     /// SQL-18.7: stock's debounce over each chip's own squelch bit (the default, 0 9 5 Chip).
     chip_sq: [ferrite_core::softsq::ChipSq; 2],
     /// Bench: when each chip was last retuned, and whether its bit has read open since (the squelch timing log).
@@ -893,6 +895,9 @@ impl Radio {
         let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
             let period = if self.busy() { TICK_MS } else { POLL_MS };
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
+            // SCAN-29.1: a scan's stop just tuned is read the moment it has settled
+            let stop = (0..2).find(|&n| self.tuned[n].is_some_and(|(s, _)| self.scans.get(s as usize).is_some_and(|sc| sc.listening())));
+            let period = scan::step_period(period, ticked as u32, stop.map(|n| self.tuned_at[n]));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
@@ -987,6 +992,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             swap: 0,
             sq_key: [None; 2],
             sq_at: [0; 2],
+            tuned_at: [0; 2],
             chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
             #[cfg(feature = "bench")]
             sq_tuned: [(0, false); 2],

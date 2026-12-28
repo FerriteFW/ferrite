@@ -1025,6 +1025,7 @@ impl AprsLive {
 
     /// A frame from the decoder. `me` is our callsign (empty: none set, nothing is acked or digipeated, APRS-8);
     /// `cfg` has the digipeater's settings (0 5 7, off by default: APRS-12, APRS-26).
+    #[inline(never)]
     pub fn receive(&self, frame: &[u8], now_s: u32, me: &[u8], cfg: &AprsCfg) -> Rx {
         self.now_s.set(now_s);
         self.traffic.set_now(now_s);
@@ -1342,7 +1343,7 @@ impl AprsLive {
     /// The duplicate check: source and information seen within [`DUPE_S`].
     fn dupe(&self, f: &Frame, now_s: u32) -> bool {
         let mut h = 0xFFFFu16;
-        let mut add = |b: u8| h = crc16(h, b);
+        let mut add = |b: u8| h = ferrite_core::link::crc16_step(h, b);
         f.src.call().iter().for_each(|&b| add(b));
         add(f.src.ssid);
         f.info.iter().for_each(|&b| add(b));
@@ -1811,17 +1812,8 @@ fn call_of(a: &Address) -> Buf<10> {
 }
 
 /// APRS-53.1: a beacon's key, the CRC-16 of its information field.
-#[inline(never)]
 fn crc_of(info: &[u8]) -> u16 {
-    info.iter().fold(0xFFFF, |h, &b| crc16(h, b))
-}
-
-fn crc16(mut crc: u16, b: u8) -> u16 {
-    crc ^= (b as u16) << 8;
-    for _ in 0..8 {
-        crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
-    }
-    crc
+    ferrite_core::link::crc16(info)
 }
 
 /// APRS-56: the event log's words for a packet heard but not decoded (0 5 9 8 on): the sender's best guess as

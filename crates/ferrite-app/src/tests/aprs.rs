@@ -511,7 +511,7 @@ fn engine_timeline() {
 
     // A timed beacon waits while the relay is the other way, then goes.
     let s = Sample::new();
-    s.request(Op::AprsCfg(AprsCfg { beacon: 2, ..AprsCfg::DEFAULT })); // every 1 min
+    s.set_aprs_cfg(&AprsCfg { beacon: 2, ..AprsCfg::DEFAULT }); // every 1 min
     assert_eq!(s.aprs_tick(0, true, false).tx, None);
     assert!(s.beacon().waiting);
     let mut sent = None;

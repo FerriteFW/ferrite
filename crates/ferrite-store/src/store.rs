@@ -552,7 +552,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 cfg.ssid = if m[3] < 16 { m[3] } else { ferrite_app::aprs::SSID_DEFAULT };
             }
             self.aprs.set(cfg);
-            self.extra.request(Op::AprsCfg(cfg)); // the APRS task's copy
+            self.extra.set_aprs_cfg(&cfg); // the simulator's own APRS engine; the radio's asks for these
         }
         Ok(if settings::latest(&self.f)?.is_none() { Mounted::FirstBoot } else { Mounted::Ok })
     }
@@ -2321,22 +2321,13 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 // (checked before it is saved, so none is left pending for ever).
                 let ok = self.extra.callsign().is_some_and(|c| ferrite_app::data::ax25_call_ok(c.as_bytes())) && !d.to.is_empty() && !d.text.is_empty() && self.extra.send_room(); // SETUP-13
                 if ok && self.message_in(false, d.to.as_bytes(), d.text.as_bytes(), 0) {
-                    // The APRS task tries it (the simulator's sends it from its own copy of the draft).
-                    self.extra.request(Op::Draft(d));
-                    self.extra.request(Op::Send);
+                    // The APRS task tries it.
+                    self.extra.request(Op::Queue(Buf::from(d.to.as_bytes()), d.text));
                     self.draft.set(Draft::default());
                     true
                 } else {
                     false
                 }
-            }
-            Op::AprsCfg(c) => {
-                if c != self.aprs.get() {
-                    self.aprs.set(c);
-                    self.aprs_changed.set(Some(self.now_ms.get()));
-                }
-                self.extra.request(op);
-                true
             }
             // GPS-10: at a fix, never at the fixed position standing in for one (GPS-3).
             Op::MarkHere => match self.extra.fix().filter(|f| f.age_s != ferrite_app::gpsdata::FIXED_AGE) {
@@ -2753,7 +2744,18 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.aprs.get()
     }
     fn beacon(&self) -> Beacon {
-        self.extra.beacon()
+        self.extra.beacon_of(&self.aprs.get())
+    }
+    fn set_aprs_cfg(&self, c: &AprsCfg) -> bool {
+        if *c != self.aprs.get() {
+            self.aprs.set(*c);
+            if self.ok() {
+                self.aprs_changed.set(Some(self.now_ms.get()));
+            }
+            self.bump();
+        }
+        self.extra.set_aprs_cfg(c); // as at the mount
+        true
     }
     fn traffic(&self) -> Option<&ferrite_app::aprs_traffic::Traffic> {
         self.extra.traffic()
@@ -3094,7 +3096,7 @@ mod tests {
     /// The APRS record's payload as it is stored for `cfg`.
     fn aprs_payload(cfg: AprsCfg) -> Vec<u8> {
         let s = Store::mount(SimFlash::new(), NoData);
-        assert!(s.request(Op::AprsCfg(cfg)));
+        assert!(s.set_aprs_cfg(&cfg));
         assert!(block(s.run(Job::AprsSave)));
         let c = settings::latest_of(&s.f, APRS_COPIES, APRS_PAYLOAD).unwrap().unwrap();
         let mut p = vec![0u8; c.len as usize];

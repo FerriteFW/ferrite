@@ -4,7 +4,7 @@
 //! says, and nothing on the radio can change C (APRS-19). Turning the mode off sends C's own state again.
 //!
 //! The APRS settings that aren't in [`crate::settings::Settings`] (the frequency, beacon mode and power) are
-//! [`AprsCfg`], kept by the APRS store's owner ([`crate::data::Data::aprs_cfg`], [`crate::data::Op::AprsCfg`]);
+//! [`AprsCfg`], kept by the APRS store's owner ([`crate::data::Data::aprs_cfg`], [`crate::data::Data::set_aprs_cfg`]);
 //! the App holds a copy for the commands it sends, loaded at the first tick and written back when it changes.
 //!
 //! The message retry schedule (APRS-13) and the timed beacon are here too, for the APRS task and the
@@ -1187,7 +1187,7 @@ impl App {
             }
         }
         if self.aprs_st & DIRTY != 0 {
-            data.request(crate::data::Op::AprsCfg(self.aprs)); // NoData (the radio until the APRS store): kept in RAM
+            data.set_aprs_cfg(&self.aprs); // NoData (the radio until the APRS store): kept in RAM
             self.aprs_st &= !DIRTY;
         }
         if self.aprs_st & AFTER_VOICE != 0 {

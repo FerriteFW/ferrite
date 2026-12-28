@@ -601,6 +601,12 @@ impl Settings {
         self.kiss_on_cable() || self.kiss_on_bt() && self.bt
     }
 
+    /// KISS-6.3 (ferrite#885): 0 5 3 is on KISS, its port Bluetooth, and Bluetooth (0 9 2 1) off: KISS waits for
+    /// Bluetooth, and the radio says so (the switch-on toast, the Status page, 0 5 3's and 0 5 8's help).
+    pub fn kiss_waits_bt(&self) -> bool {
+        self.kiss_on_bt() && !self.bt
+    }
+
     /// KISS-6.1: the port 0 5 3's KISS uses: the one in use, else the one kept (Bluetooth by default).
     pub fn kiss_port_kept(&self) -> u8 {
         match (self.kiss_port, self.kiss_via) {

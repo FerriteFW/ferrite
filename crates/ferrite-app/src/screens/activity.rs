@@ -294,8 +294,9 @@ impl App {
         self.redraw_all();
     }
 
-    /// The radio-wide state that gates transmit, remembered from what is drawn (PTT arrives without it).
-    pub(crate) fn note_device(&mut self, dev: &Device) {
+    /// The radio-wide state that gates transmit, remembered from what is drawn (PTT arrives without it). Public for
+    /// a radio with no screen (`ferrite-settings-json`'s scratch radio: a tx build's menu).
+    pub fn note_device(&mut self, dev: &Device) {
         self.radio.tx_built = dev.tx_built;
         self.radio.batt_cut = dev.battery_cutoff;
         self.radio.ssb_patch = dev.selftest.ssb_patch;

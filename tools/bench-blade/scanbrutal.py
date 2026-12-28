@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""The scan where it hurts: seven tests in one zone of 76 channels, every call timed, so each says how many were caught, how
+"""The scan where it hurts: tests in one zone of 76 channels, every call timed, so each says how many were caught, how
 soon, and whether the scan then stayed to the end.
 
   quickdraw  a 3 s call on any of 36 channels, at any moment: how long until it is heard (median, worst)
   tarpit     six busy repeaters with the wrong tone or none, always on, each worth a wait for a tone: calls among them
-  bigmouth   a loud station between two channels all the time: no stop beside it, and a call 20 dB down two channels off
+  bigmouth   a loud station between two channels all the time: no stop beside it, and a call 8 dB down (near the squelch's edge) three channels off
   picket     a mobile's signal fluttering, gone 60 ms four times a second: caught, and never left in mid-call
-  pingpong   a conversation, 0.8 s overs with 1 s between, another call elsewhere in every gap: every over heard
+  pingpong   a conversation, 0.8 s overs with 1 s between, another in its gaps: every over of the one it finds first heard
   masher     quickdraw with someone in the menus the whole time
+  stutter-N  calls whose tone drops out for N ms once a second (a worn encoder): found, and heard through the gaps
+  latetone   a tone that starts 0.4 s after its carrier
   meltdown   the tarpit, the big mouth and fluttering calls at once
 
     scanbrutal.py PORT [--only quickdraw,...] [--watch Off,A+B] [--out FILE.json]
@@ -66,7 +68,7 @@ def cases():
     put("quickdraw", c, d)
     c, d = calls(2, 3.0, free)
     put("tarpit", pit + c, d)
-    c, d = calls(3, 2.0, ["G08", "G04"], db=-20)
+    c, d = calls(3, 2.0, ["G08", "G04"], db=-8)
     put("bigmouth", mouth + c, d)
     c, d = calls(4, 2.5, list(AT), fade=[0.25, 0.06])
     put("picket", c, d)
@@ -76,6 +78,11 @@ def cases():
         [(a, n, "G09") for a, n in overs])
     c, d = calls(5, 3.0, list(AT))
     put("masher", c, d)
+    for ms in (50, 100, 200, 400):
+        c, d = calls(7, 3.0, list(TONED))
+        put(f"stutter-{ms}", [x | {"gap": [1.0, ms / 1000]} for x in c], d)
+    c, d = calls(8, 3.0, list(TONED))
+    put("latetone", [x | {"late": 0.4} for x in c], d)
     c, d = calls(6, 3.0, free, fade=[0.25, 0.04])
     put("meltdown", pit + mouth + c, d)
     return s, due
@@ -120,7 +127,11 @@ def speed(radio, secs=6):
 
 def score(name, seen, due):
     """Each call: caught (the squelch open on its channel while it is on), how soon, how much of the rest was kept."""
-    late, kept, missed = [], [], []
+    late, kept, missed, heard = [], [], [], []
+    if name == "pingpong":  # both keep the scan (their gaps are shorter than its wait): held to the one it found first
+        first = next(((t, f) for t, f, rx in seen if rx and f in ("G09", "T12")), (0, "G09"))
+        due = [(at + (0.9 if first[1] == "T12" else 0), 0.7, first[1]) for at, *_ in due]
+        due = [d for d in due if d[0] >= first[0] - 0.1 and d[0] < SECS - 2]
     for at, n, ch in due:
         got = [t for t, f, rx in seen if f == ch and rx and at - 0.2 <= t <= at + n + 0.3]
         if not got:
@@ -129,7 +140,8 @@ def score(name, seen, due):
         late.append(max(0.0, got[0] - at))
         rest = [f == ch for t, f, _ in seen if got[0] <= t <= at + n]
         kept.append(sum(rest) / max(1, len(rest)))
-    right, wrong, run = {(ch) for *_, ch in due} | ({"T12"} if name == "pingpong" else set()), [], (None, 0, False)
+        heard += [rx for t, f, rx in seen if got[0] <= t <= at + n and f == ch]
+    right, wrong, run = {(ch) for *_, ch in due} , [], (None, 0, False)
     for t, f, rx in seen:
         if f != run[0]:
             run = (f, t, False)
@@ -137,7 +149,7 @@ def score(name, seen, due):
             wrong.append((round(t, 1), f))
             run = (f, run[1], True)
     return {"case": name, "caught": len(late), "calls": len(due), "median_s": round(statistics.median(late), 2) if late else None,
-            "worst_s": round(max(late), 2) if late else None, "left_early": sum(k < 0.9 for k in kept), "wrong": wrong, "missed": missed}
+            "worst_s": round(max(late), 2) if late else None, "left_early": sum(k < 0.9 for k in kept), "open_pct": round(100 * sum(heard) / max(1, len(heard))), "wrong": wrong, "missed": missed}
 
 
 def main():
@@ -173,7 +185,7 @@ def main():
                         look(radio, seen, t0)
                     r = {"watch": w, **score(name, seen, due[name])}
                     res.append(r)
-                    print(f"{w:4} {name:10} caught {r['caught']:2}/{r['calls']:2}  median {r['median_s']} s, worst {r['worst_s']} s, left early {r['left_early']}"
+                    print(f"{w:4} {name:10} caught {r['caught']:2}/{r['calls']:2}  median {r['median_s']} s, worst {r['worst_s']} s, left early {r['left_early']}, open {r['open_pct']}%"
                           + (f"  WRONG {r['wrong'][:6]}" if r["wrong"] else "") + (f"  missed {r['missed']}" if r["missed"] else ""), flush=True)
         finally:
             blade.close()

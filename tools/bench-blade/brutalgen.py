@@ -1,6 +1,7 @@
 """scanbrutal.py's signals, made a second at a time where the bladeRF is (needs numpy). Usage: brutalgen.py OUTDIR < spec.json:
 {"secs": s, "cases": {name: [signal, ...]}}; a signal: {"off": Hz, "db": level, "ctcss": Hz or null, "bursts": [[at, length], ...]
-or null for a steady one, "fade": [every s, for s] or null: the carrier gone that often, as a car's behind buildings}."""
+or null for a steady one, "fade": [every s, for s] or null: the carrier gone that often, as a car's behind buildings;
+"gap": the same, the tone alone gone; "late": s the tone starts after its call}."""
 import json
 import os
 import sys
@@ -35,7 +36,12 @@ def main():
                     # FM of steady tones, its phase in closed form: 1 kHz at 1.5 kHz deviation, the sub-tone at 350 Hz
                     ph = 2 * np.pi * ((s["off"] * t) % 1) - 1.5 * np.cos(2 * np.pi * 1000 * t)
                     if s.get("ctcss"):
-                        ph -= 350 / s["ctcss"] * np.cos(2 * np.pi * s["ctcss"] * t)
+                        on, u = 1.0, t - 0.25 / s["ctcss"]  # the tone comes and goes where its phase is 0: no click
+                        if s.get("gap"):
+                            on = (u % s["gap"][0]) >= s["gap"][1]
+                        if s.get("late"):
+                            on = on * sum((u >= at + s["late"]) & (u < at + n) for at, n in s["bursts"])
+                        ph -= on * 350 / s["ctcss"] * np.cos(2 * np.pi * s["ctcss"] * t)
                     x += gate * 10 ** (s.get("db", 0) / 20) * np.exp(1j * ph)
                 iq = np.empty(2 * FS, np.int16)
                 iq[0::2], iq[1::2] = (x.real * share).round().clip(-2047, 2047), (x.imag * share).round().clip(-2047, 2047)

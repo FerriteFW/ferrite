@@ -534,7 +534,12 @@ impl Scan {
         if let Some((k, since)) = self.look {
             let p = l.priority(k).filter(|&q| self.stops_at(l, q));
             // the tick that hears it may still read the squelch of the stop before: SCAN-20.1's settle here too
-            if open && p.is_some() && now.wrapping_sub(since) >= STEP_MS / 2 {
+            let counts = open && p.is_some() && now.wrapping_sub(since) >= STEP_MS / 2;
+            // SCAN-20.4 here too: another group's signal on the priority channel isn't a hit
+            if counts && !tone.heard() && now.wrapping_sub(since) < STEP_MS / 2 + tone.wait_ms() {
+                return out;
+            }
+            if counts && tone.heard() {
                 self.look = None;
                 self.pos = p.unwrap_or(self.pos);
                 self.hits = self.hits.saturating_add(1);
@@ -1323,6 +1328,24 @@ mod tests {
         let mut s = Scan { look: Some((0, 100)), st: St::Step(90), ..Scan::new() };
         assert_eq!(s.tick(&Chans, 110, true).hit, None);
         assert_eq!(s.tick(&Chans, 135, true).hit, Some(7));
+    }
+
+    /// SCAN-29.3: a priority channel with a receive tone stops the scan only when that tone is heard: another group's
+    /// signal there is waited on for the tone, then left.
+    #[test]
+    fn a_priority_look_wants_its_tone() {
+        let looking = || Scan { look: Some((0, 100)), st: St::Step(90), ..Scan::new() };
+        for (tone, wait) in [(Tone::Ctcss(false), TONE_WAIT_CTCSS_MS), (Tone::Dcs(false), TONE_WAIT_DCS_MS)] {
+            let mut s = looking();
+            let left = (101..1_000).find(|&t| {
+                assert_eq!(s.tick_toned(&Chans, t, true, tone).hit, None, "not its tone");
+                s.look.is_none()
+            });
+            assert_eq!(left, Some(100 + STEP_MS / 2 + wait), "it had its time for the tone");
+        }
+        let mut s = looking();
+        assert_eq!(s.tick_toned(&Chans, 250, true, Tone::Ctcss(false)).hit, None);
+        assert_eq!(s.tick_toned(&Chans, 260, true, Tone::Ctcss(true)).hit, Some(7), "its tone, 160 ms in");
     }
 
     /// SCAN-29: a priority look at an empty channel ends as soon as it reads quiet, and the scan goes on where it was.

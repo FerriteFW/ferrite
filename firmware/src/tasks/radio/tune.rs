@@ -130,7 +130,7 @@ impl Radio {
         self.tuned[n as usize] = want;
         self.own.retuned(n); // TX-49.4: its decoder sets up again after the tune
         #[cfg(feature = "bench")]
-        self.turns.tuned(now_ms() as u32, n, want); // WATCH-17.1, WATCH-17.4: what the chip actually did
+        self.turns.tuned(now_ms() as u32, n, want.map(|(s, f)| (if self.is_mate(s) { self.active } else { s }, f))); // WATCH-17.1, SCAN-30: both chips' stops, WATCH-17.4: what the chip actually did
         if want.is_none() {
             // BCR-23.1: beside a broadcast the chip isn't slept (REG_30 = 0 turns its AF DAC off: a click in the
             // broadcast) but kept receiving, muted; its set-up stays known for the light retune back
@@ -180,7 +180,7 @@ impl Radio {
     }
 
     pub(super) fn voice_rx_off(&self, s: u8) -> u16 {
-        if (s as usize) < SLOTS && !matches!(self.live.mode, ModeLive::Xb(_)) { self.rx_af_off } else { 0 }
+        if ((s as usize) < SLOTS || self.is_mate(s)) && !matches!(self.live.mode, ModeLive::Xb(_)) { self.rx_af_off } else { 0 }
     }
 
     /// [`Radio::tune_chip`] after the settle wait: REG_37's supplies off for a chip going to sleep; for one tuned,
@@ -199,6 +199,8 @@ impl Radio {
                 let (am, narrow) = ferrite_core::msg::scope_rx(self.scope.as_ref().map_or(0, |sc| sc.mode));
                 SlotRx { freq: f, am, narrow, ..SlotRx::DEFAULT }
             }
+            // SCAN-30: a dual scan's other stop, as its channel is set up
+            s if self.is_mate(s) => self.mate_rx(f),
             // Satellite mode's downlink (SAT-8): wide FM, the default squelch.
             sat::SAT_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },
             // ACARS-11: narrow AM (ACARS's 25 kHz channels; the bench decoded through NAM).

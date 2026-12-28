@@ -17,6 +17,8 @@
 
 use crate::freq::Freq10;
 
+pub mod dual;
+
 /// How long each step listens before going on (SCAN-20.1, decision 166): stock's 70 ms watch dwell. A carrier
 /// counts as a hit from half of it on, the chip's squelch settled after the retune: with 50 ms (a hit from 25 ms)
 /// the radio never stopped on a 70 cm channel a band away (Oct 15, 2026).
@@ -60,6 +62,11 @@ pub trait List {
     /// The transmit frequency at `i` when it differs from the receive one (a shift or split), for [`WithTx`].
     fn tx_at(&self, _i: u16) -> Option<Freq10> {
         None
+    }
+    /// Whether the scan goes to `i` in its turn (a dual scan's other chip has the rest, SCAN-30); a priority look goes
+    /// anywhere.
+    fn walks(&self, _i: u16) -> bool {
+        true
     }
 }
 
@@ -430,7 +437,7 @@ impl Scan {
     fn next(&self, l: &impl List, but: Option<u16>) -> Option<u16> {
         let n = l.len();
         (1..=n).map(|k| if self.up { (self.pos as u32 + k as u32) % n as u32 } else { (self.pos as u32 + n as u32 * 2 - k as u32) % n as u32 } as u16)
-            .find(|&i| Some(i) != but && l.at(i).is_some() && !self.skipped(i))
+            .find(|&i| Some(i) != but && l.walks(i) && l.at(i).is_some() && !self.skipped(i))
     }
 
     /// Off the hit and on to the next position (counted as no skip).
@@ -997,6 +1004,8 @@ pub enum Walk<'a> {
     Plain(ChanList<'a>),
     Tx(WithTx<ChanList<'a>>),
     Range(Range<'a>),
+    /// SCAN-30: one chip's share of a dual scan's list.
+    Half(dual::Half<'a>),
 }
 
 impl List for Walk<'_> {
@@ -1005,6 +1014,7 @@ impl List for Walk<'_> {
             Walk::Plain(l) => l.len(),
             Walk::Tx(l) => l.len(),
             Walk::Range(l) => l.len(),
+            Walk::Half(l) => l.len(),
         }
     }
     fn at(&self, i: u16) -> Option<Freq10> {
@@ -1012,6 +1022,7 @@ impl List for Walk<'_> {
             Walk::Plain(l) => l.at(i),
             Walk::Tx(l) => l.at(i),
             Walk::Range(l) => l.at(i),
+            Walk::Half(l) => l.at(i),
         }
     }
     fn priority(&self, k: u8) -> Option<u16> {
@@ -1019,6 +1030,13 @@ impl List for Walk<'_> {
             Walk::Plain(l) => l.priority(k),
             Walk::Tx(l) => l.priority(k),
             Walk::Range(l) => l.priority(k),
+            Walk::Half(l) => l.priority(k),
+        }
+    }
+    fn walks(&self, i: u16) -> bool {
+        match self {
+            Walk::Half(l) => l.walks(i),
+            _ => true,
         }
     }
 }
@@ -1039,6 +1057,8 @@ pub struct ChanScans {
     /// SCAN-28: the look that came just before its [`crate::msg::RadioCmd::ScanEntry`]: (slot + 1, position,
     /// [`Look::byte`], receive tone); slot 0 none.
     staged: (u8, u16, u8, u16),
+    /// SCAN-30: the scan on both chips (0 1 7).
+    dual: dual::Dual,
 }
 
 impl Default for ChanScans {
@@ -1049,7 +1069,7 @@ impl Default for ChanScans {
 
 impl ChanScans {
     pub const fn new() -> Self {
-        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], tx: false, staged: (0, 0, 0, 0) }
+        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], tx: false, staged: (0, 0, 0, 0), dual: dual::Dual::new() }
     }
 
     /// The slot runs a channel scan.
@@ -1063,6 +1083,9 @@ impl ChanScans {
     }
 
     fn walk(&self, slot: usize) -> Walk<'_> {
+        if let Some(h) = self.lead_walk(slot % 3) {
+            return h;
+        }
         let l = ChanList { slot: (slot % 3) as u8, span: &self.spans[slot % 3], cache: &self.cache };
         if self.tx {
             Walk::Tx(WithTx(l))
@@ -1080,6 +1103,7 @@ impl ChanScans {
     /// UI sends. A frequency the stopped scan waited for comes back as `(slot, frequency)` to tune.
     pub fn cmd(&mut self, c: &crate::msg::RadioCmd, scans: &mut [Scan; 3], now: u32) -> Option<(usize, Freq10)> {
         use crate::msg::RadioCmd as C;
+        self.dual_cmd(c);
         match *c {
             C::ScanSet { slot, len } => {
                 let i = slot as usize % 3;
@@ -1126,8 +1150,9 @@ impl ChanScans {
         None
     }
 
-    fn keeps(&self, scans: &[Scan; 3]) -> [(u8, u16); 3 * (1 + PRIO_MAX)] {
-        let mut k = [(0xFF, NO_WANT); 3 * (1 + PRIO_MAX)];
+    fn keeps(&self, scans: &[Scan; 3]) -> [(u8, u16); 3 * (1 + PRIO_MAX) + dual::DUAL_KEEP] {
+        let mut k = [(0xFF, NO_WANT); 3 * (1 + PRIO_MAX) + dual::DUAL_KEEP];
+        self.dual_keep(scans, &mut k[3 * (1 + PRIO_MAX)..]);
         for i in (0..3).filter(|&i| self.on[i]) {
             k[i * (1 + PRIO_MAX)..(i + 1) * (1 + PRIO_MAX)].copy_from_slice(&keep(&scans[i], i as u8, &self.spans[i], self.tx));
         }
@@ -1156,6 +1181,7 @@ impl ChanScans {
 
     /// \* on a hit (SCAN-11).
     pub fn skip_once(&mut self, slot: usize, scan: &mut Scan, now: u32) -> Out {
+        self.dual_skip(slot % 3, scan);
         let o = scan.skip_once(&self.walk(slot % 3), now);
         self.tune(slot % 3, o)
     }
@@ -1181,6 +1207,9 @@ impl ChanScans {
 
     /// The (slot, position) to ask the UI for next ([`crate::msg::LiveAll::want`]), over the slots' channel scans.
     pub fn want(&self, scans: &[Scan; 3]) -> Option<(u8, u16)> {
+        if let Some(w) = self.dual_want(scans) {
+            return w;
+        }
         (0..3).filter(|&i| self.on[i]).find_map(|i| want(&scans[i], i as u8, &self.spans[i], &self.cache, self.tx).map(|p| (i as u8, p)))
     }
 }

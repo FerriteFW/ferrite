@@ -99,6 +99,7 @@ mod acars;
 mod sat;
 mod beep;
 mod counter;
+mod mate;
 mod scope;
 mod hw;
 #[cfg(feature = "tx")]
@@ -307,6 +308,9 @@ struct Radio {
     /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
     /// stops with theirs; put back when the scan ends, unless it ended on a hit.
     scan_own: scan::ScanOwn,
+    /// SCAN-30: dual scan's other chip, and how its stop receives (narrow, AM, tone).
+    mate: mate::Mate,
+    mate_look: scan::Rx,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -899,6 +903,8 @@ impl Radio {
             let look = |s: u8| self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.watch_set & !(1 << s) != 0 && self.aprs_slots & 1 << s == 0;
             let stop = self.hop.chip().filter(|&n| self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS && look(s)));
             let period = scan::step_period(period, ticked as u32, stop.map(|n| self.tuned_at[n as usize]));
+            // SCAN-30: whichever of a dual scan's chips settles first
+            let period = self.mate_settles().map_or(period, |t| period.min(scan::step_period(period, ticked as u32, Some(t))));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
@@ -1023,6 +1029,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
             chans: scan::ChanScans::new(),
             scan_own: scan::ScanOwn::new(),
+            mate: mate::Mate::new(),
+            mate_look: (false, false, 0),
             tuned: [None; 2],
             maybe_awake: 0,
             settle: Settle::DEFAULT,

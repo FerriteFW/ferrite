@@ -208,6 +208,7 @@ fn settings() -> Settings {
     s.permit_vol = 8;
     s.rx_gate = false;
     s.msg_card = false;
+    s.dual_scan = true;
     s
 }
 

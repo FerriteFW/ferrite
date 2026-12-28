@@ -178,7 +178,8 @@ impl Radio {
                 (sl.scanning, sl.held, sl.hits, sl.skips) = (true, false, 0, 0);
                 log(b"scan start (channels) slot ", slot as u32);
             }
-            RadioCmd::ScanSet { .. }
+            RadioCmd::DualScan(_)
+            | RadioCmd::ScanSet { .. }
             | RadioCmd::ScanPrio { .. }
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }

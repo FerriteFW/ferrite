@@ -242,6 +242,15 @@ impl Watch {
         self.open &= read;
     }
 
+    /// SCAN-30.2: slot `s`'s scan has stopped on a call that the other chip, `n`, heard: that chip is the slot's from
+    /// here, before the turn that is told it is open.
+    pub fn moved(&mut self, now: u32, n: u8, s: u8) {
+        let n = n as usize & 1;
+        self.on[n] = Some(s);
+        self.on[n ^ 1] = self.on[n ^ 1].filter(|&x| x != s);
+        (self.since[n], self.got[n], self.listening[n]) = (now, now, true);
+    }
+
     /// WATCH-17.5: each chip's squelch is rising: its own bit reads open and the debounce before it opens
     /// (SQL-18.7) is still counting. Such a chip keeps its slot and the receive path past the dwell, as stock never
     /// hops while the bit reads open: the bit comes some 48 ms after a retune and the count needs 30 ms more, past

@@ -170,6 +170,7 @@ const G1: Items = items!(
     "Range presets|4 presets|", txtc!("Named ranges to scan."),
     "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
     "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
+    "Dual scan|Off|", txtc!("VHF and UHF at once: faster, uses more battery."),
 );
 const G2: Items = items!(
     "Browse||", txtc!("Zones, all channels, nearby, recent."),
@@ -540,6 +541,7 @@ pub(crate) fn greyed_on_menu(app: &App, p: &[u8]) -> Option<&'static str> {
 enum Tell {
     Nothing,
     ScanTx,
+    DualScan,
     BeepVol,
     Vox,
     MicGain,
@@ -853,7 +855,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 116 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -861,6 +863,7 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([1, 6, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
     field!([1, 6, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
     field!([1, 6, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
+    field!([1, 7, 0], dual_scan: bool, Kind::Flip(&ON_OFF), DualScan), // SCAN-30
     field!([2, 4, 0], ch_display: u8, pick!(crate::settings::CHANNEL_DISPLAY), Nothing),
     field!([2, 5, 0], local: u8, pick!(crate::local::RANGES), Nothing), // CHAN-34
     field!([2, 6, 1], fm_step: u8, Kind::Round(FM_STEPS.len() as u8, fm_step_text), SiOpts),
@@ -1041,6 +1044,7 @@ fn tell(app: &mut App, t: Tell) {
     match t {
         Tell::Nothing => {}
         Tell::ScanTx => app.out.push(RadioCmd::ScanTx(app.set.scan_tx)),
+        Tell::DualScan => app.out.push(RadioCmd::DualScan(app.set.dual_scan)),
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
         Tell::BeepVol => app.out.push(RadioCmd::BeepVol(app.set.beep_vol)),
@@ -2016,19 +2020,22 @@ mod shape_tests {
         assert_eq!(s.gps, crate::settings::GPS_ORDER[0]);
     }
 
-    /// MENU-32: a group's Advanced row is its last, and opens a list (no deeper levels below it).
+    /// MENU-32: a group's Advanced row is its last, and opens a list (no deeper levels below it). But in Scan, where Dual
+    /// scan came after it (0 1 7, SCAN-30) rather than move Advanced's numbers.
     #[test]
     fn advanced_is_the_last_row() {
         for (g, rows) in GROUP_ITEMS.iter().enumerate() {
             let g = g as u8 + 1;
             for (i, e) in rows.iter().enumerate() {
                 if e.name() == "Advanced" {
-                    assert_eq!(i + 1, rows.len(), "group {g}: Advanced is the last row");
+                    let after = usize::from(g == 1);
+                    assert_eq!(i + 1 + after, rows.len(), "group {g}: Advanced is the last row");
                     assert!(!items(g, i as u8 + 1).is_empty(), "group {g}: Advanced opens a list");
                 }
             }
         }
-        for g in [1u8, 5, 8, 9] {
+        assert_eq!(GROUP_ITEMS[0].iter().last().unwrap().name(), "Dual scan");
+        for g in [5u8, 8, 9] {
             assert_eq!(GROUP_ITEMS[g as usize - 1].iter().last().unwrap().name(), "Advanced", "group {g}");
         }
     }

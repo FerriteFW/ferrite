@@ -197,6 +197,8 @@ macro_rules! settings_fields {
             permit_vol, rx_gate,
             // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
             msg_card,
+            // 0.9.20's (SCAN-30's 0 1 7): new bytes go after it
+            dual_scan,
         } }
     };
 }
@@ -423,7 +425,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + BYTES_0920;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -437,6 +439,10 @@ pub(crate) const BYTES_0915: usize = 2;
 /// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
+
+/// 0.9.20's byte: 0 1 7's Dual scan (SCAN-30), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
+#[cfg(test)]
+pub(crate) const BYTES_0920: usize = 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -966,7 +972,7 @@ mod tests {
         let mut b = App::new(leak(true), alert());
         b.restore_state(&mut SliceSource(&v.0), &store);
         assert_eq!(b.active, 2);
-        assert!(b.out.q.len() <= 25, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 25: TONE-21.5's volume
+        assert!(b.out.q.len() <= 26, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 26: SCAN-30's Dual scan
         assert_eq!(boot_cmds(&mut b)[0], Some(2), "MODE-6.5: the saved active slot reaches the Radio task");
     }
 

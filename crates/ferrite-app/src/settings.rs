@@ -470,6 +470,10 @@ pub struct Settings {
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+    // ---- 0.9.20: at the record's end; an older record reads the default ----
+    /// 0 1 7 Dual scan (SCAN-30): a channel scan spanning both bands walks them at once, on both chips. Off by default:
+    /// it uses more battery. Stored at the record's end: an older record reads Off.
+    pub dual_scan: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -763,6 +767,7 @@ impl Settings {
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
         msg_card: true,
+        dual_scan: false,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

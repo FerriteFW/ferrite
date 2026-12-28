@@ -70,6 +70,9 @@ impl Radio {
         // only at key-up (as until Oct 13, 2026), PTT is pressed then and every key-up was refused on the radio.
         #[cfg(feature = "tx")]
         self.ptt_seen_released();
+        if self.mate.on() && !self.mate_allowed() {
+            self.mate_off().await; // SCAN-30.4: a mode, the broadcast or the APRS slot takes the chips
+        }
         self.mcu_temp();
         self.seek_poll(); // HF-31: a seek runs here, never inside a command (MODE-7)
         self.fm_poll();
@@ -201,10 +204,14 @@ impl Radio {
         // PWR-21: the chip the hop turns to by the next tick has its supplies on now, so their settle overlaps
         // this dwell and the hop isn't delayed; it is tuned (receive on) at the hop as before.
         let early = if self.settle.wake_ms > 0 { self.hop.due(now, &t.out, self.active, TICK_MS as u32) } else { None };
+        let lend = self.mate_lend(path);
         // The chips to listen with first, those to sleep after: a sleep's settle never holds up the other chip.
         for listen in [true, false] {
             for n in 0..2u8 {
                 let want = t.out.chip[n as usize].filter(|_| awake[n as usize]).map(|s| (s, self.slots[s as usize].rx_freq()));
+                // SCAN-30: the chip a dual scan's other band has
+                let mate = lend.and_then(|(l, w)| w.filter(|_| l.chip == n));
+                let want = mate.or(want);
                 if want.is_some() != listen {
                     continue;
                 }
@@ -219,6 +226,9 @@ impl Radio {
             if let Some((_, f)) = self.tuned[n as usize] {
                 self.select_rx(f, Cause::Auto).await;
             }
+        }
+        if self.mate.on() || lend.is_some() {
+            self.mate_air(now, lend.map(|l| l.0)).await;
         }
         let busy = self.rx_after(now, &t);
         // SQL-8: the squelch opening or closing holds the receiver on for 10 s.
@@ -435,14 +445,18 @@ impl Radio {
             }
         }
         self.aprs_squelch(aprs_open);
-        Heard { listening, sq, heard, toned, rise, empty, scan_open, scan_tone }
+        let mate = self.mate_heard(now);
+        Heard { mate, listening, sq, heard, toned, rise, empty, scan_open, scan_tone }
     }
 
     /// The receive tick's steps 2 and 3 (ferrite#465, likewise): the scans' steps on what the chips heard, and the
     /// watch turn.
     #[inline(never)]
     fn rx_turn(&mut self, now: u32, h: &Heard) -> Turn {
-        let Heard { listening, sq, heard, toned, rise, empty, scan_open, scan_tone } = *h;
+        let Heard { listening, mut sq, mut heard, mut toned, rise, empty, scan_open, scan_tone, mate } = *h;
+        let a = self.active as usize;
+        let allowed = self.mate_allowed();
+        self.chans.dual_plan(a, &self.scans[a], now, allowed);
         crate::restart::mark_radio(ferrite_core::hangmark::radio::SCAN);
         // 2. Scans step while their slot has a chip, on the answer from that chip. Before the watch turn, so the
         // turn gives a step to the other band that band's chip in this tick (decision 166): after it, as until Oct
@@ -463,12 +477,18 @@ impl Radio {
                     None => continue,
                 }
             }
-            let o = if self.chans.is_on(i) {
+            let mut o = if self.chans.is_on(i) {
                 self.chans.tick(i, &mut self.scans[i], now, open, scan_tone[i])
             } else {
                 let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
                 self.scans[i].tick(&scan::Walk::Range(r), now, open)
             };
+            // SCAN-30.2: the other chip's step; stopped on a call there, the slot is on it from here
+            if let (Some(m), Some(s)) = (self.mate_step(i, now, mate), mate) {
+                o = m;
+                let n = s.chip as usize;
+                (sq[n], heard[n], toned[n]) = (true, true, s.toned);
+            }
             if o.ended {
                 self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
             } else if o.tune.is_some() {
@@ -519,7 +539,7 @@ impl Radio {
         // catch a packet's carrier within its turn), opens at once; ordinary receive keeps stock's open delay.
         for n in 0..2u8 {
             if let Some((s, _)) = self.tuned[n as usize] {
-                let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.aprs_slots & 1 << s != 0;
+                let fast = self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.aprs_slots & 1 << s != 0 || s == super::mate::MATE_SLOT;
                 self.open_delay(n, fast);
             }
         }
@@ -663,6 +683,8 @@ pub(super) struct Heard {
     scan_open: [bool; SLOTS],
     /// SCAN-20.4: each channel scan's stop's receive tone, and whether it is heard.
     scan_tone: [scan::Tone; SLOTS],
+    /// SCAN-30: a dual scan's other chip.
+    mate: Option<super::mate::Seen>,
 }
 
 /// What the receive tick's turn found ([`Radio::rx_turn`]), for the rest of the tick.

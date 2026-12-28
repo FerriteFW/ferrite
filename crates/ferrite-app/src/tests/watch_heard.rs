@@ -167,6 +167,40 @@ fn flags_round_trip_around_the_spare_bits() {
     assert!(n <= crate::link::RECORD_MAX, "the link writes the settings as one record: {n} bytes");
 }
 
+/// SCAN-30, MENU 0 1 7: Dual scan is off by default and in a record from before it; it is saved, told to the Radio task
+/// when it changes and at start-up, and its help says what it costs.
+#[test]
+fn dual_scan_is_off_until_turned_on() {
+    use ferrite_core::msg::RadioCmd;
+    struct V(Vec<u8>);
+    impl Sink for V {
+        fn put(&mut self, b: &[u8]) {
+            self.0.extend_from_slice(b);
+        }
+    }
+    let d = crate::settings::Settings::DEFAULT;
+    assert!(!d.dual_scan);
+    let mut v = V(Vec::new());
+    crate::settings::Settings { dual_scan: true, msg_card: false, ..d }.save(&mut v);
+    let load = |b: &[u8]| {
+        let mut s = d;
+        s.load(&mut SliceSource(b));
+        s
+    };
+    assert!(load(&v.0).dual_scan);
+    let old = load(&v.0[..v.0.len() - crate::persist::BYTES_0920]); // a record that ends before it
+    assert!(!old.dual_scan && !old.msg_card, "an older record: Off, its other settings kept");
+
+    let mut t = T::new();
+    let sent = |t: &mut T| core::iter::from_fn(|| t.app.pop_cmd()).filter_map(|c| if let RadioCmd::DualScan(on) = c { Some(on) } else { None }).collect::<Vec<_>>();
+    sent(&mut t);
+    assert!(crate::screens::groups::change(&mut t.app, &[1, 7], 1));
+    assert!(t.app.set.dual_scan);
+    assert_eq!(sent(&mut t), [true]);
+    t.app.send_radio_settings();
+    assert_eq!(sent(&mut t), [true]);
+}
+
 /// Power-on message (0 7 3 2): mode and text round trip after the flag byte; a record without them keeps the
 /// default (callsign); the boot line follows the mode (BOOT-9).
 #[test]

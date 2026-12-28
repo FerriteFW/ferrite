@@ -217,6 +217,29 @@ fn home_layouts_and_themes_match_their_goldens() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// HOME-6.2 on the RM-08's watch rows: B selected and receiving, its S-meter lit between the digits and the second line,
+/// A's empty, in each theme.
+#[test]
+fn rm08_home_receiving_matches_its_goldens() {
+    if !ferrite_app::C_DATA_ONLY {
+        return; // the RT-950's active card has its own meter goldens
+    }
+    let mut failures = Vec::new();
+    for (theme, tname) in [(0, "dark"), (1, "daylight"), (2, "night"), (3, "cyber")] {
+        let mut r = Radio::new();
+        r.sim.app_mut().settings_mut().theme = theme;
+        r.home();
+        r.press(ferrite_core::keys::Key::Slot);
+        // B's fake carrier: 20-22 s of every 25.
+        while !r.sim.radio().live.slots[1].squelch_open {
+            r.wait(20);
+        }
+        r.wait(1000);
+        failures.extend(check(&format!("home-rx-{tname}"), &r.sim.screen_rgb()));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// No text on the goldens' screens is cut off unasked (ferrite-ui's `clipcheck`): every screen of the jump
 /// list and home in each layout and theme, all the cuts listed at once. (Every [`Radio`] also checks its own when
 /// dropped, so each journey checks the screens it passes through.)

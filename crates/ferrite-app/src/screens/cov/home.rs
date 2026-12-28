@@ -383,9 +383,7 @@ fn on_channel(t: &mut T, num: u16, rx: ferrite_core::freq::Freq10) {
 /// two seconds (watch and single layouts), the same level again renews the hold, and a higher one takes over.
 #[test]
 fn meter_holds_its_peak_for_two_seconds() {
-    // (the RM-08's mobile face has its reading on the pill, no bars: single + scope's meter only)
-    for layout in if LAND { &[1][..] } else { &[0, 1][..] } {
-        let layout = *layout;
+    for layout in [0, 1] {
         let (mut t, x, y) = peak_held(layout);
         let a = t.app.active as usize;
         let want = |lit: usize, peak: usize| (0..20).map(|i| if i < lit { 1 } else if i + 1 == peak { 2 } else { 0 }).collect::<std::vec::Vec<u8>>();

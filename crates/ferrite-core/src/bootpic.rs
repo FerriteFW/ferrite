@@ -57,7 +57,7 @@ mod tests {
 
     fn image(w: u16, h: u16) -> Vec<u8> {
         let mut body = head(w, h).to_vec();
-        body.extend((0..w as usize * h as usize * 2).map(|i| (i * 7 >> 3) as u8));
+        body.extend((0..w as usize * h as usize * 2).map(|i| ((i * 7) >> 3) as u8));
         let mut v = part::header(&KIND, "", &body).to_vec();
         v.extend(body);
         v

@@ -113,12 +113,15 @@ fn a_sent_picture_shows() {
     }
 }
 
+/// What is wrong, and how the flash gets there.
+type Case<'a> = (&'a str, &'a dyn Fn(&Store));
+
 /// BOOT-20.1: no picture, one cut anywhere, one whose header was never written, the other model's shape and a damaged
 /// one: skipped quietly, the first screen drawn at once, nothing said.
 #[test]
 fn a_missing_or_bad_picture_is_skipped() {
     let img = picture();
-    let cases: [(&str, &dyn Fn(&Store)); 6] = [
+    let cases: [Case; 6] = [
         ("blank", &|_| {}),
         ("the body half written", &|st| {
             erase(st);

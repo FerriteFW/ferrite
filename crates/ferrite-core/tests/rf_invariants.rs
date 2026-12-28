@@ -342,7 +342,7 @@ fn sizes() {
     assert_eq!(size_of::<Path>(), 48);
     assert_eq!(size_of::<Steps>(), 33);
     assert_eq!(size_of::<TxSeq>(), 40); // 36 before TX-38.1's warned flag
-    assert_eq!(size_of::<ferrite_core::watch::Watch>(), 56); // 46 + padding: WATCH-17.3's last look per chip; APRS-21.4's 8
+    assert_eq!(size_of::<ferrite_core::watch::Watch>(), 64); // 52 + padding: SCAN-21.4's look; WATCH-17.3's last look per chip; APRS-21.4's 8
     assert_eq!(size_of::<ferrite_core::scan::Scan>(), 60); // SCAN-29's two flags
     // The repeater: 168 bytes, 100 of them the running screen's XbLive (the 60-column strip); held only while
     // the repeater runs, in the Radio task's state.

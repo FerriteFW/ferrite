@@ -28,6 +28,8 @@ pub const FAST_STEP_MS: u32 = 15;
 /// 2026): a carrier at the squelch's edge reads under the noise threshold from 12 ms, an empty channel never within 10
 /// of it by then, also after a change of chip; the chip's squelch bit needs about 40 ms.
 pub const QUIET_MS: u32 = 13;
+/// SCAN-21.3: a stop tuned this much later than the scan chose it waited for its chip ([`Scan::heard_from`]).
+const WAITED_MS: i32 = 10;
 /// A carrier-drop resume: after the carrier drops on a hit, it waits this long before going on (SCAN-20.2; a timed
 /// resume waits its own time instead, SCAN-5.1).
 pub const RESUME_WAIT_MS: u32 = 2_000;
@@ -337,6 +339,7 @@ impl Scan {
     /// The step at the position starts again now: its frequency arrived late (a channel scan's [`PENDING`]),
     /// so it gets its full listen once tuned.
     pub fn restep(&mut self, now: u32) {
+        self.quiet = false; // SCAN-29.4: read on the stop before
         if let St::Step(_) | St::Confirm(_) | St::Tone(_) = self.st {
             self.st = St::Step(now);
         }
@@ -385,6 +388,24 @@ impl Scan {
     /// hit or in its resume wait (ordinary receive, the open delay stock's).
     pub fn listening(&self) -> bool {
         self.look.is_some() || matches!(self.st, St::Step(_) | St::Confirm(_) | St::Tone(_))
+    }
+
+    /// SCAN-29, SCAN-29.4: what the chip reads, for the next tick: `quiet` on `tuned`. It counts only when that is the
+    /// scan's own stop (`stop`): a frequency that came between two ticks is tuned at the end of the next one, which
+    /// still read the stop before.
+    pub fn read(&mut self, tuned: Freq10, stop: Freq10, quiet: bool) {
+        self.quiet = quiet && tuned == stop;
+    }
+
+    /// SCAN-21.3: the chip and the receive path have had this stop since `at`: a step or a priority look that waited
+    /// for them (another slot's turn, a chip's wake) counts from there, not from when the scan chose it. A tune's own
+    /// few ms aren't a wait.
+    pub fn heard_from(&mut self, at: u32) {
+        let late = |since: u32| (at.wrapping_sub(since) as i32) > WAITED_MS;
+        match (&mut self.look, &mut self.st) {
+            (Some((_, since)), _) | (None, St::Step(since) | St::Confirm(since)) if late(*since) => *since = at,
+            _ => {}
+        }
     }
 
     fn skipped(&self, i: u16) -> bool {
@@ -2249,5 +2270,28 @@ mod tests {
         assert_eq!(cs.cmd(&C::ScanEntry { slot: 2, pos: 0, rx: f(0) }, &mut scans, t), Some((2, f(0))));
         let mut tuned = std::vec::Vec::new();
         answer_all(&mut cs, &mut scans, &|_| f(0), t, &mut tuned);
+    }
+
+    /// SCAN-29.4: "empty" read on the last stop while the next one's frequency was awaited says nothing about the next:
+    /// it was left at once, unheard, so a scan of more than [`CACHE`] channels missed every call on such a stop (0 of
+    /// 9 calls of 3 s in a zone of 76, black, Dec 28, 2026).
+    #[test]
+    fn a_stop_that_was_awaited_isnt_left_on_the_last_ones_reading() {
+        use crate::msg::RadioCmd as C;
+        let (mut cs, mut scans) = (ChanScans::new(), [Scan::new(); 3]);
+        cs.cmd(&C::ScanSet { slot: 0, len: 40 }, &mut scans, 0);
+        cs.cmd(&C::ScanChans { slot: 0, from: 0, prio_s: 0 }, &mut scans, 0);
+        cs.tick(0, &mut scans[0], STEP_MS, false, Tone::Off);
+        assert_eq!(scans[0].pos(), 1);
+        scans[0].quiet = true; // the chip is still on stop 0, which is empty
+        cs.tick(0, &mut scans[0], STEP_MS + 10, false, Tone::Off);
+        assert!(cs.cmd(&C::ScanEntry { slot: 0, pos: 1, rx: mhz(446) }, &mut scans, 90).is_some());
+        // the next tick: the chip is on stop 0 until its end, and reads that empty again
+        scans[0].read(mhz(145), mhz(446), true);
+        cs.tick(0, &mut scans[0], 100, false, Tone::Off);
+        assert_eq!(scans[0].pos(), 1, "nothing is known of stop 1 yet");
+        scans[0].read(mhz(446), mhz(446), true);
+        cs.tick(0, &mut scans[0], 115, false, Tone::Off);
+        assert_eq!(scans[0].pos(), 2, "its own reading ends it");
     }
 }

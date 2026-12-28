@@ -266,6 +266,7 @@ impl Radio {
         let mut toned = [false; 2];
         // WATCH-17.5: each chip's squelch rising, from the decision this tick used (never a stale one)
         let mut rise = [false; 2];
+        let mut empty = 0u8; // WATCH-17.7: the chips whose slot reads empty
         let mut scan_open = [false; SLOTS];
         let mut scan_tone = [scan::Tone::Off; SLOTS];
         for n in 0..2u8 {
@@ -392,10 +393,20 @@ impl Radio {
             };
             // SCAN-29: an empty stop says so by its RSSI and noise long before the chip's squelch bit
             // settles. FM only: AM's noise reading isn't measured.
-            if fast && !open && !aprs && !self.slots[s as usize].am && now.wrapping_sub(self.tuned_at[n as usize]) >= scan::QUIET_MS {
+            // WATCH-17.7: so does an empty slot of the watch.
+            let (on, want) = (self.tuned[n as usize].map_or(0, |t| t.1), self.slots[s as usize].rx_freq());
+            if fast && !aprs {
+                self.scans[s as usize].read(on, want, false); // SCAN-29.4: only ever this tick's reading
+            }
+            if (fast || self.watch_set & !(1 << s) != 0) && !open && !aprs && !self.slots[s as usize].am && now.wrapping_sub(self.tuned_at[n as usize]) >= scan::QUIET_MS {
                 if let Some(regs) = self.sq_regs[n as usize] {
                     let z = if soft.is_some() { noise } else { self.chip(n).noise() };
-                    self.scans[s as usize].quiet = ferrite_core::softsq::Limits::from_regs(regs).quiet(raw, z);
+                    let q = ferrite_core::softsq::Limits::from_regs(regs).quiet(raw, z);
+                    if fast {
+                        self.scans[s as usize].read(on, want, q);
+                    } else {
+                        empty |= (q as u8) << n;
+                    }
                 }
             }
             // SCAN-20.4 (decision 585): a channel scan's stop with a receive tone hits only once the chip hears it;
@@ -424,14 +435,14 @@ impl Radio {
             }
         }
         self.aprs_squelch(aprs_open);
-        Heard { listening, sq, heard, toned, rise, scan_open, scan_tone }
+        Heard { listening, sq, heard, toned, rise, empty, scan_open, scan_tone }
     }
 
     /// The receive tick's steps 2 and 3 (ferrite#465, likewise): the scans' steps on what the chips heard, and the
     /// watch turn.
     #[inline(never)]
     fn rx_turn(&mut self, now: u32, h: &Heard) -> Turn {
-        let Heard { listening, sq, heard, toned, rise, scan_open, scan_tone } = *h;
+        let Heard { listening, sq, heard, toned, rise, empty, scan_open, scan_tone } = *h;
         crate::restart::mark_radio(ferrite_core::hangmark::radio::SCAN);
         // 2. Scans step while their slot has a chip, on the answer from that chip. Before the watch turn, so the
         // turn gives a step to the other band that band's chip in this tick (decision 166): after it, as until Oct
@@ -445,6 +456,13 @@ impl Radio {
                 continue;
             }
             let open = scan_open[i] && !deferred;
+            // SCAN-21.3: its step runs from when it could be heard; without the path, it waits
+            if !deferred {
+                match listening.filter(|&n| self.tuned[n as usize].is_some_and(|(s, _)| s as usize == i)) {
+                    Some(n) => self.scans[i].heard_from(self.tuned_at[n as usize]),
+                    None => continue,
+                }
+            }
             let o = if self.chans.is_on(i) {
                 self.chans.tick(i, &mut self.scans[i], now, open, scan_tone[i])
             } else {
@@ -477,10 +495,11 @@ impl Radio {
         crate::restart::mark_radio(ferrite_core::hangmark::radio::WATCH);
         // 3. The watch turn, on the frequencies the scans just stepped to.
         let asleep = if self.save.asleep() { !self.kept() } else { 0 };
-        let cfg = watch::Cfg { set: self.watch_set, active: self.active, freq: self.slots.map(|s| s.freq), muted: self.user_mute, off: self.bcast_off() | asleep | self.user_off, held: self.monitor, prio: self.kept(), aprs: self.aprs_slots, scan: self.range_scans(), first: watch::aprs_first(), swap: self.swap };
+        let cfg = watch::Cfg { set: self.watch_set, active: self.active, freq: self.slots.map(|s| s.freq), muted: self.user_mute, off: self.bcast_off() | asleep | self.user_off, held: self.monitor, prio: self.kept(), aprs: self.aprs_slots, scan: self.range_scans(), steps: (0..SLOTS).fold(0, |m, i| m | (self.scans[i].running() as u8) << i), first: watch::aprs_first(), swap: self.swap };
         let keyed = self.path.keyed().is_some();
         // WATCH-17.5: a chip whose own squelch bit reads open with stock's count running keeps its turn
         self.watcher.rising(rise);
+        self.watcher.quiet(empty);
         let out = self.watcher.turn(now, &cfg, sq, heard, keyed);
         self.deferred = out.defer;
         self.live.dropped = out.dropped;
@@ -639,6 +658,8 @@ pub(super) struct Heard {
     heard: [bool; 2],
     toned: [bool; 2],
     rise: [bool; 2],
+    /// WATCH-17.7: the chips whose slot reads empty, a bit each.
+    empty: u8,
     scan_open: [bool; SLOTS],
     /// SCAN-20.4: each channel scan's stop's receive tone, and whether it is heard.
     scan_tone: [scan::Tone; SLOTS],

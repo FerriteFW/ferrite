@@ -62,6 +62,7 @@ impl Radio {
         let mut s = Steps::default();
         let _ = self.path.rx(want, cause, now_ms() as u32, &mut s); // refused: stays as it is
         self.run(&s).await;
+        self.tuned_at = [now_ms() as u32; 2]; // SCAN-29, WATCH-17.7: a chip just given the path settles as a tuned one
     }
 
     /// Tune chip `n` to a slot (or sleep it): only when it changes. Waking and sleeping take PWR-21's settle

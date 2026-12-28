@@ -245,7 +245,7 @@ struct Radio {
     sq_key: [Option<(u8, Freq10)>; 2],
     /// SQL-18.5: when each chip's squelch was last read (ms), so a reading counts for its own time.
     sq_at: [u32; 2],
-    /// SCAN-29: when each chip was last tuned (ms).
+    /// SCAN-29: when each chip was last tuned, or the receive path last moved (ms).
     tuned_at: [u32; 2],
     /// SQL-18.7: stock's debounce over each chip's own squelch bit (the default, 0 9 5 Chip).
     chip_sq: [ferrite_core::softsq::ChipSq; 2],
@@ -895,9 +895,10 @@ impl Radio {
         let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
             let period = if self.busy() { TICK_MS } else { POLL_MS };
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
-            // SCAN-29.1: a scan's stop just tuned is read the moment it has settled
-            let stop = (0..2).find(|&n| self.tuned[n].is_some_and(|(s, _)| self.scans.get(s as usize).is_some_and(|sc| sc.listening())));
-            let period = scan::step_period(period, ticked as u32, stop.map(|n| self.tuned_at[n]));
+            // SCAN-29.1, WATCH-17.7: a scan's stop or a watch's slot just tuned is read the moment it has settled
+            let look = |s: u8| self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.watch_set & !(1 << s) != 0 && self.aprs_slots & 1 << s == 0;
+            let stop = self.hop.chip().filter(|&n| self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS && look(s)));
+            let period = scan::step_period(period, ticked as u32, stop.map(|n| self.tuned_at[n as usize]));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a

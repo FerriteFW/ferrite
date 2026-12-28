@@ -37,10 +37,12 @@ pub const RESUME_WAIT_MS: u32 = 2_000;
 pub const PRIO_DWELL_MS: u32 = STEP_MS;
 /// Nuisance skips held for one scan (SCAN-11).
 pub const NUISANCE: usize = 8;
-/// SCAN-20.5: a stop (or priority channel) whose carrier just had its whole wait and not the right tone is passed without
-/// one for this long, unless the tone is there or the carrier went in between: a repeater that is always up with
+/// SCAN-20.5: a stop (or priority channel) whose carrier twice had its whole wait and not the right tone is passed
+/// without one for this long, unless the tone is there or the carrier went in between: a repeater that is always up with
 /// another group's tone cost 0.25 s a lap (longer than a call and its resume wait, or every search starts anew), and on the priority channel that much of the call being heard.
 pub const WRONG_TONE_MS: u32 = 10_000;
+/// A stop that had one such wait: its tone may only have been missed (a mobile's flutter), so it gets another.
+const ONCE: u16 = 0x8000;
 /// How many such stops are remembered (4 B each).
 const WRONG: usize = 8;
 /// SCAN-20.4 (decision 585): how long a carrier on a stop with a receive CTCSS tone holds the step for the tone, from
@@ -423,17 +425,20 @@ impl Scan {
         if known { 0 } else { tone.wait_ms() }
     }
 
-    /// The carrier at `pos` had its wait and not its tone; one still remembered keeps its time, so it is asked again.
+    /// The carrier at `pos` had its whole wait and not its tone: known from the second time in a row.
     fn wrong_tone(&mut self, pos: u16, now: u32) {
         let t = (now >> 6) as u16;
-        let i = self.wrong.iter().position(|w| w.0 == pos).or_else(|| self.wrong.iter().position(|w| w.0 == u16::MAX));
-        let i = i.unwrap_or_else(|| (0..WRONG).max_by_key(|&i| t.wrapping_sub(self.wrong[i].1)).unwrap_or(0));
-        self.wrong[i] = (pos, t);
+        let old = |w: &(u16, u16)| w.0 == u16::MAX || (t.wrapping_sub(w.1) as u32) << 6 >= 2 * WRONG_TONE_MS;
+        let (i, again) = match self.wrong.iter().position(|w| w.0 & !ONCE == pos) {
+            Some(i) => (i, !old(&self.wrong[i])),
+            None => (self.wrong.iter().position(old).unwrap_or_else(|| (0..WRONG).max_by_key(|&i| t.wrapping_sub(self.wrong[i].1)).unwrap_or(0)), false),
+        };
+        self.wrong[i] = (if again { pos } else { pos | ONCE }, t);
     }
 
     /// Nothing at `pos` now: the next carrier there is a new one.
     fn forget(&mut self, pos: u16) {
-        self.wrong.iter_mut().filter(|w| w.0 == pos).for_each(|w| w.0 = u16::MAX);
+        self.wrong.iter_mut().filter(|w| w.0 & !ONCE == pos).for_each(|w| w.0 = u16::MAX);
     }
 
     fn skipped(&self, i: u16) -> bool {
@@ -1407,7 +1412,8 @@ mod tests {
         };
         let (long, short) = (STEP_MS / 2 + TONE_WAIT_CTCSS_MS, STEP_MS / 2 + 1);
         let mut s = Scan::new();
-        assert_eq!(at(&mut s, 1_000, true, Tone::Ctcss(false)), (long, false));
+        assert_eq!(at(&mut s, 500, true, Tone::Ctcss(false)), (long, false));
+        assert_eq!(at(&mut s, 1_000, true, Tone::Ctcss(false)), (long, false), "it may have been missed");
         for t in [2_500, 4_000, 5_500] {
             assert_eq!(at(&mut s, t, true, Tone::Ctcss(false)), (short, false), "known at {t}");
         }
@@ -1416,6 +1422,22 @@ mod tests {
         assert!(at(&mut s, t + 1_500, true, Tone::Ctcss(true)).1, "its tone");
         assert!(!at(&mut s, t + 2_000, false, Tone::Ctcss(false)).1);
         assert_eq!(at(&mut s, t + 3_000, true, Tone::Ctcss(false)), (long, false), "a new carrier");
+    }
+
+    /// SCAN-20.5: one wait without the tone isn't proof: a mobile's flutter hides its own tone from the chip, and passed
+    /// for 10 s its whole call was missed. The second in a row is.
+    #[test]
+    fn a_call_whose_tone_was_missed_once_is_waited_for_again() {
+        let mut s = Scan::new();
+        let mut at = |t: u32, heard_at: u32| {
+            (s.pos, s.st) = (3, St::Step(t));
+            (t + 1..t + 1_000).find_map(|n| {
+                let o = s.tick_toned(&Chans, n, n - t > 20, Tone::Ctcss(n - t >= heard_at));
+                (o.hit.is_some() || s.pos != 3).then_some(o.hit.is_some())
+            })
+        };
+        assert_eq!(at(1_000, 900), Some(false), "its tone didn't come through");
+        assert_eq!(at(2_500, 160), Some(true), "it does the next lap");
     }
 
     /// SCAN-20.5, SCAN-29.3: and a priority channel's: the next looks take a step's half from the call being heard.
@@ -1430,9 +1452,10 @@ mod tests {
             }).map(|n| n - t)
         };
         assert_eq!(look(100), Some(STEP_MS / 2 + TONE_WAIT_CTCSS_MS));
+        assert_eq!(look(1_100), Some(STEP_MS / 2 + TONE_WAIT_CTCSS_MS));
         assert_eq!(look(2_100), Some(STEP_MS / 2));
         assert_eq!(look(4_100), Some(STEP_MS / 2));
-        assert_eq!(look(100 + WRONG_TONE_MS + 300), Some(STEP_MS / 2 + TONE_WAIT_CTCSS_MS), "asked again");
+        assert_eq!(look(1_100 + WRONG_TONE_MS + 300), Some(STEP_MS / 2 + TONE_WAIT_CTCSS_MS), "asked again");
     }
 
     /// SCAN-29: a priority look at an empty channel ends as soon as it reads quiet, and the scan goes on where it was.

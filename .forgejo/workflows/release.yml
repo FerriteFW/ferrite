@@ -55,34 +55,52 @@ jobs:
           # and run plainly in the bench build below (store coverage 96.7 -> 92.7 %).
           set -o pipefail # a failed test stops the job, not only tee's end
           mkdir -p target/ci
+          t=tools/ci-time.sh # each part's seconds: target/ci/step-times.txt, in the run's download
+          # The simulator's long suites (ferrite#895) run once, on the build that ships. The bench build adds terminal
+          # commands and one settings row (Cable log, 0 9 9 4): its own run keeps the tests that draw every screen
+          # (repaint's, `screens::cov`) and that row's, and leaves these out. Under coverage they would take several
+          # times longer, so there it's the other way round: the bench build runs them all.
+          long='binary(sweep) | binary(keymap) | binary(monkey) | (binary(repaint) & test(random_walk))'
           drivers="-p uradio-bus -p bk4829 -p si4732 -p st7789 -p w25q -p keypad -p nmea --all-features"
           if [ -n "$COVERAGE" ]; then
-            cargo llvm-cov nextest --no-report -E 'not (test(chip_gone) | test(power_cut))' 2>&1 | tee target/ci/host-tests.log
-            cargo llvm-cov nextest --no-report $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t host-tests-coverage cargo llvm-cov nextest --no-report -E "not (test(chip_gone) | test(power_cut) | $long)" 2>&1 | tee target/ci/host-tests.log
+            $t driver-tests-coverage cargo llvm-cov nextest --no-report $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t bench-tests cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench
           else
-            cargo nextest run 2>&1 | tee target/ci/host-tests.log
-            cargo nextest run $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t host-tests cargo nextest run 2>&1 | tee target/ci/host-tests.log
+            $t driver-tests cargo nextest run $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t bench-tests cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -E "not ($long)"
           fi
-          cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench
           # the reader's and restorer's built-in fonts and logo (BACKUP-13.2)
-          cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin
+          $t font-tests cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin
           # the update file's installer checks (UPD-20 - UPD-24)
           python3 -m unittest tools/test_ffw.py
           # the 948 KB Ferrite image limit (ferrite#523)
           python3 -m unittest discover -s tools/tests -p test_size_limit.py
       - name: Lints
         run: |
-          cargo clippy -q --all-targets -- -D warnings
-          cargo clippy -q --all-targets --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -- -D warnings
-          cargo fw-clippy -q -- -D warnings
-          cargo fw-clippy -q --features tx -- -D warnings
-          cargo fw-clippy -q --features tx-bench -- -D warnings
-          cargo fw-clippy -q --features bench -- -D warnings
+          t=tools/ci-time.sh
+          $t clippy cargo clippy -q --all-targets -- -D warnings
+          $t clippy-bench cargo clippy -q --all-targets --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -- -D warnings
+          $t fw-clippy cargo fw-clippy -q -- -D warnings
+          $t fw-clippy-tx cargo fw-clippy -q --features tx -- -D warnings
+          $t fw-clippy-tx-bench cargo fw-clippy -q --features tx-bench -- -D warnings
+          $t fw-clippy-bench cargo fw-clippy -q --features bench -- -D warnings
           python3 tools/thirdparty.py --check # the release's licence notices match what the image links
       - name: Sim UI tests
         run: |
-          python3 tools/uitest.py --sim auto -j "$(nproc)" --results target/ci-ui
-          python3 tools/uitest.py --sim auto --radio rt950xl -j "$(nproc)" --results target/ci-ui-xl # Ferrite XL's
+          # Both radios' at once, and more simulators than cores: the tests mostly wait on the radio's timers, so on 8
+          # cores the two took 208 s this way against about 590 s in turn (ferrite#895). Either one failing fails the step.
+          j=$(($(nproc) * 3 / 2))
+          tools/ci-time.sh ui-tests python3 tools/uitest.py --sim auto -j "$j" --results target/ci-ui > target/ci/ui.log 2>&1 &
+          std=$!
+          tools/ci-time.sh ui-tests-xl python3 tools/uitest.py --sim auto --radio rt950xl -j "$j" --results target/ci-ui-xl > target/ci/ui-xl.log 2>&1 & # Ferrite XL's
+          xl=$!
+          bad=0
+          wait $std || bad=1
+          wait $xl || bad=1
+          cat target/ci/ui.log target/ci/ui-xl.log
+          exit $bad
 
       # Every run, by hand too, keeps target/out as a download on the run's page: the update file, the reader image,
       # SHA256SUMS, their signatures and the build report.
@@ -93,19 +111,19 @@ jobs:
         env:
           FERRITE_OFFICIAL: ${{ github.event_name == 'release' && '1' || '' }}
         run: |
-          tools/mkbtf.sh tx
+          tools/ci-time.sh image tools/mkbtf.sh tx
           # the release's image must say so (the build report reads the same marker)
           if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-tx.bin; then
             echo "not an official build: FERRITE_OFFICIAL didn't reach the firmware"; exit 1
           fi
           # UPD-37: Ferrite XL, the RT-950 Pro in 16 px text, its own update file (a format 2 file whose entry says
           # "ui": "xl"), released beside the standard one
-          tools/mkbtf.sh tx xl
+          tools/ci-time.sh image-xl tools/mkbtf.sh tx xl
           if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-xl-tx.bin; then
             echo "not an official build: FERRITE_OFFICIAL didn't reach the XL firmware"; exit 1
           fi
-          tools/mkbtf.sh reader
-          tools/mkbtf.sh restorer # Back to stock without Ferrite running (BACKUP-13)
+          tools/ci-time.sh image-reader tools/mkbtf.sh reader
+          tools/ci-time.sh image-restorer tools/mkbtf.sh restorer # Back to stock without Ferrite running (BACKUP-13)
           # The release tag without a leading v (v0.9 -> ferrite-0.9.btf); a run by hand uses the commit.
           tag="${{ github.event.release.tag_name }}"
           ver="${tag#v}"
@@ -163,6 +181,10 @@ jobs:
           cp target/build-report-tx.html target/out/build-report.html
           cp target/build-report-tx.json target/out/build-report.json
           cp THIRD-PARTY-LICENSES.md target/out/
+          cp target/ci/step-times.txt target/out/ # the run's download only, never on the release
+      - name: Where the time went
+        if: always()
+        run: cat target/ci/step-times.txt || true
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: ferrite-images.zip # the download is a zip; Forgejo names the file after this

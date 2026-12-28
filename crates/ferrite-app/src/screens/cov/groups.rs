@@ -43,6 +43,21 @@ fn rows_with_state() {
     assert_eq!(Screen::Group(Group { g: 4, sub: 2, row: 0 }).mockup(), None, "a third-level list has none");
 }
 
+/// MENU-12.2 (ferrite#907): More's rows say what is new under them: decodes and alerts on Decoders and alerts, messages on
+/// APRS. The log's 115 entries once showed on APRS, where nothing was new.
+#[test]
+fn new_counts_on_their_own_groups() {
+    let mut t = T::new();
+    let v = |t: &T, i| crate::screens::advanced::group_value(&t.app, 0, &t.dev, i).as_bytes().to_vec();
+    (t.app.log_unread, t.app.inbox, t.app.pages_unread) = (115, 0, 0);
+    assert_eq!((v(&t, 3), v(&t, 4)), (b"New".to_vec(), std::vec![]), "log entries only: nothing on APRS");
+    (t.app.log_unread, t.app.inbox, t.app.pages_unread) = (5, 2, 1);
+    assert_eq!((v(&t, 3), v(&t, 4)), (b"New".to_vec(), b"3 new".to_vec()), "the messages, as the envelope counts them");
+    t.app.log_unread = 0;
+    (t.app.inbox, t.app.pages_unread) = (0, 0);
+    assert_eq!((v(&t, 3), v(&t, 4)), (b"Off".to_vec(), std::vec![]), "all read");
+}
+
 /// CAL-5, CAL-6: the calibration state's names.
 #[test]
 fn calibration_names() {

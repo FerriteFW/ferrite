@@ -330,7 +330,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
     // DISP-18.2: the Colour theme's colour beside the theme
     ((7, 1), items!(
         "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
-        "Colour|Terminal|", txtc!("The Colour theme's colour: Terminal green, Amber, Teal, Ice, Purple, Pink or White."),
+        "Colour|Phosphor|", txtc!("The Colour theme's colour: Phosphor green, Amber, Ice, Neon and six more."),
     )),
     ((7, 3), items!(
         "S-meter|Bars|", txtc!("Bars or dBm."),

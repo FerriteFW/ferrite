@@ -193,6 +193,10 @@ enum Run {
     Debug(Job),
 }
 
+/// Decision 347: a user build has no line commands, so `cmd::run` never starts a `dump` or a debug job there. The
+/// compiler can't see that by itself: checked where they run, their 5 KB stays out of the image.
+const LINE_CMDS: bool = cfg!(feature = "line-cmds");
+
 impl Session {
     pub const fn new(trusted: bool) -> Self {
         Session {
@@ -759,15 +763,16 @@ impl Session {
     /// A debug command's next request for the firmware (TERM-21, run over the link: LINK-34), once.
     pub fn debug_req(&mut self) -> Option<DebugReq> {
         match &mut self.run {
-            Run::Debug(j) => j.request(self.now),
+            Run::Debug(j) if LINE_CMDS => j.request(self.now),
             _ => None,
         }
     }
 
     /// The firmware's answer to the last [`Session::debug_req`]; ignored once the command has ended.
     pub fn debug_answer(&mut self, a: DebugAns) {
-        if let Run::Debug(j) = &mut self.run {
-            j.answer(a);
+        match &mut self.run {
+            Run::Debug(j) if LINE_CMDS => j.answer(a),
+            _ => {}
         }
     }
 
@@ -820,6 +825,7 @@ impl Session {
                     *i += 1;
                     g
                 }
+                Run::Dump(_) | Run::Debug(_) if !LINE_CMDS => false,
                 Run::Dump(pos) => cmd::dump_line(app, st, dev, pos, &mut l),
                 Run::Debug(j) => match j.line(self.now, &mut l) {
                     Step::Line => true,

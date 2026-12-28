@@ -93,7 +93,7 @@ macro_rules! cable_log {
     };
 }
 
-/// MENU 0 7 3 5: the RM-08's drive view's row, with `drive-view` only.
+/// MENU 0 7 3 6: the RM-08's drive view's row, with `drive-view` only.
 #[cfg(feature = "drive-view")]
 macro_rules! drive_row {
     () => {
@@ -335,8 +335,8 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
     ((7, 3), items!(
         "S-meter|Bars|", txtc!("Bars or dBm."),
         "Power-on text|Callsign|", txtc!("Off, callsign or text."),
-        "Boot screen|Logo|", txtc!("Logo, or the owner card."),
-        // VFO-18.3: at the group's end, so the numbers above keep theirs
+        "Boot screen|Logo|", txtc!("Logo, the owner card, or your picture after the logo."),
+        "Picture time|2.5 s|", txtc!("How long your picture shows; any key skips it."),
         "Airband 8.33|ICAO name|", txtc!("8.33 kHz airband as ICAO name 118.010 or frequency 118.008."),
         ; drive_row!()
     )),
@@ -531,8 +531,18 @@ pub(crate) fn greyed_on_menu(app: &App, p: &[u8]) -> Option<&'static str> {
         // DISP-16 on the RM-08: the light is full or off (its PWM is heard in the receiver); the setting is kept for
         // dumps and Console, the hardware ignores it (`hal::backlight::set`)
         [7, 4, 2] if ferrite_core::model::NO_DIMMING => Some("full only"),
+        // BOOT-20.3: kept, and set from the terminal and Console, whatever the boot screen is
+        [7, 3, 4] if app.set.boot_card != BOOT_PICTURE => Some("Picture off"),
         _ => greyed(app, p),
     }
+}
+
+/// BOOT-20.2: why Boot screen (0 7 3 3) won't go to Picture.
+pub(crate) const NO_PICTURE: &str = "send one in Console";
+
+/// BOOT-20.2: a step of 0 7 3 3 by `d` meets Picture with none stored: the knob goes past it, and says why.
+fn past_picture(app: &App, p: &[u8], d: i32) -> bool {
+    p == [7, 3, 3] && !app.has_picture && cycle(app.set.boot_card, d, BOOT_SCREENS.len()) == BOOT_PICTURE
 }
 
 /// What the Radio task is told after a setting changes (the knob, #, the terminal).
@@ -614,7 +624,7 @@ enum At {
     /// ([`crate::z_bluetooth`]).
     #[cfg(feature = "bt-audio")]
     Bt(u8),
-    /// The RM-08's drive view (0 7 3 5), in a spare byte ([`Settings::drive`]).
+    /// The RM-08's drive view (0 7 3 6), in a spare byte ([`Settings::drive`]).
     #[cfg(feature = "drive-view")]
     Drive,
 }
@@ -853,7 +863,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 116 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -924,10 +934,11 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([7, 2, 0], layout: u8, pick!(LAYOUTS), Nothing),
     field!([7, 3, 1], smeter_dbm: bool, Kind::Flip(&["Bars", "dBm"]), Nothing),
     field!([7, 3, 2], pon: u8, pick!(POWER_ON), Nothing),
-    field!([7, 3, 3], boot_card: bool, Kind::Flip(&BOOT_SCREENS), Nothing),
-    field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
+    field!([7, 3, 3], boot_card: u8, pick!(BOOT_SCREENS), Nothing),
+    field!([7, 3, 4], picture_time: u8, pick!(PICTURE_TIMES), Nothing), // BOOT-20.3
+    field!([7, 3, 5], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
     #[cfg(feature = "drive-view")]
-    Setting { path: [7, 3, 5], kind: Kind::Pick(&DRIVE_VIEWS), at: At::Drive, tell: Tell::Nothing }, // the RM-08's drive view
+    Setting { path: [7, 3, 6], kind: Kind::Pick(&DRIVE_VIEWS), at: At::Drive, tell: Tell::Nothing }, // the RM-08's drive view
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -1538,6 +1549,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
             s.pocsag_freq = (s.pocsag_freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
             app.pager_retune();
         }
+        // BOOT-20.2: Picture only while one is stored
+        [7, 3, 3] => {
+            let v = cycle(s.boot_card, d, BOOT_SCREENS.len());
+            s.boot_card = if v == BOOT_PICTURE && !app.has_picture { cycle(v, d.signum(), BOOT_SCREENS.len()) } else { v };
+        }
         [7, 4, 2] => *s.brightness_mut() = (s.brightness() as i32 + d).clamp(1, 10) as u8, // DISP-16, DISP-23
         [8, 2] => return change(app, &[8, 2, 1], d),
         [8, 3] => return change(app, &[8, 3, 1], d),
@@ -1903,9 +1919,13 @@ pub(crate) fn turn_path(app: &mut App, p: &[u8], name: &str, d: i32) {
     } else {
         // MENU-22: a radio-wide setting changed here offers "* Undo" (the slot's own items keep theirs).
         let was = shown(app, p);
+        let past = past_picture(app, p, d);
         // Dry TX (TX-48) isn't a setting: no undo either.
         if change(app, p, d) && !matches!(p, [1, 1] | [7, 7] | [7, 7, 1] | [7, 7, 2] | [8, 8, 5]) && shown(app, p) != was {
             app.keep_set_undo(p, d, was);
+        }
+        if past {
+            app.show_toast(b"No picture", NO_PICTURE.as_bytes(), false);
         }
     }
 }
@@ -1957,6 +1977,9 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
             if let Some(d) = nav::menu0(p) {
                 app.open(d);
                 restore_row(app); // MENU-24: a third-level list on its last item
+            } else if ok && past_picture(app, p, 1) {
+                change(app, p, 1);
+                app.show_toast(b"No picture", NO_PICTURE.as_bytes(), false);
             } else if ok && !change(app, p, 1) {
                 let mut b = Buf::<20>::new();
                 b.push(b"MENU 0");

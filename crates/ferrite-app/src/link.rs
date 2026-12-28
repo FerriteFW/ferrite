@@ -630,7 +630,14 @@ impl Session {
             }
             msg::CLOCK => clock(app, p, &mut o), // LINK-65
             // LINK-60: raw writes from the cable only, not while the other port writes
-            msg::DATA_WRITE if self.by != crate::remote::BY_CABLE => Status::Refused,
+            // BOOT-20.5: a boot picture too, with the reason
+            msg::DATA_WRITE if self.by != crate::remote::BY_CABLE => {
+                if p.get(1..5).is_some_and(|a| ferrite_core::layout::in_boot_picture(u32::from_le_bytes([a[0], a[1], a[2], a[3]]), 1)) {
+                    o.say(b"boot picture: over the cable only")
+                } else {
+                    Status::Refused
+                }
+            }
             msg::DATA_WRITE if self.other_writing => Status::Busy,
             msg::DATA_WRITE if p.first() == Some(&ferrite_core::link::data::PART) => match p {
                 // UPD-16.2: which part the installer writes now, for the Updating page
@@ -1596,10 +1603,12 @@ fn data_write<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, bool) 
         }
         _ => return (Status::BadArg, false),
     };
-    // SSTV-4.5: a write inside the picture slots is a picture's: the store's own job, the store left running
+    // SSTV-4.5, BOOT-20.5: a write inside the picture slots or the boot picture is a picture's: the store's own job,
+    // the store left running
+    let own = |a, n| ferrite_core::layout::in_pictures(a, n) || ferrite_core::layout::in_boot_picture(a, n);
     let pic = match w {
-        DataWrite::Erase(a) => ferrite_core::layout::in_pictures(a, SECTOR),
-        DataWrite::Program { addr, len, .. } => ferrite_core::layout::in_pictures(addr, len as u32),
+        DataWrite::Erase(a) => own(a, SECTOR),
+        DataWrite::Program { addr, len, .. } => own(addr, len as u32),
         DataWrite::Stamp => false,
     };
     // A write the chip failed is said so, not `busy`. On the radio a write fails after its answer, so the next one

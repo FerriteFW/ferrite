@@ -252,11 +252,11 @@ fn read_calibration(store: &store::Store, flash: bool, cal_ok: bool, mcu_ok: boo
         }
         CAL_FAULT.store(u32::from_le_bytes([fault, at[0], at[1], at[2]]), Relaxed);
         CAL_VERDICT.store(cal_code(state), Relaxed);
-        crate::chan::TX_CAL.signal((tx.ok(), Gauge::parse(&b)));
+        crate::chan::TX_CAL.signal((tx.ok(), if const { ferrite_core::model::FIXED_SUPPLY } { Gauge::defaults() } else { Gauge::parse(&b) }));
     }
     #[cfg(not(feature = "tx"))]
     let _ = (cal_ok, mcu_ok, cal_crc);
-    if read { Gauge::parse(&b) } else { Gauge::defaults() }
+    if read && !const { ferrite_core::model::FIXED_SUPPLY } { Gauge::parse(&b) } else { Gauge::defaults() }
 }
 
 /// DISP-27: the ST7789's wait after sleep out before drawing, and between sleep in and sleep out.
@@ -858,7 +858,13 @@ pub async fn task() {
         let raw = crate::chan::BATTERY_RAW.load(Relaxed);
         // PWR-22: the percentage on this radio's gauge, averaged, held while keyed and after, slow to rise
         // (sampled every 2 s: PWR-26.15's once a second is enough; keyed always, for the hold).
-        let shown = if house || live.tx.keyed { battery.update(&gauge, raw, now_ms(), live.tx.keyed) } else { None };
+        let shown = if const { ferrite_core::model::FIXED_SUPPLY } {
+            (house && raw != 0).then(|| ferrite_core::battery::Shown { raw, ..Default::default() }) // no percentage: its volts, below
+        } else if house || live.tx.keyed {
+            battery.update(&gauge, raw, now_ms(), live.tx.keyed)
+        } else {
+            None
+        };
         if let Some(s) = shown {
             // SBAR-9.4: a fixed supply's reading held while keyed: the RM-08's sense drops under transmit current
             // (11.x V shown at 12.28 V on its input, Dec 17, 2026), the supply doesn't

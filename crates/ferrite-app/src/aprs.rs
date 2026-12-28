@@ -664,6 +664,11 @@ impl App {
         self.link_frames.to_send()
     }
 
+    /// KISS-6: the KISS port's decoder, for a byte that came (its buffer is the app's frame's too, [`crate::frames`]).
+    pub fn kiss_decoder(&mut self) -> &mut crate::aprs_live::uaprs::kiss::Decoder {
+        self.link_frames.kiss()
+    }
+
     /// LINK-83: the APRS task has the frame: the app may send the next.
     pub fn frame_sent(&mut self) {
         self.link_frames.sent();

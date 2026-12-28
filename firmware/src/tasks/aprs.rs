@@ -53,9 +53,8 @@ pub struct Aprs {
     on: bool,
     last_s: u32,
     tx: Tx,
-    /// The KISS TNC (chapter 26): the port's bytes in, the app's settings, the frames waiting to go (KISS-14), and
-    /// their channel access.
-    kiss: kiss::Decoder,
+    /// The KISS TNC (chapter 26; the port's decoder is the App's): the app's settings, the frames waiting to go
+    /// (KISS-14), and their channel access.
     params: kiss::Params,
     kiss_q: KissQueue,
     /// The engine `kiss_q` belongs to, last pass: KISS on, or the link's app subscribed (App::frames_on). One at a
@@ -71,12 +70,12 @@ pub struct Aprs {
 impl Aprs {
     pub fn new() -> Self {
         let params = kiss::Params { tx_delay: TXDELAY_10MS, ..kiss::Params::default() };
-        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, kiss: kiss::Decoder::new(), params, kiss_q: KissQueue::new(), was: (false, false), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
+        Aprs { on: false, last_s: u32::MAX, tx: Tx::Idle, params, kiss_q: KissQueue::new(), was: (false, false), kiss_at: None, access: kiss::Access::default(), clear: ClearWait::default(), seed: 0x2545_F491 }
     }
 
     /// A byte from the KISS port, the cable or Bluetooth (KISS-6; TERM-2's route on the cable).
-    pub fn kiss_in(&mut self, b: u8) {
-        let Some(r) = self.kiss.push(b) else { return };
+    pub fn kiss_in(&mut self, app: &mut App, b: u8) {
+        let Some(r) = app.kiss_decoder().push(b) else { return };
         // KISS-11: port 0; the shortest AX.25 frame is two addresses and a control byte (15). KISS-12: only data
         // acts; settings change `params`, and hardware commands (PTT tests, a frequency set, a save) do nothing
         // KISS-14: behind any already waiting, with the TX delay it came with

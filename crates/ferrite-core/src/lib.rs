@@ -100,6 +100,7 @@ pub mod txsuite;
 pub mod txtest;
 pub mod uid;
 pub mod vox;
+pub mod wakehush;
 pub mod watch;
 pub mod xb;
 

@@ -218,7 +218,7 @@ struct Radio {
     lease: ferrite_core::lease::Lease,
     /// SQL-1: the calibration's squelch tables (stock's defaults until the UI task has read the sector), and what
     /// each chip was last given (REG_78, REG_4F), so a retune writes them only when they change.
-    sqcal: ferrite_core::sqcal::SqCal,
+    sqcal: &'static ferrite_core::sqcal::SqCal,
     sq_regs: [Option<(u16, u16)>; 2],
     /// SQL-18.10: the receive set-up each chip has now (None once it slept, transmitted or was used by anything but
     /// a receive tune), and whether this tune may be the light one: `Some(same_slot)`.
@@ -446,6 +446,9 @@ const SI_TUNE_MAX_MS: u64 = 500;
 /// on the speaker is about 7 dB lower; the knob makes up for it.
 const SI_VOLUME: u8 = 56;
 
+/// Stock's squelch tables, until the UI task has read the radio's own (a named static: fast flash).
+static SQ_DEFAULT: ferrite_core::sqcal::SqCal = ferrite_core::sqcal::SqCal::DEFAULT;
+
 /// The band scope sweeping (SCOPE-4, SCOPE-5): one chip, its audio off, one point per wait. As stock (V0.27
 /// 0x08023808 / 0x080235E8): the frequency (REG_38/39), REG_30 0x0200 then 0xBFF1 (the VCO recalibration), the
 /// dwell, then REG_67. Stock dwells about 10 ms a point (its 10 ms tick); the dwell is 0 3 1 3's.
@@ -520,7 +523,7 @@ const COUNTER_TURN_MS: u32 = 2_000;
 struct Tx {
     seq: TxSeq,
     /// From the UI task once it has read the calibration (`TX_CAL`); None until then, or when blank.
-    cal: Option<TxCal>,
+    cal: Option<&'static TxCal>,
     gauge: Gauge,
     /// Each slot's transmit tone word and power level (index 3: HF mode's).
     tone: [u16; 4],
@@ -972,7 +975,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             temp: (None, None),
             lease: ferrite_core::lease::Lease::new(),
             bat_at: None,
-            sqcal: ferrite_core::sqcal::SqCal::DEFAULT,
+            sqcal: &SQ_DEFAULT,
             sq_regs: [None; 2],
             rx_set: [None; 2],
             light: [None; 2],

@@ -1081,6 +1081,10 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                         for (k, v) in ["name", "dist", "dir", "more"].into_iter().zip(&s.about) {
                             kq(l, k, v.as_bytes());
                         }
+                        // "Slot A or B?" up: the one marked
+                        if m.ask != 0 {
+                            l.push(if m.ask == 1 { b" ask=A" } else { b" ask=B" });
+                        }
                     }
                     None => kn(l, "position", 0),
                 }

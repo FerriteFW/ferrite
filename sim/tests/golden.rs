@@ -470,7 +470,7 @@ fn zones_page_matches_its_goldens() {
 }
 
 /// APRS-60: the map: both (the APRS list's Map), a channel picked, APRS alone from the heard list, the rings turned in
-/// so the one picked is beyond them, the channels, night red, crowded, and without a position; the APRS list with its row.
+/// so the one picked is beyond them, the channels, night red, crowded, and without a position; the question which slot; the APRS list with its row.
 #[test]
 fn map_matches_its_goldens() {
     use ferrite_core::keys::Key;
@@ -495,9 +495,15 @@ fn map_matches_its_goldens() {
     failures.extend(check("map-beyond", &r.sim.screen_rgb()));
     r.press(Key::Hash).wait(1000);
     failures.extend(check("map-channels", &r.sim.screen_rgb()));
-    r.sim.app_mut().settings_mut().gps = ferrite_app::settings::GPS_OFF;
+    let gps = std::mem::replace(&mut r.sim.app_mut().settings_mut().gps, ferrite_app::settings::GPS_OFF);
     r.wait(1000);
     failures.extend(check("map-no-position", &r.sim.screen_rgb()));
+    // APRS-60.4: the APRS slot active: OK on a channel asks which slot
+    r.sim.app_mut().settings_mut().gps = gps;
+    r.sim.app_mut().settings_mut().aprs_mode = true;
+    r.sim.app_mut().select_slot(2);
+    r.wait(5000).press(Key::Menu).press(Key::Down).wait(1000);
+    failures.extend(check("map-slot", &r.sim.screen_rgb()));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

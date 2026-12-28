@@ -2258,12 +2258,17 @@ impl App {
             return false;
         }
         self.beep_refused();
+        self.off_toast(s);
+        true
+    }
+
+    /// HOME-15.4: slot `s` is off, and what turns it on.
+    pub(crate) fn off_toast(&mut self, s: u8) {
         let mut t = Buf::<16>::new();
         t.set(b"Slot ");
         t.push(&[b'A' + s]);
         t.push(b" is off");
         self.show_toast(t.as_bytes(), b"* turns it back on", false);
-        true
     }
 
     /// The radio-wide settings the Radio task keeps: scan inputs (0 1 6 3, SCAN-22) and the subtone level

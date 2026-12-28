@@ -291,6 +291,7 @@ impl ChanScans {
         };
         if o.hit.is_none() {
             self.dual.mate = m.running().then(|| Walker::of(&m));
+            scan.wrong = m.wrong; // SCAN-20.5: what it learned of its stops' tones
             return None;
         }
         let was = Walker::of(scan);

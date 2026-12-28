@@ -308,6 +308,33 @@ fn a_call_on_either_band_is_a_hit() {
     }
 }
 
+/// SCAN-20.5: a standing wrong tone is known after two waits, whichever chip finds it.
+#[test]
+fn each_chip_remembers_a_wrong_tone() {
+    let mut z = zone(20, 20);
+    for p in [5, 28] {
+        z[p].tone = 885;
+    }
+    for p in [5usize, 28] {
+        let mut r = Radio::new(z.clone(), true, &[]);
+        r.start(0, 11);
+        r.run(3_000);
+        r.calls = std::vec![Call { f: z[p].rx, from: r.now, to: r.now + 9_000, tone: 1_000 }];
+        let (from, n) = (r.now, crate::freq::band(z[p].rx).1);
+        r.run(8_000);
+        let t: Vec<_> = r.tunes.iter().filter(|t| t.0 >= from && t.1 == n).collect();
+        let waits = t.windows(2).filter(|w| w[0].2 == z[p].rx && w[1].0 - w[0].0 >= TONE_WAIT_CTCSS_MS).count();
+        let laps = t.iter().filter(|t| t.2 == z[p].rx).count();
+        assert!(laps > 4 && waits == 2, "stop {p}: {waits} waits in {laps} laps");
+        // The price: with no gap for the scan to see, the right tone on that carrier waits for the next look at it.
+        r.calls = std::vec![Call { f: z[p].rx, from: r.now, to: r.now + 12_000, tone: 885 }];
+        let t = r.now;
+        r.run(11_500);
+        let h = r.hits.last().expect("heard in the end");
+        assert!(h.pos == p as u16 && h.t - t < WRONG_TONE_MS + 1_000, "{} ms", h.t - t);
+    }
+}
+
 /// SCAN-30.2: while one chip waits for a stop's tone the other goes on; the wrong tone is no hit, the right one is.
 #[test]
 fn a_tone_wait_on_one_chip_leaves_the_other_going() {
@@ -330,6 +357,7 @@ fn a_tone_wait_on_one_chip_leaves_the_other_going() {
         assert!(left - t[i].0 >= TONE_WAIT_CTCSS_MS, "waited for its tone");
         let other = t.iter().filter(|x| x.1 != n && (t[i].0..left).contains(&x.0)).count();
         assert!(other >= 8, "the other chip's stops meanwhile: {other}");
+        r.run(1_500); // the other group's carrier ends: seen once, the next one is a new call (SCAN-20.5)
         r.calls = std::vec![Call { f: z[p].rx, from: r.now, to: r.now + 3_000, tone: 885 }];
         r.run(2_900);
         assert_eq!(r.hits.last().map(|h| h.pos), Some(p as u16));

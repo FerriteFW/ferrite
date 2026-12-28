@@ -260,7 +260,7 @@ impl Radio {
 }
 
 /// SCAN-15, SCAN-30.1: a zone on both bands is walked on both chips at once: more than half as many stops again a second
-/// as with 0 1 7 off (here with one answer a tick from the UI), every channel of both in the same time; in a zone that
+/// as with 0 1 6 off (here with one answer a tick from the UI), every channel of both in the same time; in a zone that
 /// fits the cache nearly twice as many.
 #[test]
 fn a_zone_on_both_bands_is_walked_faster() {
@@ -496,7 +496,7 @@ fn each_chip_gives_a_stop_its_whole_time() {
     assert!(last.iter().all(Option::is_some));
 }
 
-/// SCAN-30.4: a zone on one band scans the same to the millisecond with 0 1 7 on and off, and never has both receive
+/// SCAN-30.4: a zone on one band scans the same to the millisecond with 0 1 6 on and off, and never has both receive
 /// paths on; so does one that mixes in 18-64 MHz stops.
 #[test]
 fn a_single_band_zone_is_the_same_on_and_off() {
@@ -652,7 +652,7 @@ fn a_changed_list_is_learned_again() {
 }
 
 /// SCAN-30.3: with another slot watched, on either band, the scan is the ordinary one, so that slot is listened to as
-/// long and as often as with 0 1 7 off, a channel with a standing carrier of another tone in the zone too (its waits
+/// long and as often as with 0 1 6 off, a channel with a standing carrier of another tone in the zone too (its waits
 /// hold the scan's turn, and on two chips came twice as often). A watched slot turned off is none.
 #[test]
 fn a_watched_slot_keeps_its_share() {

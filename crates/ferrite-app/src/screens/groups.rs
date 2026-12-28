@@ -169,8 +169,8 @@ const G1: Items = items!(
     "Priority check|Every 2 s|", txtc!("Look at the priority channels."),
     "Range presets|4 presets|", txtc!("Named ranges to scan."),
     "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
-    "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
     "Dual scan|Off|", txtc!("VHF and UHF at once: faster, uses more battery."),
+    "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
 );
 const G2: Items = items!(
     "Browse||", txtc!("Zones, all channels, nearby, recent."),
@@ -263,7 +263,7 @@ const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS"
 
 /// The third-level lists, by group and item.
 pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as usize] = [
-    ((1, 6), items!(
+    ((1, 7), items!(
         "Pause time|1 min|", txtc!("# on home pauses watch this long."),
         "Direction|Up|", txtc!("Scan up or down."),
         "Scan inputs|Off|", txtc!("Also a channel's TX frequency."),
@@ -859,11 +859,11 @@ static SETTINGS: [Setting; 116 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
-    field!([1, 6, 1], pause_time: u8, pick!(crate::settings::PAUSE_TIME_NAMES), Nothing),
-    field!([1, 6, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
-    field!([1, 6, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
-    field!([1, 6, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
-    field!([1, 7, 0], dual_scan: bool, Kind::Flip(&ON_OFF), DualScan), // SCAN-30
+    field!([1, 6, 0], dual_scan: bool, Kind::Flip(&ON_OFF), DualScan), // SCAN-30
+    field!([1, 7, 1], pause_time: u8, pick!(crate::settings::PAUSE_TIME_NAMES), Nothing),
+    field!([1, 7, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
+    field!([1, 7, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
+    field!([1, 7, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
     field!([2, 4, 0], ch_display: u8, pick!(crate::settings::CHANNEL_DISPLAY), Nothing),
     field!([2, 5, 0], local: u8, pick!(crate::local::RANGES), Nothing), // CHAN-34
     field!([2, 6, 1], fm_step: u8, Kind::Round(FM_STEPS.len() as u8, fm_step_text), SiOpts),
@@ -1990,7 +1990,7 @@ mod shape_tests {
     fn setting_rows_read_and_write_their_own_field() {
         let (d, da) = (Settings::DEFAULT, AprsCfg::DEFAULT);
         assert_eq!(row(&[7, 1, 1]).unwrap().get(&d, &da), d.theme);
-        assert_eq!(row(&[1, 6, 3]).unwrap().get(&d, &da), d.scan_tx as u8);
+        assert_eq!(row(&[1, 7, 3]).unwrap().get(&d, &da), d.scan_tx as u8);
         for r in SETTINGS.iter().filter(|r| !matches!(r.kind, Kind::Special)) {
             for v in [1u8, 0, 2] {
                 let (mut s, mut a) = (Settings::DEFAULT, AprsCfg::DEFAULT);
@@ -2009,7 +2009,7 @@ mod shape_tests {
             }
         }
         let (mut s, mut a) = (Settings::DEFAULT, AprsCfg::DEFAULT);
-        row(&[1, 6, 3]).unwrap().set(&mut s, &mut a, 7);
+        row(&[1, 7, 3]).unwrap().set(&mut s, &mut a, 7);
         assert!(s.scan_tx);
         row(&[7, 1, 1]).unwrap().set(&mut s, &mut a, 2);
         assert_eq!(s.theme, 2);
@@ -2020,22 +2020,19 @@ mod shape_tests {
         assert_eq!(s.gps, crate::settings::GPS_ORDER[0]);
     }
 
-    /// MENU-32: a group's Advanced row is its last, and opens a list (no deeper levels below it). But in Scan, where Dual
-    /// scan came after it (0 1 7, SCAN-30) rather than move Advanced's numbers.
+    /// MENU-32: a group's Advanced row is its last, and opens a list (no deeper levels below it).
     #[test]
     fn advanced_is_the_last_row() {
         for (g, rows) in GROUP_ITEMS.iter().enumerate() {
             let g = g as u8 + 1;
             for (i, e) in rows.iter().enumerate() {
                 if e.name() == "Advanced" {
-                    let after = usize::from(g == 1);
-                    assert_eq!(i + 1 + after, rows.len(), "group {g}: Advanced is the last row");
+                    assert_eq!(i + 1, rows.len(), "group {g}: Advanced is the last row");
                     assert!(!items(g, i as u8 + 1).is_empty(), "group {g}: Advanced opens a list");
                 }
             }
         }
-        assert_eq!(GROUP_ITEMS[0].iter().last().unwrap().name(), "Dual scan");
-        for g in [5u8, 8, 9] {
+        for g in [1u8, 5, 8, 9] {
             assert_eq!(GROUP_ITEMS[g as usize - 1].iter().last().unwrap().name(), "Advanced", "group {g}");
         }
     }

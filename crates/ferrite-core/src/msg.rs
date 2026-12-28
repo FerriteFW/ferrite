@@ -75,9 +75,9 @@ pub enum RadioCmd {
     /// [`RANGE_SKIP`]. The next `Scan { on: true }` scans it instead of the band; a band scan after that is a band's.
     ScanRangeSet { slot: u8, what: u8, f: Freq10 },
     /// Channel scans also listen on each channel's transmit frequency when it has a shift or split (SCAN-22,
-    /// 0 1 6 3; sent at start-up and when it changes).
+    /// 0 1 7 3; sent at start-up and when it changes).
     ScanTx(bool),
-    /// A channel scan spanning both bands walks them on both chips at once (SCAN-30, 0 1 7; sent at start-up and when
+    /// A channel scan spanning both bands walks them on both chips at once (SCAN-30, 0 1 6; sent at start-up and when
     /// it changes).
     DualScan(bool),
     /// The CTCSS/DCS level sent: 0 low, 1 the calibration's, 2 high (TONE-16, 0 8 8 1; sent at start-up and when
@@ -137,7 +137,7 @@ pub enum RadioCmd {
     /// stop with them and puts the slot's own back when it ends.
     ScanEntryLook { slot: u8, pos: u16, mode: u8, rx_tone: u16 },
     /// Its transmit frequency when it has a shift or split, after its [`RadioCmd::ScanEntry`] (SCAN-22, only while
-    /// 0 1 6 3 is on).
+    /// 0 1 7 3 is on).
     ScanEntryTx { slot: u8, pos: u16, tx: Freq10 },
     /// While keyed: the tone burst (PTT + SIDE2) at 1750 Hz for as long as SIDE2 is held (TONE-13, TONE-13.1).
     ToneBurst { on: bool },

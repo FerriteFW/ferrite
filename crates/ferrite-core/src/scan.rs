@@ -1102,12 +1102,12 @@ pub struct ChanScans {
     on: [bool; 3],
     /// Waiting for the frequency of the stop the scan is on: not ticked until it arrives.
     pending: [bool; 3],
-    /// SCAN-22 (0 1 6 3): channel scans walk [`WithTx`].
+    /// SCAN-22 (0 1 7 3): channel scans walk [`WithTx`].
     pub tx: bool,
     /// SCAN-28: the look that came just before its [`crate::msg::RadioCmd::ScanEntry`]: (slot + 1, position,
     /// [`Look::byte`], receive tone); slot 0 none.
     staged: (u8, u16, u8, u16),
-    /// SCAN-30: the scan on both chips (0 1 7).
+    /// SCAN-30: the scan on both chips (0 1 6).
     dual: dual::Dual,
 }
 

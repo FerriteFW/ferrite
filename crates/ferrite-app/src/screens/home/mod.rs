@@ -442,10 +442,10 @@ impl View for Home {
                     }
                 } else if app.watched_rx() {
                     // HOME-10, WATCH-6
-                    let pause = app.set.pause_s(); // 0 1 6 1
+                    let pause = app.set.pause_s(); // 0 1 7 1
                     app.paused_until = Some(app.now.wrapping_add(pause as u32 * 1000));
                     app.out.push(RadioCmd::PauseWatch(pause));
-                    // WATCH-6: the time 0 1 6 1 set, not always a minute
+                    // WATCH-6: the time 0 1 7 1 set, not always a minute
                     let mut t = Buf::<12>::from(b"for ");
                     t.push(app.set.pause_name().as_bytes());
                     app.show_toast(b"Watch paused", t.as_bytes(), false);

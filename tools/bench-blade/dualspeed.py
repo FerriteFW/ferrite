@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dual scan's speed (SCAN-30, MENU 0 1 7): channels a second with it Off and On, over 60 quiet channels on 2 m, on 70 cm
+"""Dual scan's speed (SCAN-30, MENU 0 1 6): channels a second with it Off and On, over 60 quiet channels on 2 m, on 70 cm
 and half on each, with nothing else watched, A+B, and the APRS slot. Listening only: nothing transmits.
 
     dualspeed.py PORT [--zones mixed,uhf,vhf] [--watch Off,A+B] [--n 60] [--secs 6]        # a bench build"""
@@ -27,14 +27,14 @@ def main():
     a = ap.parse_args()
     for kind in a.zones.split(","):
         with st.bench(a.port, base=zone(kind, a.n)) as radio:
-            was = radio.get("0 1 7")
+            was = radio.get("0 1 6")
             try:
                 for w in a.watch.split(","):
                     radio.cmd(f"set 0 1 1 {w}")
                     got = {"Off": [], "On": []}
                     for how in ("Off", "On", "On", "Off"):  # turn about: a drift isn't taken for a gain
                         radio.scan(False)
-                        radio.cmd(f"set 0 1 7 {how}")
+                        radio.cmd(f"set 0 1 6 {how}")
                         radio.scan(True)
                         sb.time.sleep(3)  # the first lap learns the bands
                         got[how].append(sb.speed(radio, a.secs))
@@ -43,7 +43,7 @@ def main():
                           + str({h: [round(x, 1) for x in v] for h, v in got.items()}), flush=True)
             finally:
                 radio.scan(False)
-                radio.cmd(f"set 0 1 7 {was}")
+                radio.cmd(f"set 0 1 6 {was}")
 
 
 if __name__ == "__main__":

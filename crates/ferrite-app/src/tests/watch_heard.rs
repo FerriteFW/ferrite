@@ -167,7 +167,7 @@ fn flags_round_trip_around_the_spare_bits() {
     assert!(n <= crate::link::RECORD_MAX, "the link writes the settings as one record: {n} bytes");
 }
 
-/// SCAN-30, MENU 0 1 7: Dual scan is off by default and in a record from before it; it is saved, told to the Radio task
+/// SCAN-30, MENU 0 1 6: Dual scan is off by default and in a record from before it; it is saved, told to the Radio task
 /// when it changes and at start-up, and its help says what it costs.
 #[test]
 fn dual_scan_is_off_until_turned_on() {
@@ -194,7 +194,7 @@ fn dual_scan_is_off_until_turned_on() {
     let mut t = T::new();
     let sent = |t: &mut T| core::iter::from_fn(|| t.app.pop_cmd()).filter_map(|c| if let RadioCmd::DualScan(on) = c { Some(on) } else { None }).collect::<Vec<_>>();
     sent(&mut t);
-    assert!(crate::screens::groups::change(&mut t.app, &[1, 7], 1));
+    assert!(crate::screens::groups::change(&mut t.app, &[1, 6], 1));
     assert!(t.app.set.dual_scan);
     assert_eq!(sent(&mut t), [true]);
     t.app.send_radio_settings();

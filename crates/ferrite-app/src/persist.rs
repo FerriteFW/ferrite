@@ -197,7 +197,7 @@ macro_rules! settings_fields {
             permit_vol, rx_gate,
             // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
             msg_card,
-            // 0.9.20's (SCAN-30's 0 1 7): new bytes go after it
+            // 0.9.20's (SCAN-30's 0 1 6): new bytes go after it
             dual_scan,
         } }
     };
@@ -440,7 +440,7 @@ pub(crate) const BYTES_0915: usize = 2;
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
 
-/// 0.9.20's byte: 0 1 7's Dual scan (SCAN-30), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
+/// 0.9.20's byte: 0 1 6's Dual scan (SCAN-30), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
 pub(crate) const BYTES_0920: usize = 1;
 

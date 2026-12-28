@@ -1,4 +1,4 @@
-//! Dual scan's second chip (SCAN-30, MENU 0 1 7): the active slot's channel scan on both bands at once. What it walks
+//! Dual scan's second chip (SCAN-30, MENU 0 1 6): the active slot's channel scan on both bands at once. What it walks
 //! and when is `ferrite_core::scan::dual`; here is what its chip hears and gets.
 
 use super::*;

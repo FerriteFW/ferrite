@@ -1,4 +1,4 @@
-//! Dual scan (SCAN-15, SCAN-30, MENU 0 1 7): a channel scan whose list spans both bands walks its stops below
+//! Dual scan (SCAN-15, SCAN-30, MENU 0 1 6): a channel scan whose list spans both bands walks its stops below
 //! 300 MHz on chip 0 and those above on chip 1 at the same time.
 //!
 //! The slot's own [`Scan`] is the *lead*: it walks one band's stops, and everything outside the scan (the card, the
@@ -45,7 +45,7 @@ impl Walker {
 /// What the dual scan keeps (152 bytes): for one slot's list at a time.
 #[derive(Clone, Debug)]
 pub struct Dual {
-    /// The setting (0 1 7).
+    /// The setting (0 1 6).
     on: bool,
     /// The slot whose list the map is, plus one; 0 none.
     slot: u8,
@@ -190,7 +190,7 @@ pub fn hold(path: &mut Path, held: &mut bool, want: bool, out: &mut Steps) -> bo
 }
 
 impl ChanScans {
-    /// 0 1 7 is on.
+    /// 0 1 6 is on.
     pub fn dual_on(&self) -> bool {
         self.dual.on
     }
@@ -240,7 +240,7 @@ impl ChanScans {
             return;
         }
         if self.dual.slot as usize != i + 1 {
-            self.dual.reset(i as u8 + 1); // another slot's list, or 0 1 7 just turned on
+            self.dual.reset(i as u8 + 1); // another slot's list, or 0 1 6 just turned on
         }
         let div = 1 + self.tx as u16;
         if !self.dual.ready(self.spans[i].len, scan, div) {

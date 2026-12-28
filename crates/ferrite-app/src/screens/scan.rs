@@ -80,7 +80,7 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
         app.out.push(RadioCmd::Scan { slot: a, on: true });
     }
     if app.set.scan_down {
-        app.out.push(RadioCmd::ScanDir { slot: a, up: false, resume: false }); // SCAN-26: 0 1 6 2
+        app.out.push(RadioCmd::ScanDir { slot: a, up: false, resume: false }); // SCAN-26: 0 1 7 2
     }
     app.screen = crate::Screen::Scan(Scan { slot: a, list: false, sel: 0 });
 }

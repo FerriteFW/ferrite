@@ -79,7 +79,7 @@ def third_level_and_no_deeper(t):
     t.check(u["help"]["args"][0].startswith("MENU 0 1 6 "), "its rows are MENU 0 1 6 N", u["help"])
     u = t.keys("3")
     t.eq(u.id, "Group", "a digit on a third-level row")
-    t.eq(u["help"]["args"][0], "MENU 0 1 6 3", "selects row 3 (no fourth level)")
+    t.eq(u["help"]["args"][0], "MENU 0 1 7 3", "selects row 3 (no fourth level)")
 
 
 @test("MENU-5", "MENU-6", pages=("More", "Group", "Home", "Quick"))

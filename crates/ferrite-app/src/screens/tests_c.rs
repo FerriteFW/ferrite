@@ -1492,7 +1492,7 @@ fn about_names_the_licence() {
 }
 
 /// MENU-33, MENU-6.1 (decisions 256, 259): no row says only "setting comes next": Background job, Scan target and the
-/// Nearby sort are out of the menu, and the rows after them closed up (0 1 2 Resume, 0 1 6 Advanced, 0 2 4
+/// Nearby sort are out of the menu, and the rows after them closed up (0 1 2 Resume, 0 1 7 Advanced, 0 2 4
 /// Channel shows); the FM presets row went too (decision 258: 0 2 6 1 is the step).
 #[test]
 fn stub_rows_are_out_of_the_menu() {
@@ -1502,8 +1502,8 @@ fn stub_rows_are_out_of_the_menu() {
         assert!(!["Background job", "Scan target", "Nearby", "Presets"].contains(&e.name()), "{} is still a row", e.name());
     }
     assert_eq!(items(1, 0).at(1).name(), "Resume");
-    assert_eq!(items(1, 0).at(5).name(), "Advanced");
-    assert_eq!(items(1, 6).at(0).name(), "Pause time");
+    assert_eq!(items(1, 0).at(6).name(), "Advanced");
+    assert_eq!(items(1, 7).at(0).name(), "Pause time");
     assert_eq!(items(2, 0).at(3).name(), "Channel shows");
     assert_eq!(items(2, 6).at(0).name(), "Step");
     assert_eq!(crate::screens::nav::menu0(&[1, 4]), Some(Dest::RangePresets));
@@ -1729,7 +1729,7 @@ fn night_red_quick_list_shows_the_selection() {
     assert_eq!(other, ferrite_ui::gfx::BLACK, "the other rows: no ground");
 }
 
-/// WATCH-6: the watch-pause toast says the time 0 1 6 1 set (it always said 1 min); TX-20: the refusals' fixes
+/// WATCH-6: the watch-pause toast says the time 0 1 7 1 set (it always said 1 min); TX-20: the refusals' fixes
 /// name the right place: Status is MENU 0 0 (# is the quick help, decision 376), Extend TX is 0 8 8 4.
 #[test]
 fn pause_toast_and_refusal_fixes_say_the_truth() {

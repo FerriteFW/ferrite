@@ -556,7 +556,7 @@ mod tests {
 
     /// CAL-10, CAL-12, TX-11: the calibration kept once gives the PA drive, chip gain, windows, frequency word and tone
     /// gains it gave when the Radio task had its own copy, for every band and power level: against that copy, and
-    /// against the values as they were on the build before (Dec 28, 2026), as a hash. The factory sector; a crystal
+    /// against the values as they were on the build before (Dec 28, 2026, with the HF rows of decision 644), as a hash. The factory sector; a crystal
     /// trim; a band locked by its curve; the RM-08's gain rows.
     #[test]
     fn kept_once_gives_the_same_values() {
@@ -577,7 +577,7 @@ mod tests {
             assert!(v == answers(&own), "{name}: not the copy's values");
             hash = v.iter().fold(hash, |h, &x| (h ^ x).wrapping_mul(0x0100_0193));
         }
-        assert_eq!(hash, if OWN_GAIN { 0x1B21_8C70 } else { 0x306B_4FE2 }, "{hash:#010x}: not the values of the build before");
+        assert_eq!(hash, if OWN_GAIN { 0x1B21_8C70 } else { 0x3A33_5E5A }, "{hash:#010x}: not the values of the build before");
     }
 
     /// CAL-20, TX-13 to TX-15: only a calibration that passed is kept, so one accepted later is the one used; the same

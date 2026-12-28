@@ -247,6 +247,28 @@ fn brightness_greyed_where_the_light_never_dims() {
     assert_eq!(t.app.settings().brightness(), before, "greyed: the knob changes nothing");
 }
 
+/// DISP-22 on the RM-08 (`NO_KEYPAD_LIGHT`): 0 7 4 5 is greyed on the radio's menu, as Battery Save is, and OK and the
+/// knob there change nothing; the terminal and Console still set it.
+#[test]
+fn keypad_light_greyed_where_there_is_none() {
+    let mut t = T::new();
+    let grey = crate::screens::groups::greyed_on_menu(&t.app, &[7, 4, 5]);
+    assert_eq!(crate::screens::groups::greyed(&t.app, &[7, 4, 5]), None, "never greyed for the terminal");
+    if !ferrite_core::model::NO_KEYPAD_LIGHT {
+        assert_eq!(grey, None);
+        return;
+    }
+    assert_eq!(grey, Some("RT-950 only"));
+    menu0(&mut t, &[7, 4]);
+    for _ in 0..4 {
+        t.tap(Key::Down);
+    }
+    let before = t.app.settings().keypad_light;
+    t.knob(1);
+    t.tap(Key::Menu);
+    assert_eq!(t.app.settings().keypad_light, before, "greyed: the knob and OK change nothing");
+}
+
 /// PIN-1.1: Low Power Mode saved as On comes on at the first tick after power on; the PIN stays up until it's
 /// right (it went home: a Discord report, Nov 30, 2026). Auto Low Power Mode on a low battery likewise.
 #[test]

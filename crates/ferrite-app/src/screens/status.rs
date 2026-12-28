@@ -8,7 +8,7 @@ use crate::chan::ChannelStore;
 use super::table::{self, Act, Ctx, Go, Table, Val};
 use crate::hints;
 use crate::keys::KeyEvent;
-use crate::slot::{band_name, Item};
+use crate::slot::band_name;
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::gpspower::GpsPhase;
 use ferrite_core::msg::GpsState;
@@ -46,8 +46,27 @@ pub(crate) fn row_names() -> impl Iterator<Item = &'static str> {
     ROWS.iter().map(|r| r.0)
 }
 
+/// One row less on the RM-08, which has no Battery Save and no Low Power Mode.
+const N: usize = ALL.len() - crate::NO_BSAVE as usize;
+/// The Battery Save row, the one left out there.
+const BSAVE: usize = 8;
+
+/// `all` without [`BSAVE`] where there is no Battery Save.
+const fn shown<T: Copy>(all: &[T; ALL.len()]) -> [T; N] {
+    let mut out = [all[0]; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = all[i + (crate::NO_BSAVE && i >= BSAVE) as usize];
+        i += 1;
+    }
+    out
+}
+
+const ROWS: [(&str, Val<()>); N] = shown(&ALL);
+const GO: [Go; N] = shown(&GO_ALL);
+
 /// The Status page's rows (SBAR-14) and where OK on each goes (SBAR-15).
-const ROWS: [(&str, Val<()>); 20] = [
+const ALL: [(&str, Val<()>); 20] = [
     // SBAR-14: why transmit is locked, if it is (BOOT-11).
     ("Transmit", |c, b| match super::info::tx_lock(c.dev) {
         None => {
@@ -128,17 +147,13 @@ const ROWS: [(&str, Val<()>); 20] = [
         c.app.beacon_mode_text(b);
         TEXT
     }),
-    // The RM-08 (no Battery Save): Low Power Mode's row (`lpm_row`).
-    (if crate::NO_BSAVE { "Low Power Mode" } else { "Battery Save" }, |c, b| {
-        if const { crate::NO_BSAVE } {
-            return lpm_row(c, b);
-        }
+    ("Battery Save", |c, b| {
         if c.app.low_power() {
             b.set(b"Low Power Mode"); // PWR-24.6: its own cycle in place of the level
             return TEXT;
         }
         let mut t = Buf::<16>::new();
-        c.app.item_text(Item::BatterySave, true, &mut t);
+        c.app.item_text(crate::slot::Item::BatterySave, true, &mut t);
         b.set(t.as_bytes());
         TEXT
     }),
@@ -249,7 +264,7 @@ const ROWS: [(&str, Val<()>); 20] = [
     ("Mailbox", |_, b| on_off(b, false)),
 ];
 
-const GO: [Go; 20] = [
+const GO_ALL: [Go; ALL.len()] = [
     Go::Open(Dest::Group(8)),
     Go::Open(Dest::Group(9)),
     Go::Open(Dest::Group(8)),
@@ -258,7 +273,7 @@ const GO: [Go; 20] = [
     Go::Quick(6),
     Go::Later, // Jobs: nothing to set
     Go::Open(Dest::Sub(5, 6)),
-    if crate::NO_BSAVE { Go::Open(Dest::Sub(7, 7)) } else { Go::Quick(8) },
+    Go::Quick(8),
     Go::Open(Dest::GpsPosition),
     Go::Open(Dest::Sub(2, 6)), // the broadcast's settings (decision 352: no FM screen)
     Go::Open(Dest::Group(6)),
@@ -308,17 +323,6 @@ impl View for Status {
     }
 }
 
-
-/// The Low Power Mode row where there is no Battery Save (the RM-08): on, or 0 7 7 2's mode (Off, On, Auto).
-#[inline(always)]
-fn lpm_row(c: &Ctx<()>, b: &mut Buf<40>) -> u16 {
-    if c.app.low_power() {
-        b.set(b"On");
-    } else {
-        b.set(crate::settings::LPM_MODES[c.app.set.lpm as usize % 3].as_bytes());
-    }
-    TEXT
-}
 
 /// The Supply row on a fixed supply (the RM-08): its volts, amber at or below the amber level, red under the red.
 #[inline(always)]

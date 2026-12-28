@@ -142,6 +142,9 @@ pub const CABLE_KEYS: bool = MODEL.id == 2;
 /// on is a steady pin (no edges), so the light is full or dark, and 0 7 4 2 (Brightness) is greyed.
 pub const NO_DIMMING: bool = MODEL.id == 2;
 
+/// No keypad light (DISP-22): the RM-08 has none (`board::HAS_KEYPAD_LIGHT`), so 0 7 4 5 is greyed.
+pub const NO_KEYPAD_LIGHT: bool = MODEL.id == 2;
+
 /// The main stack is tight (the RM-08: 96 KB of RAM, ~24 KB of stack under the Radio and DSP tasks' interrupts, which
 /// ran out under the USB sound card's stream, Dec 9, 2026): the screen's bands are half size (`ferrite_ui::canvas`).
 pub const SMALL_STACK: bool = MODEL.id == 2;

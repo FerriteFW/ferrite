@@ -298,6 +298,7 @@ struct Now {
     /// Where in the list, or the band's or preset's range.
     pos: Buf<28>,
     /// `pos` is a range.
+    #[allow(dead_code)] // the XL's row has no label for it
     range: bool,
     resume: Buf<24>,
 }

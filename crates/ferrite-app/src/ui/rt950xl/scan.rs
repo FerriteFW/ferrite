@@ -28,7 +28,6 @@ pub(super) fn render(this: Scan, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
     }
     let s = this.slot;
     let lv = cx.live.slots[s as usize];
-    let sl = *app.slot(s);
     // The slot card: letter, SCAN and band, the state; the frequency it is on now; the channel's name.
     let (y, h) = (CARD.0, CARD.1);
     let (state, sc) = if !lv.scanning {

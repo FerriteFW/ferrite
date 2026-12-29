@@ -144,6 +144,9 @@ SECTIONS
      * and NMEA at 9600 bd is under 1 KB/s, far from what parsing from the slow flash can do. With it the power
      * manager (GPS-26 to GPS-33) and the GGA copy for the terminal's `gps` (TERM-30). */
     *(.text.*7ferrite5tasks3gps*);
+    /* RM-08: its Bluetooth module's task and AT driver (thread mode, 115200 baud at most) */
+    *(.text.*7ferrite5tasks4bt08*);
+    *(.text.*12ferrite_core6rm08bt*);
     *(.text.*12ferrite_core3gps*);
     /* satellite mode's prediction, geometry and tracks (chapter 28a): the UI task's, never per sample */
     *(.text.*12ferrite_core3sat*);

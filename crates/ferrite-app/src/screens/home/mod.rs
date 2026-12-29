@@ -85,7 +85,7 @@ fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
     // 0 7 3 6: the drive view coming or going is a new page too (never on a UI without it: a constant false)
     let key = if app.drive_view() { key ^ 2 } else { key };
     let was = app.drawn.hash[R_PAGE];
-    if was != key && app.home_layout() != crate::lpm::HOME_LOW_POWER {
+    if was != key && !app.low_power() {
         if was != 0 {
             lcd.fill(0, w::SBAR_H, ferrite_ui::panel::W, w::HINT_Y - w::SBAR_H, BG);
             app.drawn.hash[R_HINT + 1..R_PAGE].fill(0);

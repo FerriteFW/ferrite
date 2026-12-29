@@ -32,7 +32,7 @@ pub(crate) fn hint_strip(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl Chann
 
 /// [`Home`]'s drawing, on the panel or in a band.
 pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
-    if app.home_layout() == crate::lpm::HOME_LOW_POWER {
+    if app.low_power() {
         return crate::screens::lowpower::render(app, lcd, cx); // PWR-24.7
     }
     if app.drive_view() {

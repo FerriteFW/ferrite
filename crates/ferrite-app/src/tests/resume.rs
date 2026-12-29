@@ -160,6 +160,9 @@ fn closed_tool_clears_and_old_record_reads_home() {
 /// and home stays.
 #[test]
 fn refused_tool_stays_home() {
+    if ferrite_core::model::NO_LPM {
+        return; // the RM-08 has no Low Power Mode, and nothing else refuses the scope at power-on
+    }
     let mut t = T::new();
     t.open(Dest::BandScope);
     let mut t = cycle(&mut t);

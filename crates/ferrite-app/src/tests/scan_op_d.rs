@@ -352,8 +352,11 @@ impl Radio {
                     _ => {}
                 }
             }
-            C::ScanSkip { slot } => {
+            C::ScanSkip { slot, hits } => {
                 let i = slot as usize % SLOTS;
+                if self.scans[i].hits != hits {
+                    return; // meant for the call before
+                }
                 let o = if self.chans.is_on(i) { self.chans.skip_once(i, &mut self.scans[i], now) } else { self.scans[i].skip_once(&Walk::Range(self.ranges[i]), now) };
                 self.scan_out(i, o);
             }
@@ -815,7 +818,7 @@ impl World {
                 self.seen.iter_mut().for_each(|x| *x = 0);
                 self.r.calls.iter_mut().for_each(|c| c.free = 0);
             }
-            RadioCmd::ScanSkip { slot: 0 } if self.r.scans[0].on_hit() => {
+            RadioCmd::ScanSkip { slot: 0, hits } if self.r.scans[0].on_hit() && self.r.scans[0].hits == hits => {
                 if let Some((h, Some(n))) = self.truth {
                     // (an input skipped leaves its repeater in, SCAN-22)
                     let input = chan_of(&self.st, n).is_some_and(|c| c.rx != h.f);
@@ -923,7 +926,8 @@ impl World {
                 c.found = true;
             }
             let c = crate::chanscan::at(&self.app, 0, h.pos, &self.st);
-            self.truth = Some((h, c.map(|c| c.num)));
+            // (tuned from the list before a change that came as it stopped: the place is another channel's in this one)
+            self.truth = c.is_none_or(|c| c.rx == h.f || c.cfg.tx_of(c.rx) == h.f).then_some((h, c.map(|c| c.num)));
             if let Some(c) = c {
                 match self.counts.iter_mut().find(|x| (x.0, x.1) == (c.num, h.f)) {
                     Some(x) => x.2 += 1,
@@ -1661,4 +1665,53 @@ fn a_dual_scan_waiting_for_a_channel_of_a_zone_taken_out_goes_on() {
         steps += c.tick(0, &mut s[0], t, false, Tone::Off).tune.is_some() as u32;
     }
     assert!(steps > 10, "{steps} steps in 2 s; at place {} of 2", s[0].pos());
+}
+
+/// SCAN-19, MODE-6: PTT while the Radio task is slow and the scan's list has just gone out again, eight skips and four priority
+/// channels in it: the queue was full and the slot's own frequency, then its other settings, dropped out of it. The key-up went
+/// out on the right channel, and the radio listened on the scan's last step after it.
+#[test]
+fn a_key_up_behind_a_scans_list_keeps_the_slots_settings() {
+    use ferrite_core::msg::{Param, RadioCmd as C};
+    for scanning in [1u8, 2] {
+        let mut w = small(100, None);
+        w.keys(&[(Key::Side(2), 60, 1_000)]);
+        while w.app.pop_cmd().is_some() {}
+        for pos in 0..7 {
+            for s in 0..2 {
+                w.app.out.push(C::ScanSkipAt { slot: s, pos });
+                w.app.out.push(C::ScanPrio { slot: s, k: 0, pos });
+            }
+        }
+        w.app.scan_mask |= scanning;
+        w.app.send_slot(0);
+        w.app.scan_ptt(0, &w.st);
+        w.app.out.push(C::TxPlan { tx: 1, region: 0, extend: false, confirmed: false });
+        w.app.out.push(C::Transmit { slot: 0, on: true });
+        let q: Vec<C> = core::iter::from_fn(|| w.app.out.pop()).collect();
+        assert!(q.iter().any(|c| matches!(c, C::TuneSlot { slot: 0, .. })), "{q:?}");
+        for p in [Param::Mode, Param::Bandwidth, Param::TxTone, Param::Power] {
+            assert!(q.iter().any(|c| matches!(c, C::SlotParam { slot: 0, param, .. } if *param == p)), "{p:?}: {q:?}");
+        }
+        assert!(w.app.radio.refresh & 2 != 0, "slot B's list goes again");
+    }
+}
+
+/// SCAN-11, SCAN-17: # twice while the UI is behind: the scan had left the call after the first and stopped on the next, and the
+/// second skipped that one, for the rest of the scan and with nothing to show it. A skip is for the call it was pressed on.
+#[test]
+fn a_second_skip_that_comes_late_leaves_the_next_call_alone() {
+    let mut w = small(100, None);
+    w.keys(&[(Key::Side(2), 60, 1_000)]);
+    w.call(mhz(145) + 20_000, 9_000);
+    w.wait(1_500);
+    assert_eq!((w.app.scan_hit[0].ch, w.app.hit_no[0]), (3, w.r.scans[0].hits));
+    let c = RadioCmd::ScanSkip { slot: 0, hits: w.app.hit_no[0] };
+    w.call(mhz(145) + 10_000, 9_000);
+    w.r.cmd(c);
+    w.wait(1_500);
+    let next = (w.r.scans[0].hits, w.r.scans[0].pos(), w.r.scans[0].on_hit());
+    assert!(next.2, "stopped on the next call");
+    w.r.cmd(c);
+    assert_eq!((w.r.scans[0].hits, w.r.scans[0].pos(), w.r.scans[0].on_hit()), next, "still there");
 }

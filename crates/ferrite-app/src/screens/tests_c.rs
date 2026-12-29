@@ -1780,7 +1780,7 @@ fn hash_on_a_range_scan_hit_skips_it_in_the_preset() {
     assert_eq!(t.s.data().preset_skip(0, 0), Some(11_900_000), "the others kept");
     let c = t.cmds();
     assert!(c.contains(&RadioCmd::ScanRangeSet { slot: a, what: RANGE_SKIP, f: 12_000_000 }), "{c:?}");
-    assert!(c.contains(&RadioCmd::ScanSkip { slot: a }), "and the scan goes on: {c:?}");
+    assert!(c.iter().any(|c| matches!(c, RadioCmd::ScanSkip { slot, .. } if *slot == a)), "and the scan goes on: {c:?}");
     assert!(t.app.toast_up(), "says so");
     t.app.stop_scan(a, &t.s);
     assert_eq!(t.app.range_scan, None, "a stopped scan's hits go to no preset");

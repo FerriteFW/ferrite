@@ -98,7 +98,7 @@ impl<'a, S: ChannelStore> Rig<'a, S> {
                     self.scans[i].start(range_pos(&g, live[i].freq), now);
                 }
             }
-            RadioCmd::ScanSkip { slot } => {
+            RadioCmd::ScanSkip { slot, hits } if self.scans[slot as usize].hits == hits => {
                 let i = slot as usize;
                 let o = self.cs.skip_once(i, &mut self.scans[i], now);
                 self.out(i, o);

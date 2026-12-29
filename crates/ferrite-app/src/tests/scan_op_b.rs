@@ -184,7 +184,7 @@ impl Rig {
                 self.scans[i].stop();
                 self.chans.off(i);
             }
-            RadioCmd::ScanSkip { slot } if self.chans.is_on(slot as usize) => {
+            RadioCmd::ScanSkip { slot, hits } if self.chans.is_on(slot as usize) && self.scans[slot as usize].hits == hits => {
                 let o = self.chans.skip_once(slot as usize, &mut self.scans[slot as usize], now);
                 self.out(slot as usize, o);
             }

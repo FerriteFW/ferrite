@@ -400,9 +400,12 @@ impl FakeRadio {
             RadioCmd::Transmit { on: false, .. } | RadioCmd::TxCut { .. } => self.unkey(),
             RadioCmd::TransmitData { slot, on: true, .. } => self.key(slot, Kind::Data),
             RadioCmd::TransmitData { on: false, .. } => self.unkey(),
-            RadioCmd::ScanSkip { slot } => {
+            RadioCmd::ScanSkip { slot, hits } => {
                 let now = self.ms();
                 let i = slot as usize % 3;
+                if self.scans[i].hits != hits {
+                    return; // meant for the call before
+                }
                 let o = if self.chans.is_on(i) {
                     self.chans.skip_once(i, &mut self.scans[i], now)
                 } else {

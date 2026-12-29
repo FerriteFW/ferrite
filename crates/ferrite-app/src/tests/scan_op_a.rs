@@ -118,7 +118,7 @@ impl Rig {
                         sl.freq = freq;
                     }
                 }
-                RadioCmd::ScanSkip { slot: 0 } => {
+                RadioCmd::ScanSkip { slot: 0, hits } if self.sc[0].hits == hits => {
                     let o = self.cs.skip_once(0, &mut self.sc[0], now);
                     self.out(o);
                 }

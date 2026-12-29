@@ -924,6 +924,17 @@ impl App {
         if self.out.sync & 1 << slot == 0 {
             return;
         }
+        // room for all of it and the key-up after it: a running scan's list, 20 commands and more, goes again later. The full
+        // queue dropped the slot's settings, the first its frequency (MODE-6)
+        let (lists, starts) = self.out.q.scans();
+        let again = lists & !starts;
+        if again != 0 {
+            self.out.q.drop_scans(again);
+            for s in (0..3).filter(|s| again & 1 << s != 0) {
+                chanscan::skips_again(self, s);
+            }
+            self.radio.refresh |= again;
+        }
         for step in 0..=slot::params(&DEFAULT_CFG).len() as u8 + 3 {
             let c = self.slot_step(slot, step);
             self.out.push(c);
@@ -1132,6 +1143,7 @@ impl App {
 
     /// Tells the Radio task to end a slot's scan, as asked for (so its end isn't news).
     pub(crate) fn scan_off(&mut self, slot: u8) {
+        self.out.q.drop_scans(1 << slot); // what still waits for it
         self.out.push(RadioCmd::Scan { slot, on: false });
         self.radio.scan_stopping |= 1 << slot;
         self.range_forget(slot);

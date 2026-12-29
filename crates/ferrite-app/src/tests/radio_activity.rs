@@ -383,7 +383,7 @@ fn scan_screen() {
     t.wait(100);
     assert_eq!(t.app.radio.hits[0].what, mhz(146) + 94_000, "the hit is listed");
     t.tap(Key::Star);
-    assert!(t.cmds().contains(&RadioCmd::ScanSkip { slot: 0 }));
+    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::ScanSkip { slot, .. } if *slot == 0)));
     t.tap(Key::Side(2));
     assert_eq!(t.app.screen(), Screen::Home);
     assert!(t.cmds().contains(&RadioCmd::Scan { slot: 0, on: false }));
@@ -460,7 +460,7 @@ fn scan_skip_for_good() {
         Some(ChanWrite::Put { ch, .. }) => assert!(ch.num == c.num && ch.flags & crate::chan::FLAG_SKIP != 0, "{ch:?}"),
         w => panic!("{w:?}"),
     }
-    assert!(t.cmds().contains(&RadioCmd::ScanSkip { slot: 0 }));
+    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::ScanSkip { slot, .. } if *slot == 0)));
     // A band scan (VFO) keeps no list.
     let mut t = T::new();
     t.tap(Key::Side(2));
@@ -3403,7 +3403,7 @@ mod scan_review {
         go(&mut t, &st(), 8_000);
         while t.app.pop_cmd().is_some() {}
         press(&mut t, Key::Star);
-        assert!(core::iter::from_fn(|| t.app.pop_cmd()).any(|c| c == RadioCmd::ScanSkip { slot: 0 }));
+        assert!(core::iter::from_fn(|| t.app.pop_cmd()).any(|c| matches!(c, RadioCmd::ScanSkip { slot: 0, .. })));
     }
 
     /// SCAN-23: the stops made while home is up are in the list, and a zone added (SCAN-3) or a resume rule changed

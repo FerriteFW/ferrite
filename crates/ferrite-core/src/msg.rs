@@ -115,8 +115,9 @@ pub enum RadioCmd {
     /// checks (TX-17). Apart from `Transmit` so a command stays 8 bytes. `confirmed`: a person's second PTT on the
     /// emergency prompt keyed it (TX-3, TX-35); never for VOX or anything automatic.
     TxPlan { tx: Freq10, region: u8, extend: bool, confirmed: bool },
-    /// Scanning: skip the current hit for the rest of this scan (SCAN-11).
-    ScanSkip { slot: u8 },
+    /// Scanning: skip the hit the scan is stopped on for the rest of this scan (SCAN-11), when it is still number `hits` of the
+    /// scan's: it can have gone on to the next call before the key gets here.
+    ScanSkip { slot: u8, hits: u8 },
     /// A channel scan's list: `len` positions (the slot's zone's channels, then the zones added with digits:
     /// [`crate::scan::ChanSpan`], SCAN-25). Sent before [`RadioCmd::ScanChans`]; it forgets the slot's priority
     /// channels and frequencies.

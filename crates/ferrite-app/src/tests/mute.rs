@@ -75,7 +75,7 @@ fn star_keeps_skip_and_hold_star_is_the_quick_menu() {
     t.cmds();
     t.tap(Key::Star);
     let c = t.cmds();
-    assert!(c.contains(&RadioCmd::ScanSkip { slot: 0 }), "{c:?}");
+    assert!(c.iter().any(|c| matches!(c, RadioCmd::ScanSkip { slot, .. } if *slot == 0)), "{c:?}");
     assert!(!c.iter().any(|c| matches!(c, RadioCmd::Mute(_))), "{c:?}");
     let rev = t.app.slot(0).cfg().reverse;
     t.hold(Key::Star);

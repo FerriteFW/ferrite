@@ -252,7 +252,7 @@ fn preset_skip(app: &mut App, s: u8, i: u8, f: ferrite_core::freq::Freq10, store
         return app.toast_t(b"Not saved", txt!("try again"));
     }
     app.out.push(RadioCmd::ScanRangeSet { slot: s, what: RANGE_SKIP, f });
-    app.out.push(RadioCmd::ScanSkip { slot: s });
+    app.out.push(RadioCmd::ScanSkip { slot: s, hits: app.hit_no[s as usize % 3] });
     app.show_toast(b"Skipped", crate::slot::mhz3(f).as_bytes(), false);
 }
 
@@ -560,7 +560,7 @@ pub(crate) fn lasting_skip(app: &mut App, s: u8, store: &impl ChannelStore) {
     };
     c.flags |= FLAG_SKIP;
     app.put_channel(c);
-    app.out.push(RadioCmd::ScanSkip { slot: s });
+    app.out.push(RadioCmd::ScanSkip { slot: s, hits: app.hit_no[s as usize % 3] });
     if crate::chanscan::zone_priority(app, s, h.ch, store) {
         crate::chanscan::skipped(app, s, h, store); // the flag alone doesn't keep its looks away
     }
@@ -592,7 +592,7 @@ pub(crate) fn skip(app: &mut App, s: u8, store: &impl ChannelStore) {
     let h = app.scan_hit[s as usize];
     if h.f != 0 {
         crate::chanscan::skipped(app, s, h, store);
-        app.out.push(RadioCmd::ScanSkip { slot: s });
+        app.out.push(RadioCmd::ScanSkip { slot: s, hits: app.hit_no[s as usize % 3] });
         if h.ch != 0 {
             crate::chanscan::skips_again(app, s);
             crate::chanscan::again(app, s); // a band's last channel gone: no dual scan (SCAN-30.5)

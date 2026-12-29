@@ -174,6 +174,9 @@ fn priorities(app: &App, slot: u8, len: u16, store: &impl ChannelStore) -> [u16;
 /// SCAN-30.1: whether both receivers can share this list: stops on both bands, none needing the relay, no channel received
 /// on one band whose input, scanned too, is on the other, and no more than [`DUAL_MAX`].
 fn both_bands(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> bool {
+    if n > DUAL_MAX {
+        return false; // before a flash read a channel, thousands of them
+    }
     let chip = |f| ferrite_core::freq::band(f).1;
     let r = relay(app);
     let mut seen = 0u8;
@@ -183,7 +186,7 @@ fn both_bands(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> bool {
         }
         seen |= 1 << chip(c.rx);
     }
-    seen == 0b11 && !r && n <= DUAL_MAX
+    seen == 0b11 && !r
 }
 
 /// The list's channels in order as a sum, with the priority channels outside it, and where those skipped for this scan are in

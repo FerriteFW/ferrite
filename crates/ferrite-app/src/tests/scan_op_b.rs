@@ -780,3 +780,141 @@ fn the_calls_channel_is_deleted() {
     assert!(r.t.live.slots[0].scanning && !r.held());
     assert!(r.st.get(1).is_none(), "not written back");
 }
+
+// ---- several slots scanning, and the longest list ----
+
+/// Slot `i` on zone `z`'s first channel, SIDE2 with it active: its scan runs, the others' as they were.
+fn also(r: &mut Rig, i: usize, z: ZoneId) {
+    r.t.app.go_home();
+    r.t.app.active = i as u8;
+    r.t.app.set_channel(i as u8, z, 0, &r.st);
+    r.run(50);
+    let was = r.t.live.slots.map(|s| s.scanning);
+    r.tap(Key::Side(2));
+    for (k, s) in r.t.live.slots.iter().enumerate() {
+        assert_eq!(s.scanning, k == i || was[k], "slot {k} after {i} started: {}", r.toast());
+    }
+}
+
+/// The channels each slot's scan stood on in `ms`.
+fn walked(r: &mut Rig, ms: u32) -> [std::collections::BTreeSet<Freq10>; 3] {
+    let mut on: [std::collections::BTreeSet<Freq10>; 3] = Default::default();
+    for _ in 0..ms / 10 {
+        r.step();
+        for (o, s) in on.iter_mut().zip(&r.t.live.slots) {
+            o.insert(s.freq);
+        }
+    }
+    on
+}
+
+/// SCAN-19: two slots scan, then three: each walks its own zone only, whole; a call stops the slot that scans it and no
+/// other; \* skips it for that slot; and stopping one leaves the rest going.
+#[test]
+fn two_then_three_slots_scan_at_once() {
+    let zone = |z: u16| (0..3).map(|k| f(z * 10 + k)).collect::<std::collections::BTreeSet<_>>();
+    for slots in [2usize, 3] {
+        let mut r = three();
+        for i in 0..slots {
+            also(&mut r, i, i as ZoneId);
+        }
+        r.run(500);
+        let on = walked(&mut r, 3_000);
+        for (i, o) in on.iter().enumerate().take(slots) {
+            assert_eq!(*o, zone(i as u16), "{slots} scans: slot {i}");
+        }
+        for i in 0..slots {
+            r.air = std::vec![(f(i as u16 * 10 + 1), 0)];
+            r.run(1_500);
+            for k in 0..slots {
+                assert_eq!(r.t.live.slots[k].held, k == i, "{slots} scans, a call for {i}: slot {k}");
+            }
+            r.air.clear();
+            r.run(3_000);
+            assert!((0..slots).all(|k| !r.t.live.slots[k].held), "all on again");
+        }
+        // the last one's call skipped: it goes on, and never stands there again
+        let last = slots - 1;
+        r.air = std::vec![(f(last as u16 * 10 + 1), 0)];
+        r.run(1_500);
+        r.tap(Key::Star);
+        r.stops.clear();
+        r.run(2_500);
+        assert_eq!(r.stops, [], "{slots} scans: skipped");
+        r.air.clear();
+        for i in (0..slots).rev() {
+            r.t.app.go_home();
+            r.t.app.active = i as u8;
+            r.run(50);
+            r.tap(Key::Side(2));
+            for k in 0..slots {
+                assert_eq!(r.t.live.slots[k].scanning, k < i, "{slots} scans, {i} stopped: slot {k}");
+            }
+        }
+    }
+}
+
+/// `n` channels in zone index `z` from number `from`, 10 kHz apart.
+fn many(from: u16, n: u16, z: ZoneId) -> Vec<Channel> {
+    (from..from + n).map(|k| channel(k, z, Z + k as u32 * 1_000, "Ch", DEFAULT_CFG)).collect()
+}
+
+/// SCAN-25: the radio full, 4000 channels, all in one zone: every one is listened to, a call on the last is found and named
+/// right, \* skips it, and the walk starts over at the first.
+#[test]
+fn the_longest_list_is_scanned_whole() {
+    let max = crate::chan::MAX_CHANNELS;
+    let mut r = Rig::new(&many(0, max, 0));
+    r.scan(0);
+    assert_eq!(crate::chanscan::len(&r.t.app, 0, &r.st), max);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut ms = 0;
+    while seen.len() < max as usize && ms < 600_000 {
+        r.run(100);
+        ms += 100;
+        seen.extend(r.heard.drain(..));
+    }
+    assert_eq!(seen.len(), max as usize, "every channel in {ms} ms");
+    r.air.push((Z + (max as u32 - 1) * 1_000, 0));
+    while !r.held() && ms < 1_200_000 {
+        r.run(100);
+        ms += 100;
+    }
+    assert_eq!(r.stops, [(max - 1, Z + (max as u32 - 1) * 1_000)]);
+    r.heard.clear();
+    r.tap(Key::Star);
+    r.run(1_000);
+    assert!(!r.held() && r.heard.contains(&Z), "over again from the first");
+}
+
+/// Three slots with 1333 channels each: each still walks its own.
+#[test]
+fn three_long_lists_at_once() {
+    let mut r = Rig::new(&(0..3).flat_map(|z| many(z * 1_333, 1_333, z)).collect::<Vec<_>>());
+    for i in 0..3 {
+        also(&mut r, i, i as ZoneId);
+    }
+    let on = walked(&mut r, 5_000);
+    for (i, o) in on.iter().enumerate() {
+        let (lo, hi) = (Z + i as u32 * 1_333_000, Z + (i as u32 + 1) * 1_333_000);
+        assert!(o.iter().all(|x| (lo..hi).contains(x)), "slot {i} stays in its zone");
+        assert!(o.len() > 20, "slot {i} gets on: {} channels in 5 s", o.len());
+    }
+}
+
+/// SCAN-30.1: over [`DUAL_MAX`] channels a scan is an ordinary one: Watch isn't paused for nothing, no toast says it is, and
+/// it isn't a flash read a channel more to find that out.
+#[test]
+fn a_list_too_long_for_a_dual_scan() {
+    use ferrite_core::scan::dual::DUAL_MAX;
+    for n in [DUAL_MAX, DUAL_MAX + 1] {
+        let mut ch = many(0, n - 1, 0);
+        ch.push(channel(n, 0, 44_600_000, "U", DEFAULT_CFG));
+        let mut r = Rig::new(&ch);
+        r.t.app.set.dual_scan = true;
+        r.scan(0);
+        r.run(200);
+        assert_eq!(r.t.app.radio.dual_pause.is_some(), n <= DUAL_MAX, "{n} channels: {}", r.toast());
+        assert_eq!(r.toast().contains("Watch paused"), n <= DUAL_MAX, "{n} channels: {}", r.toast());
+    }
+}

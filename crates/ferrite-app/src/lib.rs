@@ -2563,6 +2563,7 @@ impl App {
                 self.edit_aprs(power as i32, |c, v| c.power = v as u8);
             }
             Item::Watch => self.put_watch((self.watch as i32 + d).rem_euclid(3) as u8),
+            Item::BatterySave if NO_BSAVE => {}
             Item::BatterySave => {
                 self.bsave = (self.bsave as i32 + d).rem_euclid(4) as u8;
                 self.out.push(RadioCmd::BatterySave(level(self.bsave)));
@@ -2808,7 +2809,7 @@ impl App {
             Item::Watch => b.set(["Off", "A+B", "A+B+C"][self.watch as usize % 3].as_bytes()),
             Item::BatterySave => {
                 b.clear();
-                if self.bsave == 0 {
+                if NO_BSAVE || self.bsave == 0 {
                     b.set(b"Off");
                 } else {
                     let _ = ufmt::uwrite!(b, "Level {}", self.bsave);

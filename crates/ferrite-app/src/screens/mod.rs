@@ -482,6 +482,7 @@ fn knob_of<V: View, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, i32, 
 }
 
 impl Screen {
+    #[inline(never)]
     pub fn name(self) -> &'static str {
         each!(self, s => s.name())
     }

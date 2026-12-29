@@ -111,7 +111,7 @@ impl crate::App {
     /// Mode's home, and 0 7 3 6 says so (Auto: while moving).
     #[inline(always)]
     pub(crate) fn drive_view(&self) -> bool {
-        (const { ferrite_ui::panel::W > ferrite_ui::panel::H }) && self.home_layout() != crate::lpm::HOME_LOW_POWER && self.drive.shown(self.set.drive())
+        (const { ferrite_ui::panel::W > ferrite_ui::panel::H }) && !self.low_power() && self.drive.shown(self.set.drive())
     }
 
     /// A key went down: front MENU with front EXIT already held (or the other way round) on home while 0 7 3 6 wants
@@ -130,7 +130,7 @@ impl crate::App {
         };
         if !self.keys.is_held(other)
             || !matches!(self.screen, crate::screens::Screen::Home)
-            || self.home_layout() == crate::lpm::HOME_LOW_POWER
+            || self.low_power()
             || !self.drive.wanted(self.set.drive())
         {
             return false;

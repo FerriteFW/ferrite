@@ -93,6 +93,15 @@ pub fn gate(cal: Result<TxCal, Fault>, mcu_ok: bool, crc: CalCrc) -> Result<TxCa
     cal
 }
 
+/// The calibration for the Radio task by reference, so it is in RAM once: `keep` puts the first that passes [`gate`]
+/// where it stays, and gives back the one there. It is read again only when its owner accepts it (CAL-20), and the
+/// sector is never written, so a later read is the same; should one ever differ (a misread), transmit locks until the
+/// next power-on rather than run on either.
+pub fn kept<'a>(read: Result<TxCal, Fault>, keep: impl FnOnce(TxCal) -> &'a TxCal) -> Option<&'a TxCal> {
+    let c = read.ok()?;
+    Some(keep(c)).filter(|k| **k == c)
+}
+
 /// CAL-12: the factory crystal trim k when the sector marks one (0xF210 byte 11 = 0xA0), else None, whatever its
 /// size (CAL-6 checks that). Stock's loader skips 0xF210 on a blank sector, so a blank one has none. `b` is the
 /// sector from 0x00F000, at least to 0xF21D.
@@ -525,6 +534,69 @@ mod tests {
     use super::*;
 
     use super::testing::{curve, hf_curve, sector};
+
+    /// Everything the Radio task asks a calibration, for every band and power level: 10 to 600 MHz in 0.5 MHz steps.
+    fn answers(c: &TxCal) -> std::vec::Vec<u32> {
+        let mut v = std::vec::Vec::new();
+        for f in (mhz(10)..mhz(600)).step_by(50_000) {
+            for power in 0..=2 {
+                v.push(c.pa(f, power).map_or_else(|e| 0x100 + e as u32, |d| d as u32));
+                v.push(c.dac(f, power).map_or(0x100, |d| d as u32));
+                v.push(c.bias(f, power) as u32);
+            }
+            v.extend([c.in_window(f) as u32, c.tx_word(f)]);
+        }
+        for level in 0..=2 {
+            v.extend([0u16, 670, 0x8000 | 23].map(|t| c.tone_dev(t, level) as u32));
+        }
+        v.push(c.tail_dev() as u32);
+        v.push(c.locked_rows() as u32);
+        v
+    }
+
+    /// CAL-10, CAL-12, TX-11: the calibration kept once gives the PA drive, chip gain, windows, frequency word and tone
+    /// gains it gave when the Radio task had its own copy, for every band and power level: against that copy, and
+    /// against the values as they were on the build before (Dec 28, 2026, with the HF rows of decision 644), as a hash. The factory sector; a crystal
+    /// trim; a band locked by its curve; the RM-08's gain rows.
+    #[test]
+    fn kept_once_gives_the_same_values() {
+        let plain = sector(GAUGE_DEFAULT);
+        let mut trim = plain;
+        (trim[TRIM_AT], trim[TRIM_AT + 1], trim[TRIM_AT + 2]) = (TRIM_MARKER, 0x2C, 0x01); // 300: +6.9 ppm
+        let mut locked = plain;
+        locked[0x40 + 0x10 + 5] = 0; // Mid, VHF, 145 MHz
+        let mut hash = 0x811C_9DC5u32;
+        for (name, b) in [("plain", plain), ("trim", trim), ("locked", locked)] {
+            let mut own = TxCal::read(&b).expect(name);
+            for l in 0..3 {
+                own.set_gain(l, &core::array::from_fn(|i| (l * 3 + i % 13) as u8));
+            }
+            let once = std::sync::OnceLock::new();
+            let c = kept(gate(Ok(own), true, CalCrc::Same), |c| once.get_or_init(|| c)).expect(name);
+            let v = answers(c);
+            assert!(v == answers(&own), "{name}: not the copy's values");
+            hash = v.iter().fold(hash, |h, &x| (h ^ x).wrapping_mul(0x0100_0193));
+        }
+        assert_eq!(hash, if OWN_GAIN { 0x1B21_8C70 } else { 0x3A33_5E5A }, "{hash:#010x}: not the values of the build before");
+    }
+
+    /// CAL-20, TX-13 to TX-15: only a calibration that passed is kept, so one accepted later is the one used; the same
+    /// sector read again keeps it; a fault or a read that differs locks transmit.
+    #[test]
+    fn kept_only_when_it_passes() {
+        let good = TxCal::read(&sector(GAUGE_DEFAULT)).unwrap();
+        let once = std::sync::OnceLock::new();
+        let hand = |r| kept(r, |c| once.get_or_init(|| c));
+        assert_eq!(hand(gate(Ok(good), true, CalCrc::Changed)), None);
+        assert!(once.get().is_none(), "nothing kept while it is locked");
+        assert_eq!(hand(gate(Ok(good), true, CalCrc::Same)), Some(&good), "accepted by the owner");
+        assert_eq!(hand(gate(Ok(good), true, CalCrc::Same)), Some(&good), "accepted again");
+        assert_eq!(hand(gate(Ok(good), false, CalCrc::Same)), None, "a failed check locks, whatever is kept");
+        let mut b = sector(GAUGE_DEFAULT);
+        b[0x10] ^= 1; // High, VHF, 130 MHz
+        assert_eq!(hand(gate(TxCal::read(&b), true, CalCrc::Same)), None, "a read that differs");
+        assert_eq!(hand(gate(Ok(good), true, CalCrc::Same)), Some(&good));
+    }
 
     /// SAT-8.1: a keyed uplink retune passes the key-up's frequency checks: a Doppler step inside 70 cm goes; outside
     /// the plan, 0, an emergency frequency or outside the calibration doesn't.

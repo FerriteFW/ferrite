@@ -468,9 +468,12 @@ impl Radio {
 
     /// Whichever chip has `slot` tunes it again on the next tick.
     pub(super) fn retune(&mut self, slot: u8) {
-        for t in &mut self.tuned {
+        for (t, k) in self.tuned.iter_mut().zip(&mut self.sq_key) {
             if t.is_some_and(|(s, _)| s == slot) {
                 *t = Some((slot, 0)); // a frequency no slot has: the next tick's tune_chip sees a change
+                // SCAN-20: and what was heard doesn't count for it: a scan's next stop on the same frequency with
+                // another tone had the last one's match, and its audio, until the next reading
+                *k = None;
             }
         }
     }

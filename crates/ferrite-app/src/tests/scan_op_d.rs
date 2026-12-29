@@ -708,9 +708,9 @@ impl World {
     }
 
     fn note(&mut self, f: impl FnOnce(&World) -> String) {
-        if self.log.is_some() {
-            let s = format!("{:8} {}", self.r.now.wrapping_sub(self.clock0), f(self));
-            self.log.as_mut().unwrap().push(s);
+        let s = self.log.is_some().then(|| format!("{:8} {}", self.r.now.wrapping_sub(self.clock0), f(self)));
+        if let (Some(log), Some(s)) = (self.log.as_mut(), s) {
+            log.push(s);
         }
     }
 

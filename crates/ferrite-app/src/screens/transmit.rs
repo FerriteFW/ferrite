@@ -235,6 +235,7 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
         return false;
     }
     data_begin(app);
+    app.sync_now(slot); // as a PTT's: all its settings before the key-up
     let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
     app.out.push(RadioCmd::TxPlan { tx: tx_freq(app, slot), region, extend: app.set.extend_tx, confirmed: false });
     app.out.push(RadioCmd::TransmitData { slot, power, on: true });
@@ -248,6 +249,7 @@ pub fn sstv_key(app: &mut App, slot: u8, power: u8) -> bool {
         return false;
     }
     data_begin(app); // TX-24.1: the broadcast stops first
+    app.sync_now(slot);
     let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
     app.out.push(RadioCmd::TxPlan { tx: tx_freq(app, slot), region, extend: app.set.extend_tx, confirmed: false });
     app.out.push(RadioCmd::TransmitData { slot, power, on: true });

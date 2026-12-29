@@ -170,8 +170,9 @@ impl App {
         // SSTV-1: a scan moving the slot would cut a picture: stopped where it is
         for s in 0..crate::SLOTS as u8 {
             if self.scan_mask & 1 << s != 0 {
-                self.out.push(RadioCmd::Scan { slot: s, on: false });
+                self.scan_off(s);
                 self.scan_mask &= !(1 << s);
+                self.send_slot(s); // the receiver back from the scan's last step (ferrite#213)
             }
         }
     }

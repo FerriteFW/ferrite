@@ -121,6 +121,9 @@ pub enum RadioCmd {
     /// [`crate::scan::ChanSpan`], SCAN-25). Sent before [`RadioCmd::ScanChans`]; it forgets the slot's priority
     /// channels and frequencies.
     ScanSet { slot: u8, len: u16 },
+    /// SCAN-11: a running channel scan's list came in another order: its skips again, by their new places, each `pos`
+    /// one; [`crate::scan::NO_WANT`] first, which forgets them (and the wrong tones known).
+    ScanSkipAt { slot: u8, pos: u16 },
     /// A channel scan's priority channel `k` at position `pos` (SCAN-12; 0xFFFF none).
     ScanPrio { slot: u8, k: u8, pos: u16 },
     /// Start a channel scan on the slot at position `from` of its list; `prio_s`: the priority look's interval in
@@ -136,7 +139,7 @@ pub enum RadioCmd {
     /// as [`Param::Mode`] with bit 7 its bandwidth (narrow), `rx_tone` as [`Param::RxTone`]. The scan tunes each
     /// stop with them and puts the slot's own back when it ends.
     ScanEntryLook { slot: u8, pos: u16, mode: u8, rx_tone: u16 },
-    /// Its transmit frequency when it has a shift or split, after its [`RadioCmd::ScanEntry`] (SCAN-22, only while
+    /// Its transmit frequency when it has a shift or split, just before its [`RadioCmd::ScanEntry`] (SCAN-22, only while
     /// 0 1 7 3 is on).
     ScanEntryTx { slot: u8, pos: u16, tx: Freq10 },
     /// While keyed: the tone burst (PTT + SIDE2) at 1750 Hz for as long as SIDE2 is held (TONE-13, TONE-13.1).

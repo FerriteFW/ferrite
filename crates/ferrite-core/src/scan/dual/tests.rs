@@ -3,6 +3,7 @@
 //! 40 ms, a tone 120 ms). The UI answers one position each tick.
 
 extern crate std;
+mod found;
 use super::*;
 use crate::freq::mhz;
 use crate::msg::{RadioCmd as C, SLOTS};
@@ -66,6 +67,10 @@ struct Radio {
     heard: [u32; SLOTS],
     turns: [Vec<u32>; SLOTS],
     both_ms: u32,
+    /// the UI looks this often (ms; 0: at once each tick), answering each new ask once.
+    ui_ms: u32,
+    ui_at: u32,
+    ui_seen: [Option<(u8, u16)>; 2],
 }
 
 fn zone(v: u16, u: u16) -> Vec<Chan> {
@@ -79,7 +84,7 @@ impl Radio {
         let mut r = Radio {
             zone, prio: prio.to_vec(), calls: Vec::new(), cs: ChanScans::new(), scans: [Scan::new(); 3], watcher: Watch::new(), hop: Hop::new(), path: Path::new(),
             held: false, set: 1, prio_slots: 0, freq: [mhz(144) + 10_000, mhz(145), mhz(144) + 39_000], tone: 0, mate_tone: 0, tuned: [None; 2], at: [0; 2], air: None,
-            now: 1_000, tunes: Vec::new(), hits: Vec::new(), heard: [0; SLOTS], turns: Default::default(), both_ms: 0,
+            now: 1_000, tunes: Vec::new(), hits: Vec::new(), heard: [0; SLOTS], turns: Default::default(), both_ms: 0, ui_ms: 0, ui_at: 0, ui_seen: [None; 2],
         };
         r.cmd(C::DualScan(dual));
         r
@@ -234,13 +239,19 @@ impl Radio {
         self.both_ms += if self.path.both() { next - now } else { 0 };
         self.now = next;
         // the UI answers
+        if self.ui_ms > 0 {
+            if self.now < self.ui_at || ask == self.ui_seen {
+                return;
+            }
+            (self.ui_seen, self.ui_at) = (ask, self.now + self.ui_ms);
+        }
         for (_, pos) in ask.into_iter().flatten() {
             let c = self.zone[pos as usize];
             self.cmd(C::ScanEntryLook { slot: 0, pos, mode: Look::byte(0, false), rx_tone: c.tone });
-            self.cmd(C::ScanEntry { slot: 0, pos, rx: c.rx });
             if self.cs.tx && c.tx != c.rx {
                 self.cmd(C::ScanEntryTx { slot: 0, pos, tx: c.tx });
             }
+            self.cmd(C::ScanEntry { slot: 0, pos, rx: c.rx });
         }
     }
 

@@ -1487,8 +1487,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
     let s = &mut app.set;
     match p {
         [1, 1] => app.change(Item::Watch, d),
-        // 1-10 s, carrier drop, stop on hit (SCAN-5); the next scan takes it
-        [1, 2] => s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12),
+        // 1-10 s, carrier drop, stop on hit (SCAN-5); a scan running takes it now
+        [1, 2] => {
+            s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12);
+            crate::chanscan::resume_changed(app);
+        }
         [7, 7] if crate::NO_BSAVE => return false, // the RM-08: turned in its list (0 7 7 2)
         [7, 7] | [7, 7, 1] => app.change(Item::BatterySave, d),
         [7, 7, 2] => {

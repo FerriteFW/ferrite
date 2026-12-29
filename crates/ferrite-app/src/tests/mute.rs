@@ -70,6 +70,7 @@ fn star_keeps_skip_and_hold_star_is_the_quick_menu() {
     let mut t = T::new();
     t.live.slots[0].scanning = true;
     t.live.slots[0].squelch_open = true;
+    (t.live.slots[0].held, t.live.slots[0].freq) = (true, mhz(146) + 94_000);
     t.wait(100);
     t.cmds();
     t.tap(Key::Star);

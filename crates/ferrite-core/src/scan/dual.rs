@@ -38,7 +38,7 @@ impl Walker {
 
     /// As a whole engine, with what `s` shares. No priority looks: they are the lead's (SCAN-12).
     fn scan(&self, s: &Scan) -> Scan {
-        Scan { st: self.st, pos: self.pos, again: self.again, quiet: false, prio_ms: 0, look: None, ..*s }
+        Scan { st: self.st, pos: self.pos, again: self.again, quiet: false, prio_ms: 0, look: None, back: NO_WANT, ..*s }
     }
 }
 
@@ -203,6 +203,7 @@ impl ChanScans {
                 d.on = on;
                 d.reset(0);
             }
+            RadioCmd::ScanTx(_) => d.reset(0),
             RadioCmd::ScanSet { slot, .. } if d.on => d.reset(slot % 3 + 1),
             RadioCmd::ScanEntry { slot, pos, rx } if d.slot == slot % 3 + 1 => d.learn(pos, rx),
             RadioCmd::ScanEntryTx { slot, pos, tx } if d.slot == slot % 3 + 1 && self.tx => {
@@ -335,20 +336,21 @@ impl ChanScans {
         }
     }
 
-    /// The positions a dual scan wants in the cache, soonest first: where the two are, the priority channels, then the
+    /// The positions a dual scan wants in the cache, the priority channels and where the two are, then the
     /// next [`EACH`] stops of each in turn. While its list is being learned: the ordinary scan's.
     fn wanted(&self, i: usize, s: &Scan) -> [Option<u16>; DUAL_KEEP] {
         let mut k = [None; DUAL_KEEP];
         let here = chan_at(s, self.tx);
-        k[0] = Some(here);
-        for (j, x) in k[2..2 + PRIO_MAX].iter_mut().enumerate() {
+        // the priority channels first, as [`want`]
+        for (j, x) in k[..PRIO_MAX].iter_mut().enumerate() {
             *x = self.spans[i].prio(j as u8);
         }
         let mate = self.dual.mate.filter(|_| self.dual_live(i));
+        k[PRIO_MAX] = Some(here);
         let n = self.spans[i].len as u32;
         if let Some(w) = mate {
             let m = w.pos / (1 + self.tx as u16);
-            k[1] = Some(m);
+            k[PRIO_MAX + 1] = Some(m);
             let far = &mut k[2 + PRIO_MAX..];
             self.ahead(i, s.up, here, self.dual.lead, far);
             self.ahead(i, s.up, m, self.dual.lead ^ 1, &mut far[1..]);

@@ -467,12 +467,13 @@ impl Radio {
             // APRS-21.2.1 (ferrite#487): a stop on the APRS slot's frequency while that slot listens there has no chip
             // (APRS-21.2): it steps on as a quiet one, C hearing what is there.
             let deferred = self.deferred & 1 << i != 0;
-            if !self.scans[i].running() || !deferred && !self.tuned.iter().any(|t| t.is_some_and(|(s, _)| s as usize == i)) {
+            let over = self.chans.is_on(i) && !self.scans[i].running(); // an answer ended it: nothing left to stop on
+            if !over && (!self.scans[i].running() || !deferred && !self.tuned.iter().any(|t| t.is_some_and(|(s, _)| s as usize == i))) {
                 continue;
             }
             let open = scan_open[i] && !deferred;
             // SCAN-21.3: its step runs from when it could be heard; without the path, it waits
-            if !deferred {
+            if !deferred && !over {
                 match listening.filter(|&n| self.tuned[n as usize].is_some_and(|(s, _)| s as usize == i)) {
                     Some(n) => self.scans[i].heard_from(self.tuned_at[n as usize]),
                     None => continue,
@@ -490,6 +491,7 @@ impl Radio {
                 let n = s.chip as usize;
                 (sq[n], heard[n], toned[n]) = (true, true, s.toned);
             }
+            let chan = if self.chans.is_on(i) { self.chans.shown(i, &self.scans[i]) + 1 } else { 0 }; // before its end
             if o.ended {
                 self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
             } else if o.tune.is_some() {
@@ -501,7 +503,7 @@ impl Radio {
                 sl.freq = f;
             }
             sl.held = self.scans[i].on_hit();
-            sl.chan = if self.chans.is_on(i) { self.chans.chan(&self.scans[i]) + 1 } else { 0 };
+            sl.chan = chan;
             if o.hit.is_some() {
                 sl.hits = sl.hits.saturating_add(1);
                 sl.last_hit = sl.freq;
@@ -535,7 +537,12 @@ impl Radio {
     /// delay, the audio (step 5) and the snapshot (6). Returns whether Battery Save must keep the receivers awake.
     #[inline(never)]
     fn rx_after(&mut self, now: u32, t: &Turn) -> bool {
-        let Turn { listening, sq, toned, rise, out } = *t;
+        let Turn { listening, sq, mut toned, rise, out } = *t;
+        // SCAN-20: a chip retuned since its squelch was read (a priority look from a call, \* or ▲▼ on one) isn't heard:
+        // the noise of an empty stop was on the speaker until the next tick
+        for n in 0..2 {
+            toned[n] &= self.sq_key[n] == self.tuned[n];
+        }
         // SQL-17: a chip on a scanning slot's step or priority look, or on the APRS slot (decision 181: it must
         // catch a packet's carrier within its turn), opens at once; ordinary receive keeps stock's open delay.
         for n in 0..2u8 {

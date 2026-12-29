@@ -23,8 +23,11 @@ fn scanning(t: &mut T) -> u8 {
 fn stop_on(t: &mut T, a: u8, f: u32, rssi: i16) {
     let l = &mut t.live.slots[a as usize];
     (l.freq, l.last_hit, l.hits, l.squelch_open, l.rssi) = (f, f, l.hits + 1, true, rssi);
+    l.held = true;
     t.wait(1500);
     t.live.slots[a as usize].squelch_open = false;
+    t.wait(100);
+    t.live.slots[a as usize].held = false;
     t.wait(100);
 }
 
@@ -237,24 +240,25 @@ fn channel_scan_as_drawn() {
     t.shows(&target(0));
     t.shows("-"); // not on one of its channels
     t.tap(Key::Digit(3));
-    assert_eq!(t.toast(), "Zone 3 added / ");
+    assert_eq!(t.toast(), "Zone 3 added / no channels in it");
     t.shows(&target(keys(&[3])));
     // SCAN-7.1: the added zones share one "+", in digit order, while there are four or fewer; a fifth turns
     // them into a count, and taking it off again gives the digits back
-    for d in [8, 1, 6] {
+    for d in [8, 5, 6] {
         t.tap(Key::Digit(d));
     }
-    t.shows(&target(keys(&[1, 3, 6, 8])));
+    t.shows(&target(keys(&[3, 5, 6, 8])));
     t.tap(Key::Digit(4));
-    t.shows(&target(keys(&[1, 3, 4, 6, 8])));
+    t.shows(&target(keys(&[3, 4, 5, 6, 8])));
     t.tap(Key::Digit(4));
-    t.shows(&target(keys(&[1, 3, 6, 8])));
-    for d in [8, 1, 6] {
+    t.shows(&target(keys(&[3, 5, 6, 8])));
+    for d in [8, 5, 6] {
         t.tap(Key::Digit(d));
     }
     t.tap(Key::Digit(3));
     assert_eq!(t.toast(), "Zone 3 removed / ");
     t.shows(&target(0));
+    (t.live.slots[a as usize].chan, t.live.slots[a as usize].hit_chan) = (2, 2);
     stop_on(&mut t, a, ch.rx, -60);
     let name = String::from_utf8_lossy(ch.name()).into_owned();
     t.live.slots[a as usize].squelch_open = true;

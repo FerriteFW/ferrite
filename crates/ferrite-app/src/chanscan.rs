@@ -14,7 +14,7 @@
 use crate::chan::{Channel, ChannelStore, ZoneId, FLAG_PRIORITY, NO_ZONE};
 use crate::App;
 use ferrite_core::msg::{LiveAll, RadioCmd};
-use ferrite_core::scan::{Resume, POS_MAX, PRIO_MAX};
+use ferrite_core::scan::{Resume, NO_WANT, NUISANCE, POS_MAX, PRIO_MAX};
 
 /// A channel scan being started (`full`: the resume rule and the start follow) or its list sent again after a
 /// change (one at a time; starting another replaces it).
@@ -27,7 +27,13 @@ pub struct Feed {
 /// Starts (or restarts, after the zone set changed) a channel scan on `slot` from its channel. Its list goes out
 /// at the next tick with room in the outbox ([`feed`]).
 pub fn start(app: &mut App, slot: u8) {
+    app.radio.scan_over &= !(1 << slot);
     app.radio.feed = Some(Feed { slot, full: true });
+}
+
+/// The list of a channel scan running on `slot` changed: sent again, the scan going on ([`feed`]).
+pub fn again(app: &mut App, slot: u8) {
+    app.radio.refresh |= 1 << slot;
 }
 
 /// The zones a slot's channel scan walks, in order: its own, then those added with digits (SCAN-3, 0-9 here).
@@ -102,6 +108,29 @@ pub fn relay_split(app: &App, slot: u8, store: &impl ChannelStore) -> Option<boo
     None
 }
 
+/// A channel scan's resume rule: its zone's own, or the radio's (SCAN-5, SCAN-24).
+pub fn resume(app: &App, slot: u8, store: &impl ChannelStore) -> u8 {
+    Resume::code_over(zone_cfg(app, slot, store).resume, app.set.scan_resume)
+}
+
+/// 0 1 2 changed: the scans running take it now, a channel scan with its list sent again ([`feed`]), but a range
+/// preset's own rule stays.
+pub fn resume_changed(app: &mut App) {
+    for s in (0..3u8).filter(|&s| app.scan_mask & 1 << s != 0) {
+        if app.slot(s).on_channel() {
+            app.radio.refresh |= 1 << s;
+        } else if app.range_scan.is_none_or(|r| r.0 != s) {
+            app.out.push(RadioCmd::ScanResume { slot: s, code: app.set.scan_resume });
+        }
+    }
+}
+
+/// Whether a slot's scan has a channel to stop on at all.
+pub fn any(app: &App, slot: u8, store: &impl ChannelStore) -> bool {
+    let r = relay(app);
+    (0..len(app, slot, store)).any(|p| at(app, slot, p, store).is_some_and(|c| stop(&c, r)))
+}
+
 /// The priority positions (SCAN-12): the zone's priority 1 and 2 (their place in the list, or `len` + 0 or 1 when
 /// outside it), then flagged channels of the list in its order, [`PRIO_MAX`] in all.
 #[inline(never)]
@@ -141,8 +170,28 @@ fn priorities(app: &App, slot: u8, len: u16, store: &impl ChannelStore) -> [u16;
     out
 }
 
-/// Sends a channel scan's list when there is room in the outbox: its length and priority positions, then (for a
-/// start) the resume rule and the start at the slot's place in its zone. A running channel scan whose channels
+/// The list's channels in order as a sum, and where those skipped for this scan are in it now (SCAN-11).
+fn order(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> (u16, [u16; NUISANCE]) {
+    let (mut sum, mut places) = (n, [NO_WANT; NUISANCE]);
+    for p in 0..n {
+        let num = at(app, slot, p, store).map_or(0, |c| c.num + 1);
+        sum = sum.rotate_left(5) ^ num.wrapping_mul(0x9E37);
+        if let Some(i) = app.radio.skipped.iter().position(|&x| num != 0 && x == (slot as u16) << 12 | num) {
+            places[i] = p;
+        }
+    }
+    (sum, places)
+}
+
+/// \* on a channel scan's hit: which channel, for [`order`].
+pub fn skipped(app: &mut App, slot: u8, ch: u16) {
+    if let Some(x) = app.radio.skipped.iter_mut().find(|x| **x == 0).filter(|_| ch != 0) {
+        *x = (slot as u16) << 12 | ch;
+    }
+}
+
+/// Sends a channel scan's list when there is room in the outbox: its length, priority positions and resume rule, then (for a
+/// start) the start at the slot's place in its zone. A running channel scan whose channels
 /// changed gets its list again (the store's [`ChannelStore::chan_version`]).
 #[inline(never)] // SBAR-23: its buffers in its own frame
 pub fn feed(app: &mut App, store: &impl ChannelStore) {
@@ -159,34 +208,49 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         }
     }
     let Some(f) = app.radio.feed else { return };
-    if app.out.q.len() + 4 + PRIO_MAX > app.out.q.capacity() {
+    if app.out.q.len() + 5 + PRIO_MAX + NUISANCE > app.out.q.capacity() {
         return; // next tick
     }
     let n = len(app, f.slot, store);
+    app.radio.want_seen = [0; 2]; // the Radio task forgets what it was told: the same ask is a new one
     app.out.push(RadioCmd::ScanSet { slot: f.slot, len: n });
+    if f.full {
+        app.radio.skipped.iter_mut().filter(|x| **x >> 12 == f.slot as u16).for_each(|x| *x = 0);
+    }
+    let (sum, places) = order(app, f.slot, n, store);
+    let moved = core::mem::replace(&mut app.radio.list_sum[f.slot as usize % 3], sum) != sum;
+    if moved && !f.full {
+        // SCAN-11: the channels are in other places: the skips follow theirs
+        app.out.push(RadioCmd::ScanSkipAt { slot: f.slot, pos: NO_WANT });
+        for pos in places.into_iter().filter(|&p| p != NO_WANT) {
+            app.out.push(RadioCmd::ScanSkipAt { slot: f.slot, pos });
+        }
+    }
     for (k, pos) in priorities(app, f.slot, n, store).into_iter().enumerate().filter(|x| x.1 != u16::MAX) {
         app.out.push(RadioCmd::ScanPrio { slot: f.slot, k: k as u8, pos });
     }
+    app.out.push(RadioCmd::ScanResume { slot: f.slot, code: resume(app, f.slot, store) });
     if f.full {
         let sl = app.slot(f.slot);
         let from = if sl.ch.is_some() { sl.pos.min(n.saturating_sub(1)) } else { 0 };
-        let resume = Resume::code_over(zone_cfg(app, f.slot, store).resume, app.set.scan_resume);
-        app.out.push(RadioCmd::ScanResume { slot: f.slot, code: resume });
         app.out.push(RadioCmd::ScanChans { slot: f.slot, from, prio_s: app.set.scan_prio });
     }
     app.radio.feed = None;
 }
 
+/// An ask still up this long after its answer is answered again: the answer was lost, or crossed a list sent again.
+const AGAIN_MS: u32 = 100;
+
 /// The Radio task asks what is at a position of a slot's list ([`LiveAll::want`]): answered once per new ask with
 /// the channel's receive frequency, or 0 when it is no stop, a stop's mode, bandwidth and receive tone first
-/// (SCAN-28); its transmit frequency too while scan inputs are on
+/// (SCAN-28), and its transmit frequency while scan inputs are on
 /// (SCAN-22). A zone priority channel is answered whatever its Skip flag (SCAN-12).
 pub fn answer(app: &mut App, live: &LiveAll, store: &impl ChannelStore) {
     let asked = [live.want, live.want_too];
-    if asked == app.radio.want_seen {
+    if asked == app.radio.want_seen && app.now.wrapping_sub(app.radio.want_at) < AGAIN_MS {
         return;
     }
-    app.radio.want_seen = asked;
+    (app.radio.want_seen, app.radio.want_at) = (asked, app.now);
     for (slot, pos) in [live.wanted(), live.wanted_too()].into_iter().flatten() {
         answer_one(app, slot, pos, store);
     }
@@ -201,13 +265,13 @@ fn answer_one(app: &mut App, slot: u8, pos: u16, store: &impl ChannelStore) {
         let mode = ferrite_core::scan::Look::byte(c.cfg.mode, c.cfg.narrow);
         app.out.push(RadioCmd::ScanEntryLook { slot, pos, mode, rx_tone: c.cfg.rx_tone });
     }
-    app.out.push(RadioCmd::ScanEntry { slot, pos, rx: c.map_or(0, |c| c.rx) });
     if let Some(c) = c.filter(|_| app.set.scan_tx) {
         let tx = c.cfg.tx_of(c.rx);
         if tx != c.rx {
             app.out.push(RadioCmd::ScanEntryTx { slot, pos, tx });
         }
     }
+    app.out.push(RadioCmd::ScanEntry { slot, pos, rx: c.map_or(0, |c| c.rx) });
 }
 
 /// The resume rule a frequency scan takes: a range preset's own, or the radio's (SCAN-24).
@@ -409,7 +473,7 @@ mod tests {
     }
 
     /// SCAN-25: when the channels change under a running channel scan, its list goes again (no restart: no
-    /// resume rule, no start).
+    /// start).
     #[test]
     fn a_change_sends_the_list_again() {
         let store = Sample::new();
@@ -422,7 +486,7 @@ mod tests {
         app.radio.scan_ver = app.radio.scan_ver.wrapping_add(1); // as if the store's version moved
         let cmds = drain(&mut app, &store);
         assert!(matches!(cmds.first(), Some(RadioCmd::ScanSet { slot: 0, .. })), "{cmds:?}");
-        assert!(!cmds.iter().any(|c| matches!(c, RadioCmd::ScanChans { .. } | RadioCmd::ScanResume { .. })));
+        assert!(!cmds.iter().any(|c| matches!(c, RadioCmd::ScanChans { .. })));
         let again = drain(&mut app, &store);
         assert!(again.is_empty(), "once: {again:?}");
     }

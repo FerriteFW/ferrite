@@ -1771,7 +1771,7 @@ fn hash_on_a_range_scan_hit_skips_it_in_the_preset() {
     // the Radio task reports it scanning, stopped on 120.000; # on the Scan screen (the harness's own ticks would
     // report nothing scanning)
     t.app.scan_mask |= 1 << a;
-    t.app.scan_hit[a as usize] = 12_000_000;
+    t.app.scan_hit[a as usize].f = 12_000_000;
     let _ = t.cmds();
     crate::screens::scan::lasting_skip(&mut t.app, a, &t.s);
     let pr = t.s.data().preset(0).unwrap();

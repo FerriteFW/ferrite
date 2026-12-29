@@ -28,6 +28,18 @@ pub enum Mode {
     Acars,
 }
 
+/// Where a scan stopped (SCAN-6, SCAN-19).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanStop {
+    /// The frequency (10 Hz); 0: not stopped.
+    pub f: ferrite_core::freq::Freq10,
+    /// A channel scan's: the position in its list plus 1, as the Radio task reports it (0 none).
+    pub at: u16,
+    /// The channel there, its number plus 1 (0: none, or a band scan). By number: two channels can share a frequency,
+    /// and a scan input is no channel's receive frequency.
+    pub ch: u16,
+}
+
 /// One remembered hit: what (a frequency, or a tone word), when it was last heard and when that stop began
 /// (s, wrapping: its length, SCAN-23.1), how strong (dBm), how many times (SCAN-23's count).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -37,12 +49,14 @@ pub struct Hit {
     pub from_s: u16,
     pub dbm: i8,
     pub n: u8,
+    /// A channel scan's: the channel's number plus 1 ([`ScanStop::ch`]).
+    pub ch: u16,
 }
 
 impl Hit {
     pub fn new(what: u32, now: u32, rssi: i16) -> Self {
         let at_s = (now / 1000) as u16;
-        Hit { what, at_s, from_s: at_s, dbm: rssi.clamp(-128, 0) as i8, n: 1 }
+        Hit { what, at_s, from_s: at_s, dbm: rssi.clamp(-128, 0) as i8, n: 1, ch: 0 }
     }
 
     /// How long its last stop lasted (SCAN-23.1), in seconds.
@@ -58,6 +72,9 @@ impl Hit {
         self.dbm as i16
     }
 }
+
+/// [`RadioUi::hits_slot`]: no slot's.
+pub const NO_SCAN: u8 = 0xFF;
 
 /// The last hits the probe and scan screens show.
 pub const HITS: usize = 3;
@@ -99,6 +116,11 @@ pub struct RadioUi {
     pub probe_tone: u16,
     /// The scan hit count ([`ferrite_core::msg::SlotLive::hits`]) last counted into the list.
     pub hits_seen: u8,
+    /// The slot whose scan's hits are listed (SCAN-23); [`NO_SCAN`] while the counter or tone search has the list.
+    pub hits_slot: u8,
+    /// Slots whose scan ended by itself (its screen says so), and those told to stop.
+    pub scan_over: u8,
+    pub scan_stopping: u8,
     /// Scan: zones 0-15 added with digits (SCAN-3).
     pub zones: u16,
     /// Bit i of act[s]: slot s heard something in bucket (now / ACT_MS - i).
@@ -128,6 +150,13 @@ pub struct RadioUi {
     pub refresh: u8,
     /// The Radio task's last ask for a channel's frequencies, answered ([`ferrite_core::msg::LiveAll::want`]).
     pub want_seen: [u16; 2],
+    /// When they were answered (ms): asked again and again, they are answered again.
+    pub want_at: u32,
+    /// SCAN-11: the channels skipped for this scan, `slot << 12 |` number plus 1 (0 none): the Radio task keeps places in
+    /// the list, sent again when the channels move.
+    pub skipped: [u16; ferrite_core::scan::NUISANCE],
+    /// Each slot's scan list's channels in order, as a sum: whether they moved.
+    pub list_sum: [u16; 3],
     /// The Radio task's count of dialled sequences sent ([`ferrite_core::msg::TxLive::dtmf_sent`]) as last seen
     /// unkeyed: a dialled transmission ends when it moves (DTMF-1).
     pub dtmf_seen: u8,
@@ -189,9 +218,12 @@ impl RadioUi {
             mode: Mode::Off,
             t0: 0,
             centre: 0,
-            hits: [Hit { what: 0, at_s: 0, from_s: 0, dbm: 0, n: 0 }; HIT_LIST],
+            hits: [Hit { what: 0, at_s: 0, from_s: 0, dbm: 0, n: 0, ch: 0 }; HIT_LIST],
             probe_tone: 0,
             hits_seen: 0,
+            hits_slot: NO_SCAN,
+            scan_over: 0,
+            scan_stopping: 0,
             dtmf_seen: 0,
             xb_on: false,
             xb_by: 0,
@@ -220,6 +252,9 @@ impl RadioUi {
             scan_ver: 0,
             refresh: 0,
             want_seen: [0; 2],
+            want_at: 0,
+            skipped: [0; ferrite_core::scan::NUISANCE],
+            list_sum: [0; 3],
             bcast: None,
             bcast_since: 0,
             sleep_seen: 0,
@@ -238,7 +273,7 @@ impl RadioUi {
             return;
         }
         // the same stop going on keeps its count and its start; a new one starts its length again
-        let (n, from_s) = match self.hits.iter().position(|o| o.what == h.what) {
+        let (n, from_s) = match self.hits.iter().position(|o| (o.what, o.ch) == (h.what, h.ch)) {
             Some(0) if !again => (self.hits[0].n, self.hits[0].from_s),
             Some(i) => {
                 let n = self.hits[i].n.saturating_add(1);

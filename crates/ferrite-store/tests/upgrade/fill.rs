@@ -432,7 +432,8 @@ pub fn fill() -> SimFlash {
     c.retries = 2; //@ pub retries: u8
     c.sb_preset = 3; //@ pub sb_preset
     c.sb = [6, 20, 90, 6, 30, 25, 15]; //@ pub sb: \[
-    assert!(s.set_aprs_cfg(&c));
+    assert!(s.set_aprs_cfg(&c)); //@ fn set_aprs_cfg
+    //~ assert!(s.request(Op::AprsCfg(c))); //@! fn set_aprs_cfg
     for i in 0..ferrite_app::words::QUICK {
         assert!(s.request(Op::Quick(i as u8, Some(quick(i)))));
     }

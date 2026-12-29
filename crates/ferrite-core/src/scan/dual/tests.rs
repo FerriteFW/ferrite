@@ -222,7 +222,7 @@ impl Radio {
         let ended = now + 3;
         let of = |n: Option<u8>| n.map(|n| self.at[n as usize]);
         let look = self.hop.chip().filter(|_| self.scans[0].listening());
-        let p = step_period(10, ended, of(look)).min(step_period(10, ended, of(self.air.map(|a| a.0))));
+        let p = step_period(10, now, ended, of(look)).min(step_period(10, now, ended, of(self.air.map(|a| a.0))));
         let next = ended + p as u32;
         let s = self.hop.chip().and_then(|n| self.tuned[n as usize]).map(|t| t.0);
         if let Some(s) = s.filter(|&s| (s as usize) < SLOTS) {
@@ -271,6 +271,7 @@ fn a_zone_on_both_bands_is_walked_faster() {
             r.run(12_000); // the first round learns the zone
         }
         let (a, b) = (off.rate(20_000), on.rate(20_000));
+        assert!(b >= 100, "{v}+{u}: {b}: a chip that settles during the other's tick is read at once (SCAN-29.1)");
         assert!(b * 100 >= a * times, "{v}+{u}: {a} stops a second off, {b} on");
         assert!(on.cs.dual_live(0) && !off.cs.dual_live(0) && off.both_ms == 0);
         let round = (v.max(u) as u32 * 2_000 / b.max(1)) * 3 / 2;
@@ -322,7 +323,8 @@ fn each_chip_remembers_a_wrong_tone() {
         r.calls = std::vec![Call { f: z[p].rx, from: r.now, to: r.now + 9_000, tone: 1_000 }];
         let (from, n) = (r.now, crate::freq::band(z[p].rx).1);
         r.run(8_000);
-        let t: Vec<_> = r.tunes.iter().filter(|t| t.0 >= from && t.1 == n).collect();
+        // from the stop it is on as the call begins
+        let t: Vec<_> = r.tunes.iter().filter(|t| t.0 + QUIET_MS >= from && t.1 == n).collect();
         let waits = t.windows(2).filter(|w| w[0].2 == z[p].rx && w[1].0 - w[0].0 >= TONE_WAIT_CTCSS_MS).count();
         let laps = t.iter().filter(|t| t.2 == z[p].rx).count();
         assert!(laps > 4 && waits == 2, "stop {p}: {waits} waits in {laps} laps");

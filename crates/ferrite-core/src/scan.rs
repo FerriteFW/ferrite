@@ -688,14 +688,17 @@ pub fn tick_wake(started: u64, ticked: u64, period: u64, due: Option<u64>) -> u6
     }
 }
 
-/// SCAN-29.1: how long after a tick that ended at `ticked` the next one comes: `period`, but while a scan's stop
-/// tuned at `tuned` settles, the moment it can be read. Past that it is `period` again, so a tick that doesn't step
-/// the scan is never woken on it twice.
-pub fn step_period(period: u64, ticked: u32, tuned: Option<u32>) -> u64 {
-    match tuned.map(|t| ticked.wrapping_sub(t)) {
-        Some(e) if e < QUIET_MS => ((QUIET_MS - e) as u64).max(MIN_GAP_MS),
-        _ => period,
+/// SCAN-29.1: how long after a tick that began at `started` and ended at `ticked` the next one comes: `period`, but
+/// while a scan's stop tuned at `tuned` settles, the moment it can be read. One that settled during the tick, after its
+/// readings, is read at once: with a dual scan's two chips that is every step (taken as read, it waited out the whole
+/// period, 10 ms of a 24 ms step). Settled before the tick began, it is `period` again, so a tick that doesn't step the
+/// scan is never woken on it twice.
+pub fn step_period(period: u64, started: u32, ticked: u32, tuned: Option<u32>) -> u64 {
+    let Some(at) = tuned.map(|t| t.wrapping_add(QUIET_MS)) else { return period };
+    if at.wrapping_sub(started) as i32 <= 0 {
+        return period;
     }
+    (at.wrapping_sub(ticked) as i32).max(MIN_GAP_MS as i32) as u64
 }
 
 /// Whether the Radio task ticks at its fast 10 ms rather than its 50 ms poll. `wanted`: what asks for it outside
@@ -1394,11 +1397,12 @@ mod tests {
     /// SCAN-29.1: the tick after a retune comes when the stop can be read, then the usual period.
     #[test]
     fn the_tick_waits_for_the_stop_to_settle() {
-        assert_eq!(step_period(10, 100, None), 10);
-        assert_eq!(step_period(10, 100, Some(99)), 12);
-        assert_eq!(step_period(10, 100, Some(88)), MIN_GAP_MS);
-        assert_eq!(step_period(10, 100, Some(87)), 10, "read: the usual period");
-        assert_eq!(step_period(10, 1, Some(u32::MAX)), 11, "across the clock's wrap");
+        assert_eq!(step_period(10, 98, 100, None), 10);
+        assert_eq!(step_period(10, 98, 100, Some(99)), 12);
+        assert_eq!(step_period(10, 98, 100, Some(88)), MIN_GAP_MS);
+        assert_eq!(step_period(10, 98, 100, Some(86)), MIN_GAP_MS, "settled during the tick, after its readings");
+        assert_eq!(step_period(10, 98, 100, Some(85)), 10, "read: the usual period");
+        assert_eq!(step_period(10, u32::MAX, 1, Some(u32::MAX)), 11, "across the clock's wrap");
     }
 
     /// SCAN-12, SCAN-20.1: a priority look's first tick, its squelch still the last stop's, is no hit.

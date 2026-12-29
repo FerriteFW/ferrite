@@ -86,6 +86,21 @@ impl Browse {
     pub fn new() -> Self {
         Browse { view: PICKER, zone: 0, cur: Cursor::default(), mode: Mode::List }
     }
+
+    /// Something is being done to the channel picked ([`super::held`]).
+    pub(crate) fn acting(&self) -> bool {
+        self.view != PICKER && self.mode != Mode::List
+    }
+
+    pub(crate) fn nearby(&self) -> bool {
+        self.view == V_NEARBY
+    }
+}
+
+/// [`super::held::Held::step`] on the list `b` shows: each row's channel by its number.
+pub(crate) fn held<S: ChannelStore, R>(b: Browse, app: &mut App, store: &S, step: impl FnOnce(u16, u16, &dyn Fn(u16) -> Option<u32>) -> R) -> R {
+    let v = view_of(store, &b, app);
+    step(b.cur.sel, v.n(), &|i| v.at(i).map(|c| c.num as u32))
 }
 
 /// A view: how many items, which show, and the channel at an index.
@@ -333,7 +348,9 @@ impl View for Browse {
             (Key::Menu, Short, Mode::Move) => {
                 let z = self.cur.top;
                 let Some(c) = ch else { return };
-                if z != c.zone && !store.zone_room(z, c.num) {
+                if z != NO_ZONE && !store.has_zone(z) {
+                    app.show_toast(b"Zone", b"deleted meanwhile", false);
+                } else if z != c.zone && !store.zone_room(z, c.num) {
                     app.toast_t(b"Zone full", txt!("256 channels at most")); // CHAN-35
                 } else if z != c.zone && store.data().request(Op::Move(c.num, z)) {
                     app.show_toast(c.name(), zone_name(store, z).as_bytes(), false);

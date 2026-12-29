@@ -218,7 +218,9 @@ fn ram_is_small() {
     // The zones page on a full radio: Nearby's four channels and where they were found (20 more), a zone's preview (16)
     // and where the Nearby view was found (8), kept so that a readback doesn't read every channel again: 48 with padding.
     // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The item of a list a page acts on (screens/held.rs: its list, row, length, hash and version, 16 bytes): 8, the rest
+    // in what padding there was.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

@@ -760,6 +760,13 @@ impl Zones {
         Zones { cur: self.cur.step(dir, n, vis, &k).shown(n, vis, &k), mode: 0 }
     }
 
+    /// The list `s` on zone `z`, just made.
+    pub(crate) fn on(z: ZoneId, s: Zones, app: &App, store: &impl ChannelStore) -> Zones {
+        let near = nearby(app, store).is_some();
+        let (n, local) = list_n(app, store);
+        Zones { cur: Cursor { sel: z, top: s.cur.top }.shown(n, zone_rows(near), &keep(store, local)), mode: 0 }
+    }
+
     /// The list as it shows now: off the Nearby row when it has gone.
     fn settled(self, near: bool) -> Zones {
         if self.on_nearby() && !near { Zones { mode: 0, ..self } } else { self }
@@ -811,12 +818,15 @@ impl View for Zones {
             (Key::Slot, Short, None) if !s.on_nearby() && store.has_zone(z) => s.mode = 2,
             (Key::Menu, Short, Some(0)) => return super::text::open(app, super::text::TextFor::Zone(z), store), // rename (A7)
             (Key::Hash, Short, None) => {
+                let made = store.zones();
                 if d.request(Op::NewZone) {
-                    let (n, local) = list_n(app, store);
-                    let made = store.zones() - 1;
-                    s.cur = Cursor { sel: made, top: s.cur.top }.shown(n, zone_rows(near), &keep(store, local));
+                    let mut m = Buf::<16>::new();
+                    let _ = uwrite!(m, "Zone {}", made + 1);
+                    app.show_toast(b"New zone", m.as_bytes(), false);
                     s.mode = 0;
-                    app.show_toast(b"New zone", store.zone_name(made).unwrap_or_default().as_bytes(), false);
+                    app.screen = Screen::Zones(s);
+                    // (the radio's store writes it later)
+                    return super::held::wait_new(app, true, made, store);
                 } else {
                     let mut m = Buf::<24>::new();
                     let _ = uwrite!(m, "{} zones at most", crate::chan::MAX_ZONES);

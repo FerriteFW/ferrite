@@ -8,7 +8,7 @@ use super::opts::Of;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
-use crate::data::{Data, Fix, Op, WpSrc};
+use crate::data::{Data, Fix, Op, Waypoint, WpSrc};
 use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -53,11 +53,13 @@ super::layout!("gps");
 pub(crate) use layout::{go, position, satellites};
 
 impl App {
-    /// GPS-10: a waypoint went in on top (newest first), so the others move down a place: "Go to" stays on the one
-    /// being gone to, not whatever took its place.
-    pub(crate) fn waypoint_on_top(&mut self) {
-        if let Screen::Gps(Gps { page: Page::Go, cur }) = &mut self.screen {
-            cur.sel = cur.sel.saturating_add(1);
+    /// GPS-12: the waypoint the Go to page is on, for the arrival alarm: that waypoint wherever one marked, added or
+    /// deleted has moved it (the store may have written since the last tick). The outer None: the page isn't up.
+    pub fn going_to(&mut self, store: &impl ChannelStore) -> Option<Option<Waypoint>> {
+        super::held::follow(self, store);
+        match self.screen {
+            Screen::Gps(Gps { page: Page::Go, cur }) => Some(store.data().waypoint(cur.sel)),
+            _ => None,
         }
     }
 }
@@ -105,7 +107,6 @@ impl View for Gps {
             (Key::Hash, Short, _) => {
                 // GPS-10: a waypoint at this fix
                 if d.request(Op::MarkHere) {
-                    app.waypoint_on_top();
                     app.toast_t(b"Waypoint marked", txt!("here"));
                 } else if d.waypoints() >= crate::link::lists::WAYPOINTS_MAX {
                     app.toast_t(b"2032 waypoints", txt!("delete one first"));

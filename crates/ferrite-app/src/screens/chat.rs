@@ -273,6 +273,20 @@ pub(crate) fn synced(app: &mut App, d: &dyn Data) -> Msgs {
     s
 }
 
+/// [`synced`] for what the options page under the selection does to it: the message (or station) it was opened on, not a
+/// newer one that has come in, and none, with a toast, when it has gone.
+pub(crate) fn asked(app: &mut App, d: &dyn Data) -> Option<Msgs> {
+    let Screen::Msgs(was) = app.screen else { return None };
+    let hold = core::mem::replace(&mut app.chat.hold, true); // the newest isn't selected in its place
+    let s = synced(app, d);
+    app.chat.hold = hold && s.cur.sel > 0;
+    if was.at != 0 && s.at != was.at {
+        app.show_toast(if was.open { b"Message" } else { b"Chat" }, b"no longer there", false);
+        return None;
+    }
+    Some(s)
+}
+
 fn follow(mut s: Msgs, app: &mut App, d: &dyn Data) -> Msgs {
     let g = d.notices();
     if s.notice() {

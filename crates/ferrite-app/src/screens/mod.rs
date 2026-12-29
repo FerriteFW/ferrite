@@ -64,6 +64,7 @@ pub mod fm;
 pub(crate) mod forms;
 pub mod gps;
 pub mod groups;
+pub(crate) mod held;
 pub mod help;
 pub mod hf;
 pub mod home;
@@ -618,6 +619,7 @@ impl App {
         if self.picture_render(lcd, store) {
             return; // BOOT-20: the picture is up
         }
+        held::follow(self, store); // what is drawn and what the next key acts on are the same item
         let before = (self.drawn.screen, self.drawn.sbar, self.drawn.hash, self.drawn.meter, self.toast.is_some());
         self.render_all(lcd, live, dev, store);
         self.tx_still = spk;

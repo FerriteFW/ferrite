@@ -241,10 +241,9 @@ fn an_open_event_stays_open_as_others_arrive() {
     assert_eq!(t.app.slot(0).freq(), mhz(147) + 12_000, "Go tunes the event shown");
 }
 
-/// ACARS-7: a message's page stays on that message when another arrives. It keeps its place in the list instead: the page changes to
+/// ACARS-7: a message's page stays on that message when another arrives. It kept its place in the list instead: the page changed to
 /// the message before it, at its old scroll place.
 #[test]
-#[ignore = "open: needs a message's identity in the ACARS log (a repeat moves its row to the front)"]
 fn an_open_acars_message_stays_open_as_others_arrive() {
     let s = crate::sample::Sample::new();
     let mut t = T::new();

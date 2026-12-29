@@ -62,7 +62,10 @@ impl Radio {
         let mut s = Steps::default();
         let _ = self.path.rx(want, cause, now_ms() as u32, &mut s); // refused: stays as it is
         self.run(&s).await;
-        self.tuned_at = [now_ms() as u32; 2]; // SCAN-29, WATCH-17.7: a chip just given the path settles as a tuned one
+        // SCAN-29, WATCH-17.7: a chip just given the path settles as a tuned one (WATCH-2.2: both had theirs already)
+        if !self.path.holds(Hold::Kept) {
+            self.tuned_at = [now_ms() as u32; 2];
+        }
     }
 
     /// Tune chip `n` to a slot (or sleep it): only when it changes. Waking and sleeping take PWR-21's settle
@@ -100,7 +103,7 @@ impl Radio {
     pub(super) fn tune_start(&mut self, n: u8, want: Option<(u8, Freq10)>) -> Option<u32> {
         let asleep = self.maybe_awake & 1 << n == 0;
         // BCR-23.1: a chip kept receiving beside the broadcast stays so while the watch doesn't want it
-        let kept = self.rx_kept & 1 << n != 0 && self.rx_set[n as usize].is_some() && self.beside_bcast(n);
+        let kept = self.rx_kept & 1 << n != 0 && self.rx_set[n as usize].is_some() && self.beside(n);
         if !self.has(n) || self.tuned[n as usize] == want && (want.is_some() || asleep || kept) {
             return None;
         }
@@ -134,7 +137,8 @@ impl Radio {
         if want.is_none() {
             // BCR-23.1: beside a broadcast the chip isn't slept (REG_30 = 0 turns its AF DAC off: a click in the
             // broadcast) but kept receiving, muted; its set-up stays known for the light retune back
-            if self.rx_set[n as usize].is_some() && self.beside_bcast(n) {
+            // (WATCH-2.2: likewise beside a kept slot, whose packet a step would click in: a scan's stop gone to its band)
+            if self.rx_set[n as usize].is_some() && self.beside(n) {
                 self.chip(n).af_out(bk4829::AfOut::Mute);
                 self.rx_kept |= 1 << n;
                 self.ldo_kept |= 1 << n;
@@ -225,7 +229,7 @@ impl Radio {
         // SQL-18.10 (decision 494): a chip still receiving keeps receive on when only the frequency moved, or when its
         // audio is open (no REG_30 = 0: the AF DAC's click in the shared amplifier); else the full order
         let light = self.light[n as usize].take();
-        let open = radio_chip::audio_open(self.chip(n).bus().shadow.route_open(), SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed), self.beside_bcast(n));
+        let open = radio_chip::audio_open(self.chip(n).bus().shadow.route_open(), SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed), self.beside(n));
         let was = self.rx_set[n as usize];
         let receiving = self.receiving & 1 << n != 0;
         let order = radio_chip::rx_order(light, receiving, was.as_ref(), &setup, open);
@@ -292,6 +296,13 @@ impl Radio {
         }
         self.ldo_kept = 0;
         self.rx_kept = 0;
+    }
+
+    /// Audio that isn't chip `n`'s may be playing or decoded while it is retuned or let go, so its receive stays on
+    /// (REG_30 = 0 clicks in the shared audio): the broadcast's (BCR-23.1), or the other chip's while both are listened
+    /// to (WATCH-2.2: a packet on the kept slot, a call beside it).
+    fn beside(&self, n: u8) -> bool {
+        self.beside_bcast(n) || self.kept_both()
     }
 
     /// BCR-23.1: the broadcast plays beside chip `n` (the SI4732 on, not HF mode) and the chip has been awake.

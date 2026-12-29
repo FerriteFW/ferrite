@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::msg::RadioCmd;
-use crate::path::{Path, Steps};
+use crate::path::{Hold, Path, Steps};
 
 /// The longest list a dual scan walks: two whole zones' worth. A longer one is scanned the ordinary way.
 pub const DUAL_MAX: u16 = 512;
@@ -173,20 +173,11 @@ pub fn slots_allow(set: u8, active: u8, off: u8, prio: u8) -> bool {
     prio | set & !off & !(1 << active) == 0
 }
 
-/// SAFE-24: both band receive selects on for the mate (`want`), or back to one: `held` is whether the dual scan holds
-/// them (not the broadcast, nor the bench's `bk both`, whose hold is left alone). True when both are on; never while
-/// keyed or with the relay energised.
-pub fn hold(path: &mut Path, held: &mut bool, want: bool, out: &mut Steps) -> bool {
-    if want {
-        if !path.both() {
-            *held = path.set_both(true, out).is_ok();
-        }
-        return path.both();
-    }
-    if *held && path.set_both(false, out).is_ok() {
-        *held = false;
-    }
-    false
+/// SAFE-24: both band receive selects on for the mate (`want`), or the dual scan's hold let go (the broadcast's and the
+/// bench's `rx both` are their own, `path::Hold`). True when both are on; never while keyed or with the relay energised.
+pub fn hold(path: &mut Path, want: bool, out: &mut Steps) -> bool {
+    let _ = path.hold_both(Hold::Dual, want, out);
+    want && path.both()
 }
 
 impl ChanScans {

@@ -12,18 +12,11 @@ pub(super) const MATE_SLOT: u8 = COUNTER_SLOT;
 pub(super) struct Mate {
     /// The chip and the stop it was last tuned to, on the air; None: nothing of the mate's is read.
     air: Option<(u8, Freq10)>,
-    /// SAFE-24: the dual scan holds both band receive selects.
-    held: bool,
 }
 
 impl Mate {
     pub(super) const fn new() -> Self {
-        Mate { air: None, held: false }
-    }
-
-    /// Something of the dual scan's is on: its chip read, or both receive paths held.
-    pub(super) fn on(&self) -> bool {
-        self.air.is_some() || self.held
+        Mate { air: None }
     }
 }
 
@@ -44,23 +37,14 @@ impl Radio {
     #[inline(never)]
     pub(super) fn mate_allowed(&self) -> bool {
         let a = self.active as usize;
-        #[cfg(feature = "tx")]
-        let xb = self.xb.is_some();
-        #[cfg(not(feature = "tx"))]
-        let xb = false;
         self.chans.dual_on()
             && self.has(0)
             && self.has(1)
             && self.scans.iter().enumerate().all(|(i, s)| i == a || !s.running())
             && self.swap == 0
             && dual::slots_allow(self.watch_set, self.active, self.user_off, self.aprs_slots | self.keep)
-            && !(xb || self.path.relay() || self.path.keyed().is_some() || self.save.asleep())
-            && self.hf.is_none()
-            && self.sat.is_none()
-            && self.acars.is_none()
-            && self.scope.is_none()
-            && self.counter.is_none()
-            && self.tsearch.is_none()
+            && !(self.path.relay() || self.path.keyed().is_some() || self.save.asleep())
+            && !self.exclusive()
             && self.fm.is_none()
             && self.si.mode().is_none()
     }
@@ -70,14 +54,15 @@ impl Radio {
         self.mate.air.map(|(n, _)| self.tuned_at[n as usize])
     }
 
+    /// Something of the dual scan's is on: its chip read, or both receive paths held.
+    pub(super) fn mate_on(&self) -> bool {
+        self.mate.air.is_some() || self.path.holds(Hold::Dual)
+    }
+
     /// The other chip's receive path off if the dual scan has it (a mode taking the chips, a key-up).
-    pub(super) async fn mate_off(&mut self) {
+    pub(super) fn mate_drop(&mut self, s: &mut Steps) {
         self.mate.air = None;
-        if self.mate.held {
-            let mut s = Steps::default();
-            dual::hold(&mut self.path, &mut self.mate.held, false, &mut s);
-            self.run(&s).await;
-        }
+        dual::hold(&mut self.path, false, s);
     }
 
     /// `s` in `tuned` is the mate's (the counter and satellite mode have the same number, but never with a scan).
@@ -174,7 +159,7 @@ impl Radio {
     pub(super) async fn mate_air(&mut self, now: u32, l: Option<dual::Lend>) {
         let on = l.filter(|l| self.tuned[l.chip as usize].is_some_and(|t| t.0 == MATE_SLOT));
         let mut s = Steps::default();
-        let both = dual::hold(&mut self.path, &mut self.mate.held, on.is_some(), &mut s);
+        let both = dual::hold(&mut self.path, on.is_some(), &mut s);
         self.run(&s).await;
         let was = self.mate.air;
         self.mate.air = match on.filter(|_| both) {

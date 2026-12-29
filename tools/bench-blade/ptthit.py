@@ -27,8 +27,8 @@ CH = [(901, "START", 145.495, "mode=NFM txtone=88.5"), (902, "HOT", 446.475, "mo
 bad = 0
 
 
-def reg(r, n):
-    return int(re.search(r"= 0x([0-9A-Fa-f]{4})", r.cmd(f"bk 1 {n}")).group(1), 16)
+def reg(r, n, chip):
+    return int(re.search(r"= 0x([0-9A-Fa-f]{4})", r.cmd(f"bk {chip} {n}")).group(1), 16)
 
 
 with st.bench(a.port, base=CH) as r:
@@ -56,6 +56,7 @@ with st.bench(a.port, base=CH) as r:
             home = a.after and i % 2 == 0
             if a.after:
                 r.cmd(f"set 0 1 7 4 {'Start' if home else 'Last hit'}")
+            chip = 0 if home else 1  # VHF has the other chip
             want, wtone = ("145.49500", 88.5) if home else ("446.47500", tone)
             if not a.parked:
                 r.scan(True)
@@ -71,7 +72,7 @@ with st.bench(a.port, base=CH) as r:
                 link.send(fl.KEY, bytes([fl.PTT, fl.PTT_ON, 0]))
                 t1, seen = time.time(), []
                 while time.time() - t1 < 0.8:
-                    seen.append((round(time.time() - t1, 2), reg(r, "30"), reg(r, "51")))
+                    seen.append((round(time.time() - t1, 2), reg(r, "30", chip), reg(r, "51", chip)))
                 ui = r.ui()
                 _, _, sub = max(seen, key=lambda x: x[2] & 0x8000)
                 slot = r.cmd("slot").splitlines()[0]

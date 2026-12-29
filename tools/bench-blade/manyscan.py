@@ -9,6 +9,7 @@ many channels a second each gets. --call (needs the bladeRF, FERRITE_XEON): a ca
 max: two full zones of 256, the second added with its digit; loose: the 512 in no zone,
 on a radio without zones of its own. How long SIDE2 and a key take with 512 channels, the speed with Dual scan Off and On (Watch paused), a whole lap, and with --call a call found far down the list. What it adds is deleted after."""
 import argparse
+from collections import Counter
 import re
 import struct
 import time
@@ -91,8 +92,27 @@ def rate(r, letters, secs=6):
     if letters == "A":
         moving(r)
     n0, t0 = turns(r), time.time()
-    time.sleep(secs)
-    n1, dt = turns(r), time.time() - t0
+    last, at, each, stood = n0, t0, [], []
+    t_moving, n_moving = 0.0, Counter()
+    for _ in range(secs):
+        time.sleep(1)
+        n1, now = turns(r), time.time()
+        each.append((n1[letters[0]] - last[letters[0]]) / (now - at))
+        if letters == "A" and each[-1] < 20:
+            c = r.card()
+            stood.append(f"{c.get('freq')} rx={c.get('rx')} {c.get('s')} {c.get('state')} hits={c.get('hits')}")
+            # a call, or the resume wait after one, is what a scan stands still for: the radio counts it
+            if c.get("hits") in (None, "0"):
+                say(False, f"stood still with no call: {stood[-1]}")
+        else:
+            t_moving += now - at
+            n_moving += {k: n1[k] - last[k] for k in letters}
+        last, at = n1, now
+    dt = at - t0
+    if stood:
+        print(f"     each second: {' '.join(f'{x:.0f}' for x in each)}; slow on: {', '.join(stood)}", flush=True)
+    if letters == "A" and t_moving:
+        return {"A": n_moving["A"] / t_moving}  # while it scans
     return {k: (n1[k] - n0[k]) / dt for k in letters}
 
 
@@ -232,11 +252,11 @@ def part_max(r, template, mine, blade, loose=False):
             time.sleep(0.4)
         say(max(waits) < 1.0, f"Dual {dual}: a key while scanning, worst of 6: {max(waits):.2f} s")
         seen, rate = freqs(r, "A", 15)
-        say(rate["A"] > 5, f"Dual {dual}: {rate['A']:.1f} channels a second with Watch A+B")
+        say(rate["A"] > (40 if dual == "Off" or LONG > DUAL_MAX else 85), f"Dual {dual}: {rate['A']:.1f} channels a second with Watch A+B")
     r.cmd("set 0 1 6 Off")
     r.cmd("set 0 1 1 Off")
     seen, rate = freqs(r, "A", 10)
-    say(rate["A"] > 20, f"nothing else watched: {rate['A']:.1f} channels a second, a lap in {len(nums) / max(rate['A'], .1):.0f} s")
+    say(rate["A"] > 50, f"nothing else watched: {rate['A']:.1f} channels a second, a lap in {len(nums) / max(rate['A'], .1):.0f} s")
     allf = {round(mhz(k), 5) for k in range(len(nums))}
     seen, rate = freqs(r, "A", len(nums) / max(rate["A"], 5) * 1.15)
     q = [mhz(round(len(nums) * x / 4)) for x in range(4)] + [mhz(len(nums) - 1) + 0.001]

@@ -36,6 +36,7 @@ mod info;
 mod home;
 mod keytest;
 mod layouts;
+mod fish_7;
 mod log;
 mod misc;
 mod lowpower;

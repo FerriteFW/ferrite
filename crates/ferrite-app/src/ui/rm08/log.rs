@@ -137,7 +137,7 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
             body = e.text.as_bytes();
         }
         Src::Same => {
-            let s = same(e.text.as_bytes());
+            let s = same(e);
             // The title holds the event; repeat it in full only when the title had to cut it.
             if text4_width(s.event.as_bytes(), &BODY_B) > 124 {
                 add("Event", s.event.as_bytes());

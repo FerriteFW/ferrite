@@ -224,7 +224,8 @@ impl App {
 
     /// OK while the alarm's toast is up: the pass page (SAT-12). True when it took the key.
     pub(crate) fn sat_toast_ok(&mut self) -> bool {
-        if self.sat.toast_at == 0 || self.toast.is_none() {
+        // (its own toast: another one up in its place isn't the alarm's to answer)
+        if self.sat.toast_at == 0 || self.toast.is_none_or(|t| t.until != self.sat.toast_at.wrapping_add(TOAST_MS)) {
             return false;
         }
         self.sat.toast_at = 0;

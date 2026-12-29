@@ -430,8 +430,7 @@ impl Ui {
     fn alert(&mut self, store: &Store, a: &ferrite_core::msg::SameDecoded) {
         self.app.same_alert(&a.header, a.slot, a.freq);
         if self.app.settings().same_on() {
-            let name = ferrite_core::same::event_name(&a.header.event).unwrap_or("Alert");
-            store.log(&event(Src::Same, a.freq, name.as_bytes(), &a.header.event));
+            store.log(&ferrite_app::data::Event::same(a));
         }
     }
 

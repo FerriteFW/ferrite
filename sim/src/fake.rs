@@ -150,6 +150,8 @@ pub struct FakeRadio {
     /// SCAN-20.4: the receive tone the carriers carry (as a channel's `rx_tone`, 0 none); None: whatever tone the
     /// stop wants, so a toned channel hears its own.
     pub air_tone: Option<u16>,
+    /// The receive tone of the stop each slot's channel scan is on.
+    stop_tone: [u16; 3],
     #[cfg(feature = "bench")]
     /// The two BK4829s' registers, for the terminal's `bk` (TERM-21).
     bk: [[u16; 128]; 2],
@@ -238,6 +240,7 @@ impl FakeRadio {
             sq0: 0,
             carrier_on: 0,
             air_tone: None,
+            stop_tone: [0; 3],
             #[cfg(feature = "bench")]
             bk: fake_bk(),
             #[cfg(feature = "bench")]
@@ -778,8 +781,12 @@ impl FakeRadio {
             if self.live.slots[i].scanning && out.chip.contains(&Some(i as u8)) {
                 let open = self.on_chip.contains(&Some(i as u8)) && carrier(i, &self.live.slots[i]).0;
                 let o = if self.chans.is_on(i) {
-                    // SCAN-20.4: the stop's receive tone, heard when the carrier carries it
-                    let want = self.chans.look(i, &self.scans[i]).map_or(0, |l| l.rx_tone);
+                    // SCAN-20.4: the stop's receive tone, heard when the carrier
+                    // carries it; kept from the tune as the radio's receiver keeps it, the list sent again or not
+                    if let Some(l) = self.chans.look(i, &self.scans[i]) {
+                        self.stop_tone[i] = l.rx_tone;
+                    }
+                    let want = self.stop_tone[i];
                     let tone = Tone::of(want, open && self.air_tone.is_none_or(|a| a == want));
                     self.chans.tick(i, &mut self.scans[i], now, open, tone)
                 } else {

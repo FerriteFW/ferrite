@@ -247,7 +247,7 @@ const STOP_RELEASE_READS: u32 = 6_000;
 
 /// The programming cable on UART4 (PC10/PC11): the link, the terminal and the cable log run on it.
 /// SAFE-8's watchdog runs (`main`'s thread executor starts it).
-pub const WATCHDOG: bool = true;
+pub const WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Wdt;
 pub const CABLE: bool = true;
 /// The cable log (TERM-28) goes to the cable.
 pub const CABLE_LOG: bool = CABLE;

@@ -122,6 +122,9 @@ static __INTERRUPTS: [Vector; 96] = {
     v[hal::irq::UART4 as usize] = uart4;
     v[hal::audio::IRQ_ADC_DMA as usize] = adc_dma;
     v[hal::audio::IRQ_DAC_DMA as usize] = dac_dma;
+    if let hal::wdt::Dog::Timer = board::WATCHDOG {
+        v[hal::wdt::timer::IRQ as usize] = hung;
+    }
     // The board's link interrupt (the RM-08's USB device), if it has one.
     if let Some((n, f)) = board::LINK_IRQ {
         v[n as usize] = f;
@@ -131,6 +134,10 @@ static __INTERRUPTS: [Vector; 96] = {
 
 extern "C" fn stray() {
     board::fault()
+}
+/// SAFE-8 on a board whose watchdog is a timer: it ran out, a hang, recorded as the WDT's reset is (SAFE-8.2, SAFE-8.4).
+extern "C" fn hung() {
+    board::fault_at(Some(restart::HANG))
 }
 extern "C" fn tmr3() {
     hal::time_driver::on_interrupt()
@@ -281,9 +288,7 @@ fn run_thread_executor(init: impl FnOnce(Spawner)) -> ! {
     init(executor.spawner());
     THREAD_EXECUTOR.store(executor as *const raw::Executor as *mut raw::Executor, Relaxed);
     // SAFE-8 (decision 364): the watchdog from here, fed after every poll; SAFE-8.1's count cleared after a minute.
-    if board::WATCHDOG {
-        hal::wdt::start();
-    }
+    hal::wdt::start();
     loop {
         ferrite_core::threadloop::turn(&mut Main(executor), |_| store_work());
     }

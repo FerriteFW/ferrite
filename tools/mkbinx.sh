@@ -118,7 +118,3 @@ case "$1" in reader|restorer) ;; *)
         --bin ferrite-mkparts -- --build "$bid" "target/parts/$name" > /dev/null
     echo "target/parts/$name: the RM-08's SPI parts for build $bid" ;;
 esac
-# SAFE-8's watchdog is off on the RM-08 while it is developed (firmware/src/board/rm08.rs WATCHDOG): never ship that
-if [ "$1" != reader ] && [ "$1" != restorer ] && grep -q '^pub const WATCHDOG: bool = false;' firmware/src/board/rm08.rs; then
-    echo "WARNING: $name is a development build: SAFE-8's watchdog is OFF (board/rm08.rs WATCHDOG). Not for release." >&2
-fi

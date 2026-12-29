@@ -527,6 +527,16 @@ fn ui_folders_are_the_uis() {
     }
 }
 
+/// SAFE-8: every radio's firmware starts a watchdog. The RM-08's is a timer: its way into the bootloader is a jump
+/// with no reset, which the independent watchdog would outlive and cut the update short.
+#[test]
+fn every_board_has_its_watchdog() {
+    let of = |f: &str| code(&root().join(BOARD).join(f));
+    assert!(of("rt950.rs").contains("WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Wdt;"));
+    assert!(of("rm08.rs").contains("WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Timer;"));
+    assert!(code(&root().join("firmware/src/main.rs")).contains("\n    hal::wdt::start();"), "started whatever the board");
+}
+
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its
 /// board, raised only through `board::tx_enable` with a TX select by the Radio task's path machine, and the GPIO
 /// layer's one way up (`Pin::set`) still checks `DRY_LOW` first (empty on both boards now).

@@ -132,12 +132,11 @@ pub const LED_ACTIVE_HIGH: bool = true; // (L)
 pub const HAS_KEYPAD_LIGHT: bool = false;
 /// No programming cable: UART4 is the mic's line ([`MIC_RX`]). No link, terminal or cable log on it, and nothing is
 /// ever sent on it (HW.md rule 4): the fault report isn't printed, the RM-08's link task leaves UART4 alone.
-/// SAFE-8's watchdog: OFF while the RM-08 port is developed, ON for the final check (the user, Dec 7, 2026).
-/// Off, Ferrite's 'U' jumps straight into the bootloader with no reset (`rm08_boot::jump_into_bootloader`), so the
-/// bench needs no key combination; nothing but a reset stops the watchdog once it runs, and a reset switches the
-/// RM-08 off (PC15). `tools/mkbinx.sh` says so on every RM-08 build while it is off.
-pub const WATCHDOG: bool = false;
 pub const CABLE: bool = false;
+/// SAFE-8's watchdog: a timer, not the WDT. Only a reset stops the WDT, a reset switches the RM-08 off (PC15), and the
+/// stock bootloader doesn't feed it: 'U' jumps there with no reset (`rm08_boot::jump_into_bootloader`), which resets
+/// every timer.
+pub const WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Timer;
 /// The cable log (TERM-28, bench builds) has a port all the same: USB's console pipe, which is the RM-08's cable
 /// (`tasks::link`). A fault's report still goes nowhere (it writes the UART straight, and UART4 is the mic's).
 pub const CABLE_LOG: bool = true;
@@ -250,8 +249,6 @@ pub fn before_ram() {
 
 /// Everything else the image needs, before any task runs.
 pub fn init() {
-    // A 'U' over USB asked for the stock bootloader before the reset that got here: it starts now (no return).
-    crate::tasks::link::bootloader_if_asked();
     clock::init();
     time::init();
     gpio::jtag_off();

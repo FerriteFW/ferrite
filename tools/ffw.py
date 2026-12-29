@@ -784,8 +784,8 @@ def mark_from(ask):
 
 
 def write_parts(ask, hello, parts, say=print, busy_s=15.0, clock=None, layout=LAYOUT):
-    """Writes the SPI parts to a running Ferrite over the cable (UPD-21): each part's sectors erased, its bytes
-    programmed, its CRC read back; then the layout stamp (LINK-62), on which the radio restarts (the RM-08 switches
+    """Writes the SPI parts to a running Ferrite over the cable (UPD-21): each part's sectors erased and
+    programmed (one whose CRC is right already is left alone), the part's CRC read back; then the layout stamp (LINK-62), on which the radio restarts (the RM-08 switches
     off: a reset drops its power hold). `ask(type, payload)` returns (status, payload); `hello` is HELLO's answer;
     `layout` the radio's entry's ([`plan`]). Every target is checked again first (UPD-24)."""
     import time as _t
@@ -817,16 +817,23 @@ def write_parts(ask, hello, parts, say=print, busy_s=15.0, clock=None, layout=LA
 
     for k, (name, addr, b) in enumerate(parts, 1):
         ask(DATA_WRITE, struct.pack("<BBB", 3, k, len(parts)))  # UPD-16.2: "Part 2 of 4" on the radio; any answer
+        wrote = 0
         for sec in range(addr, addr + len(b), SECTOR):
+            part = b[sec - addr:sec - addr + SECTOR]
+            # the whole sector as writing it would leave it (erased past the part's end): right already, left alone
+            whole = zlib.crc32(part.ljust(SECTOR, b"\xff"))
+            if struct.unpack("<I", go(DATA_READ, struct.pack("<BII", 1, sec, SECTOR)))[0] == whole:
+                continue
+            wrote += 1
             go(DATA_WRITE, struct.pack("<BI", 0, sec))
-        for off in range(0, len(b), PROGRAM_MAX):
-            chunk = b[off:off + PROGRAM_MAX]
-            if chunk.count(0xFF) != len(chunk):                   # erased bytes need no program
-                go(DATA_WRITE, struct.pack("<BI", 1, addr + off) + chunk)
+            for off in range(0, len(part), PROGRAM_MAX):
+                chunk = part[off:off + PROGRAM_MAX]
+                if chunk.count(0xFF) != len(chunk):               # erased bytes need no program
+                    go(DATA_WRITE, struct.pack("<BI", 1, sec + off) + chunk)
         got = struct.unpack("<I", go(DATA_READ, struct.pack("<BII", 1, addr, len(b))))[0]
         if got != zlib.crc32(b):
             raise Refused([f"{name}: read back with CRC {got:08X}, written {zlib.crc32(b):08X}"])
-        say(f"{name}: {len(b)} bytes at 0x{addr:06X}, read back")
+        say(f"{name}: {len(b)} bytes at 0x{addr:06X}, read back ({wrote} of {-(-len(b) // SECTOR)} sectors written)")
     go(DATA_WRITE, struct.pack("<BH", 2, layout))
     say("stamped: the radio restarts with its parts")
 

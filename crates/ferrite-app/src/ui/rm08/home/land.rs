@@ -819,7 +819,7 @@ fn m_gather(app: &mut App, cx: &Cx<impl ChannelStore>, s: u8, a: u8) -> MRow {
     };
     let mut digits = m_freq(f);
     let fl = f & !ferrite_core::freq::NAMED;
-    // (an 8.33 kHz step's frequency by its frequency, 0 7 3 4: always with them, VFO-18.3)
+    // (an 8.33 kHz step's frequency by its frequency, 0 7 3 5: always with them, VFO-18.3)
     let mut full = (f & ferrite_core::freq::NAMED == 0 && (!fl.is_multiple_of(10) || cfg.step == crate::slot::STEP_833)).then_some(f);
     // the state: a tag's in the pill (with the reading while the squelch is open), the others on the second line
     let sig = match () {

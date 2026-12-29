@@ -839,7 +839,7 @@ fn owner_card_from_setup_to_boot() {
     t.tap(Key::Down);
     t.tap(Key::Down);
     t.knob(1);
-    assert!(t.app.settings().boot_card);
+    assert_eq!(t.app.settings().boot_card, crate::settings::BOOT_CARD);
     let mut b = Buf::<24>::new();
     assert_eq!(crate::screens::groups::wired(&t.app, &Device::default(), &[7, 3, 3], &mut b), Some(true));
     assert_eq!(b.as_bytes(), b"Owner card");
@@ -852,7 +852,7 @@ fn owner_card_from_setup_to_boot() {
     assert!(count_px(&fb, 22, 34, |c| c != BG) > 100, "the card's first line");
     assert!(count_px(&fb, 40, 72, |c| c != BG) > 500, "the callsign, large");
     t.tap(Key::Hash);
-    assert!(!t.app.settings().boot_card, "# resets to the logo");
+    assert_eq!(t.app.settings().boot_card, 0, "# resets to the logo");
     let fb = draw(t.app.settings());
     if ferrite_ui::panel::W > ferrite_ui::panel::H {
         // landscape: the logo starts near the top, centred; nothing where the card's first line was, at the left

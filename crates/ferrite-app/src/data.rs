@@ -969,6 +969,11 @@ pub trait Data {
         false
     }
 
+    /// BOOT-20.2: a boot picture for this screen is stored (its headers; [`ferrite_core::bootpic::stored`]).
+    fn boot_picture(&self) -> bool {
+        false
+    }
+
     /// SSTV-4: a received row, held in `ferrite_core::sstv::ROW_RING` at `i`, to be written at `addr` and freed
     /// then (false: not taken, still the caller's).
     fn picture_row(&self, _addr: u32, _i: u8) -> bool {

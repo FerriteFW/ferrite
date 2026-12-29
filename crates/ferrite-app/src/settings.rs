@@ -122,17 +122,23 @@ pub const ON_OFF: [&str; 2] = ["Off", "On"];
 /// Power-on message (0 7 3 2): what the logo screen shows under the version (BOOT-9).
 pub const POWER_ON: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Callsign\0Text\0");
 /// Boot screen (0 7 3 3).
-pub const BOOT_SCREENS: [&str; 2] = ["Logo", "Owner card"];
-/// 0 7 3 4 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
+pub const BOOT_SCREENS: ferrite_core::strtab::List = ferrite_core::strtab::List("Logo\0Owner card\0Picture\0");
+/// [`Settings::boot_card`] at Owner card and at Picture ([`BOOT_SCREENS`]).
+pub const BOOT_CARD: u8 = 1;
+pub const BOOT_PICTURE: u8 = 2;
+/// Picture time (0 7 3 4, BOOT-20.3): how long the boot picture shows, and the same in ms.
+pub const PICTURE_TIMES: ferrite_core::strtab::List = ferrite_core::strtab::List("2.5 s\x005 s\x0010 s\0");
+pub const PICTURE_MS: [u16; 3] = [2_500, 5_000, 10_000];
+/// 0 7 3 5 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
 pub const AIR_833: [&str; 2] = ["ICAO name", "Frequency"];
-/// Drive view (0 7 3 5, the RM-08's, `drive-view`): home's drive layout while moving (Auto), always, or never. Kept
+/// Drive view (0 7 3 6, the RM-08's, `drive-view`): home's drive layout while moving (Auto), always, or never. Kept
 /// in [`Settings::spare_tokens`]' last byte ([`DRIVE_BYTE`]; zero, Auto, on the RT-950 and in older records).
 pub const DRIVE_VIEWS: ferrite_core::strtab::List = ferrite_core::strtab::List("Auto\0Always\0Never\0");
 /// [`DRIVE_VIEWS`]' byte in [`Settings::spare_tokens`] (the Bluetooth group's take the first 27, `z_bluetooth`).
 pub const DRIVE_BYTE: usize = 29;
 
 impl Settings {
-    /// 0 7 3 5's choice ([`DRIVE_VIEWS`]); a damaged byte reads Auto.
+    /// 0 7 3 6's choice ([`DRIVE_VIEWS`]); a damaged byte reads Auto.
     pub fn drive(&self) -> u8 {
         let v = self.spare_tokens[DRIVE_BYTE];
         if (v as usize) < DRIVE_VIEWS.len() { v } else { 0 }
@@ -171,12 +177,12 @@ pub struct Settings {
     /// 0 8 6 1, capitals (SETUP-12).
     pub callsign: Text<10>,
     /// The owner card (SETUP-11): name, phone, e-mail. Entered on the radio only in setup page 4, then edited
-    /// in the web app only; shown at boot when [`Settings::boot_card`] is on. The e-mail goes on in
+    /// in the web app only; shown at boot when [`Settings::boot_card`] says so. The e-mail goes on in
     /// [`Settings::email_more`]: read and change the lines with [`Settings::owner_line`] and
     /// [`Settings::set_owner_line`].
     pub owner: [Text<20>; 3],
-    /// 0 7 3 3: the boot screen is the owner card (BOOT_SCREENS[1]), not the logo.
-    pub boot_card: bool,
+    /// 0 7 3 3: the boot screen, an index into [`BOOT_SCREENS`] (the owner card's bool before 0.9.20: the same byte).
+    pub boot_card: u8,
     /// 0 7 3 2: the boot screen's line under the logo, an index into [`POWER_ON`] (BOOT-9), and its text.
     pub pon: u8,
     pub pon_text: Text<16>,
@@ -425,7 +431,7 @@ pub struct Settings {
     /// 0 7 1 2 (DISP-18.2): the Colour theme's colour, an index into [`COLORS`]. Stored at the record's end: an
     /// older record reads 0, Terminal.
     pub theme_color: u8,
-    /// 0 7 3 4 (VFO-18.3): on the airband with the 8.33 kHz step, show and type the frequency itself (118.008 33)
+    /// 0 7 3 5 (VFO-18.3): on the airband with the 8.33 kHz step, show and type the frequency itself (118.008 33)
     /// instead of the ICAO channel name (118.010, VFO-18.2). Stored at the record's end: an older record reads
     /// false, the names.
     pub air_freq: bool,
@@ -470,6 +476,8 @@ pub struct Settings {
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+    /// 0 7 3 4 (BOOT-20.3): how long the boot picture shows, an index into [`PICTURE_TIMES`].
+    pub picture_time: u8,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -635,7 +643,7 @@ impl Settings {
     pub const DEFAULT: Settings = Settings {
         callsign: Text::EMPTY,
         owner: [Text::EMPTY; 3],
-        boot_card: false,
+        boot_card: 0,
         pon: 1,
         pon_text: Text::EMPTY,
         region: 0,
@@ -769,6 +777,7 @@ impl Settings {
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
         msg_card: true,
+        picture_time: 0,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -977,7 +986,7 @@ impl Settings {
     pub fn boot_owner(&self) -> Option<Owner<'_>> {
         let [name, phone, email] = &self.owner;
         let any = !self.callsign.is_empty() || self.owner.iter().any(|t| !t.is_empty());
-        (self.boot_card && any).then(|| Owner {
+        (self.boot_card == BOOT_CARD && any).then(|| Owner {
             name: name.as_bytes(),
             phone: phone.as_bytes(),
             email: email.as_bytes(),

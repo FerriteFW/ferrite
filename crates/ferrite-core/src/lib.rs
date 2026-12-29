@@ -57,6 +57,7 @@ pub mod mic;
 pub mod model;
 pub mod msg;
 pub mod name;
+pub mod bootpic;
 pub mod part;
 pub mod pagerrx;
 pub mod path;
@@ -100,6 +101,7 @@ pub mod txsuite;
 pub mod txtest;
 pub mod uid;
 pub mod vox;
+pub mod wakehush;
 pub mod watch;
 pub mod xb;
 

@@ -65,6 +65,7 @@ use ferrite_core::settle::Settle;
 use ferrite_core::sweephold::{self, SweepHold};
 use ferrite_core::tonegen;
 use ferrite_core::tonehint::{Act as HintAct, Hint};
+use ferrite_core::wakehush::Hush;
 use ferrite_core::watch::{self, Hop, Watch};
 use si4732::{Mode as SiMode, Si4732, Sideband};
 #[cfg(feature = "tx")]
@@ -339,6 +340,10 @@ struct Radio {
     /// Each slot's tone hint (TSRCH-12 to TSRCH-15): when to measure the tone on a carrier its tone squelch keeps
     /// shut, and what was heard.
     hints: [Hint; SLOTS],
+    /// DISP-15.10 (ferrite#902): each slot's wrong-tone count, whether its carrier still wakes the screen; and a bit
+    /// per slot, its receive tone heard at its chip's last reading.
+    hush: [Hush; SLOTS],
+    toned_slots: u8,
     /// Radio-wide settings the UI sends: scan inputs (SCAN-22, for channel lists) and the subtone level (TONE-16,
     /// the `tx` build's).
     scan_tx: bool,
@@ -1034,6 +1039,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             user_mute: 0,
             user_off: 0,
             hints: [Hint::new(); SLOTS],
+            hush: [Hush::new(); SLOTS],
+            toned_slots: 0,
             scan_tx: false,
             tone_level: 1,
             #[cfg(feature = "tx")]

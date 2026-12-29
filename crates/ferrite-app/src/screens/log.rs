@@ -54,6 +54,41 @@ fn keep<'a>(store: &'a impl ChannelStore, src: Option<Src>) -> impl Fn(u16) -> b
     move |i| store.data().event_head(i).is_some_and(|h| !h.part && src.is_none_or(|s| h.src == s))
 }
 
+/// The most events the store keeps (its ring's 32 sectors of 31).
+const MAX: usize = 992;
+
+/// The log has been full, so its oldest (a sector of 31 at a time) have gone, read or not.
+pub(crate) fn wrapped(d: &dyn crate::data::Data) -> bool {
+    d.events() as usize > MAX - 32
+}
+
+/// The events the filter keeps, found in one pass over the records' heads (INBOX-6.2): a sparse source's rows, scroll
+/// cue and steps then read nothing more. A draw of a full log went over the heads six times.
+struct Kept {
+    set: [u32; MAX.div_ceil(32)],
+    shown: u16,
+    unread: u16,
+}
+
+impl Kept {
+    #[inline(never)] // one copy for the draw and the keys
+    fn new(d: &dyn crate::data::Data, src: Option<Src>) -> Kept {
+        let mut k = Kept { set: [0; MAX.div_ceil(32)], shown: 0, unread: 0 };
+        for i in 0..d.events().min(MAX as u16) {
+            if let Some(h) = d.event_head(i).filter(|h| !h.part && src.is_none_or(|s| h.src == s)) {
+                k.set[i as usize / 32] |= 1 << (i % 32);
+                k.shown += 1;
+                k.unread += h.unread as u16;
+            }
+        }
+        k
+    }
+
+    fn has(&self, i: u16) -> bool {
+        self.set.get(i as usize / 32).is_some_and(|w| w >> (i % 32) & 1 != 0)
+    }
+}
+
 // The drawing, one file per UI (ui/UI-LAYERS.md). Its contract: `render`.
 super::layout!("log");
 pub(crate) use layout::LS;
@@ -112,7 +147,13 @@ impl View for Log {
 
     fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
         let n = store.data().events();
-        let cur = self.cur.step(d, n, ROWS2, &keep(store, self.src()));
+        let cur = match self.src() {
+            None => self.cur.step(d, n, ROWS2, &keep(store, None)), // nearly every event shows: a few reads
+            src => {
+                let k = Kept::new(store.data(), src);
+                self.cur.step(d, n, ROWS2, &|i| k.has(i))
+            }
+        };
         if self.detail && cur.sel != self.cur.sel {
             store.data().request(Op::Read(cur.sel));
             if let Some(e) = store.data().event(cur.sel) {

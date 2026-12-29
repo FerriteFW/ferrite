@@ -72,7 +72,7 @@ impl Book {
             if b.nh as usize == HEARD {
                 break;
             }
-            if let Some(s) = d.station(i) {
+            if let Some(s) = d.station_ram(i) {
                 let c = s.call.as_bytes();
                 if !b.recent[..b.nr as usize].iter().any(|r| r.as_bytes() == c) && !saved(c) {
                     b.heard[b.nh as usize] = i;
@@ -129,7 +129,7 @@ impl Book {
             }
             1 => self.recent[k as usize],
             2 => {
-                let s = d.station(self.heard[k as usize])?;
+                let s = d.station_ram(self.heard[k as usize])?;
                 let mut a = Buf::<12>::new();
                 age_text(s.ago_s, &mut a);
                 sub.push(a.as_bytes());
@@ -166,7 +166,7 @@ pub(crate) fn write_to(app: &mut App, d: &dyn Data, call: &[u8]) {
 
 /// The heard list's index of `call`, if heard.
 fn heard_at(d: &dyn Data, call: &[u8]) -> Option<u16> {
-    (0..d.stations()).find(|&i| d.station(i).is_some_and(|s| s.call.as_bytes() == call))
+    (0..d.stations()).find(|&i| d.station_ram(i).is_some_and(|s| s.call.as_bytes() == call))
 }
 
 impl View for Contacts {

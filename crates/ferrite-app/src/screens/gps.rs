@@ -96,6 +96,8 @@ impl View for Gps {
                 // GPS-10: a waypoint at this fix
                 if d.request(Op::MarkHere) {
                     app.toast_t(b"Waypoint marked", txt!("here"));
+                } else if d.waypoints() >= crate::link::lists::WAYPOINTS_MAX {
+                    app.toast_t(b"2032 waypoints", txt!("delete one first"));
                 } else {
                     app.toast_t(b"No GPS fix", txt!("can't mark here"));
                 }
@@ -181,9 +183,9 @@ pub(crate) fn speed_u(kmh: u16, units: u8, b: &mut Buf<40>) {
     };
 }
 
-/// An altitude: feet in imperial, metres otherwise.
+/// An altitude: feet in imperial, metres otherwise. (In 64 bits: a compressed report carries up to 4,670 km.)
 pub(crate) fn alt_u(m: i32, units: u8, b: &mut Buf<40>) {
-    let _ = if units == 1 { uwrite!(b, "{} ft", m * 3281 / 1000) } else { uwrite!(b, "{} m", m) };
+    let _ = if units == 1 { uwrite!(b, "{} ft", (m as i64 * 3281 / 1000) as i32) } else { uwrite!(b, "{} m", m) };
 }
 
 /// A time of day from seconds: "14:32", or "2:32 pm" with the 12 h clock.

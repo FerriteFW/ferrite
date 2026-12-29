@@ -322,6 +322,7 @@ impl View for Options {
                         let why: &[u8] = match op {
                             Op::BeaconNow if !app.set.callsign.as_bytes().is_empty() => b"callsign over 6", // SETUP-13.1
                             Op::BeaconNow => b"set a callsign first", // APRS-8
+                            Op::MarkHere if store.data().waypoints() >= crate::link::lists::WAYPOINTS_MAX => b"2032 already",
                             Op::MarkHere => b"needs a GPS fix",
                             _ => b"not possible now",
                         };

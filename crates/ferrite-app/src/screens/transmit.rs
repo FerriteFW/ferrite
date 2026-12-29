@@ -38,6 +38,9 @@ pub fn tx_freq(app: &App, slot: u8) -> Freq10 {
     if slot == HF_SLOT {
         return app.set.hf.freq;
     }
+    if slot == crate::sat::SAT_SLOT {
+        return app.sat.sent.1; // the uplink as last sent (SAT-8)
+    }
     app.tuned_cfg(slot).tx_of(app.tuned_freq(slot)) // the APRS frequency on the APRS slot (APRS-20)
 }
 
@@ -546,6 +549,13 @@ impl View for TxRefused {
                 app.back();
                 return super::hf::transmit(app);
             }
+            if self.slot == crate::sat::SAT_SLOT {
+                app.back(); // SAT-10.1: the pass it came over, its uplink again
+                if let Screen::Sat(s) = app.screen {
+                    s.ptt(app, true);
+                }
+                return;
+            }
             ptt(app, self.slot);
         }
     }
@@ -587,6 +597,8 @@ fn refused_text(app: &App, cx: &Cx<impl ChannelStore>, why: Refusal, f: Freq10) 
         }
         Refusal::NotCalibrated => (txt!("{} MHz is outside every band the radio is calibrated for."), Some(txt!("The calibration, read only:"))),
         Refusal::RxOnlyChannel => (txt!("This channel is receive only."), None),
+        // SAT-13: a satellite's transponder without an uplink, not the SI4732's bands
+        Refusal::ReceiveOnlyHere if app.sat_on_pass() => (txt!("This channel is receive only."), None),
         Refusal::Busy => (txt!("Busy lockout: the channel is in use."), None),
         Refusal::Battery => (txt!("The battery is below the transmit cut-off."), Some(txt!("Charge it or fit a fresh one. Its level:"))),
         // CAL-20 (issue #40): which check, so the owner isn't told "Ready" on About and "locked" here

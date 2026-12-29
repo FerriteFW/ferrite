@@ -148,7 +148,7 @@ fn settings() -> Settings {
     s.leds = 1;
     s.auto_off = 3;
     s.auto_lock = 2;
-    s.dtmf_sidetone = false;
+    s.dtmf_sidetone = 0;
     s.arrival_tone = false;
     s.show_hidden = true;
     s.chan_only = true;

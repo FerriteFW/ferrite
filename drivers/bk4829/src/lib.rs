@@ -432,6 +432,19 @@ impl<B: Bus> Bk4829<B> {
         self.modify(reg::AF_GAIN, 0x03FF, ((gain2 as u16 & 63) << 4) | (dac as u16 & 15));
     }
 
+    /// Only the AF DAC's gain (REG_48<3:0>, 0-15, about 2 dB steps, the last stage of the chip's audio output), the
+    /// rest of REG_48 kept. Returns the whole register as it was, for [`Bk4829::af_gain_back`].
+    pub fn af_dac(&mut self, dac: u8) -> u16 {
+        let was = self.read(reg::AF_GAIN);
+        self.write(reg::AF_GAIN, (was & !15) | (dac as u16 & 15));
+        was
+    }
+
+    /// REG_48 back to what [`Bk4829::af_dac`] returned.
+    pub fn af_gain_back(&mut self, was: u16) {
+        self.write(reg::AF_GAIN, was);
+    }
+
     /// The AF filters: receive high-pass 300 Hz, low-pass 3 kHz, de-emphasis (off for data modes, which want flat
     /// audio).
     pub fn rx_filters(&mut self, hpf: bool, lpf: bool, deemphasis: bool) {

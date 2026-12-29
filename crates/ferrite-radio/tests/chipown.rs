@@ -127,6 +127,21 @@ fn tx_49_1_transmit_recipes_in_the_model() {
     assert_eq!(b.0.foul, None);
 }
 
+/// DTMF-8.1 (ferrite#688): an unkey in the middle of a digit, the sidetone at Low, leaves REG_48 as it was before
+/// the digit, before anything tunes the chip again.
+#[test]
+fn dtmf_8_1_unkey_puts_reg_48_back() {
+    for n in 0..2u8 {
+        let mut s = Sim::new();
+        let r48 = |s: &Sim| s.chips[n as usize].0.read(reg::AF_GAIN);
+        s.chips[n as usize].0.write(reg::AF_GAIN, 0xB2BF);
+        ok(&mut s, &[Ev::KeyUp(Key::Ptt, n), Ev::Tone(Tone::Dtmf)]);
+        assert_eq!(r48(&s), 0xB2B3, "down while it plays");
+        ok(&mut s, &[Ev::Unkey]);
+        assert_eq!(r48(&s), 0xB2BF);
+    }
+}
+
 /// SND-11.1: a beep's part on a chip writes REG_47 alone: the mode, the tone register and the modem stay.
 #[test]
 fn snd_11_1_beep_mute_writes_the_audio_route_alone() {

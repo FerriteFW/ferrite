@@ -681,6 +681,36 @@ pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char
     (false, bk.read(0x30) == REG30_TX_MIC)
 }
 
+/// DTMF-8, DTMF-8.1: [`keyed_tone`] with 0 8 5 4's sidetone at `level` ([`ferrite_core::tonegen::SIDETONE_OFF`] to
+/// `SIDETONE_HIGH`) for a DTMF symbol; the tone burst is always heard, at the chip's own level. Low and Mid turn down
+/// the chip's audio output (REG_48's AF DAC) before the sidetone is on; `was` keeps REG_48 as it was from then until
+/// the microphone is back or a burst plays, and [`sidetone_back`] puts it back at an unkey in between. Nothing that
+/// sets what goes on air differs with the level (REG_30, REG_40, REG_50, REG_70 to REG_72). Returns [`keyed_tone`]'s
+/// two and whether the tone is heard.
+#[cfg(feature = "tx")]
+pub fn keyed_tone_at<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char>, level: u8, was: &mut Option<u16>) -> (bool, bool, bool) {
+    use ferrite_core::tonegen;
+    let digit = hz.is_none() && dtmf.is_some();
+    let heard = !digit || level != tonegen::SIDETONE_OFF;
+    let dac = if digit { tonegen::sidetone_dac(level) } else { None };
+    if let (Some(dac), None) = (dac, *was) {
+        *was = Some(bk.af_dac(dac));
+    }
+    let (sending, mic_ok) = keyed_tone(bk, hz, dtmf, heard);
+    if dac.is_none() || !sending {
+        sidetone_back(bk, was);
+    }
+    (sending, mic_ok, sending && heard)
+}
+
+/// DTMF-8.1: REG_48 as it was before [`keyed_tone_at`] turned the sidetone down; nothing written when it didn't.
+#[cfg(feature = "tx")]
+pub fn sidetone_back<B: Bus>(bk: &mut Bk4829<B>, was: &mut Option<u16>) {
+    if let Some(v) = was.take() {
+        bk.af_gain_back(v);
+    }
+}
+
 /// TX-30.6 (decision 582): the keyed chip's microphone off while the timeout's warning beep plays on the speaker:
 /// the generator silent, no sidetone, and REG_30 straight to tone transmit ([`Bk4829::tx_source`], TX-46: never
 /// through stock's 0x0200-or-0 step with the PA biased, ferrite#354). The far end hears a quiet carrier meanwhile.

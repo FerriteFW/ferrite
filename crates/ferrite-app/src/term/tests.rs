@@ -564,6 +564,8 @@ fn set_short_forms() {
     let mut r = Rig::main();
     for (cmd, says) in [
         ("set 0 7 7 1 1", "0 7 7 1 Battery Save: Level 1"),
+        ("set 0 8 5 4 low", "0 8 5 4 Sidetone: Low"),
+        ("set 0 8 5 4 On", "0 8 5 4 Sidetone: High"), // DTMF-8.2: a dump from before the levels
         ("set 0 7 7 1 3", "0 7 7 1 Battery Save: Level 3"),
         ("set 0 7 7 1 of", "0 7 7 1 Battery Save: Off"),
         ("set 0 7 7 1 level 2", "0 7 7 1 Battery Save: Level 2"),

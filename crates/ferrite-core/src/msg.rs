@@ -86,7 +86,7 @@ pub enum RadioCmd {
     /// Mic gain and Speaker mic gain, 1-12 each (VOX-15, 0 8 3 1; VOX-15.4, 0 8 3 2; sent at start-up and when either
     /// changes): REG_7D (and REG_2C above 9) at every voice key-up, by the mic it goes through (`vox::key_up_gain`).
     MicGain(u8, u8),
-    /// The beep volume, 1-5 (SND-3, 0 7 5 2; sent at start-up and when it changes): every beep's tone gain.
+    /// The beep volume, 1-4 (SND-3, 0 7 5 2; sent at start-up and when it changes): every beep's DAC level.
     BeepVol(u8),
     /// VOX (VOX-1 to VOX-5, VOX-13, VOX-14; 0 8 2): level 1-9, or 0 for off, and the tail in 100 ms. The Radio
     /// task compares the mic (PA0) with the level's threshold and reports speech in [`TxLive::voice`]; the UI
@@ -204,8 +204,9 @@ pub enum RadioCmd {
     Crossband(Option<XbCfg>),
     /// The Transmit group's radio-wide tone settings (sent at start-up and when one changes): 0 8 8 3's tail
     /// phase (0 55 Hz, 1-3 120°/180°/240°), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey) and 0 8 5 4's
-    /// DTMF sidetone. A slot's end tone and tail come with it ([`Param::EndTone`], [`Param::Tail`]).
-    TxTones { phase: u8, cw: u8, sidetone: bool },
+    /// DTMF sidetone ([`crate::tonegen::SIDETONE_OFF`] to `SIDETONE_HIGH`). A slot's end tone and tail come with it
+    /// ([`Param::EndTone`], [`Param::Tail`]).
+    TxTones { phase: u8, cw: u8, sidetone: u8 },
     /// SND-15 (0 8 8 6 to 0 8 8 9): the BK4829's own voice filters, on or off (sent at start-up and when one changes).
     /// The 300 Hz high-pass stays in on a side with a sub-tone: it keeps voice out of the CTCSS/DCS band (talk-off;
     /// `ferrite_radio::chip`).

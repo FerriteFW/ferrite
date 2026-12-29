@@ -864,7 +864,7 @@
   | set 0 8 3 2 9                     # Speaker mic
   | set 0 8 4 Off                     # End tone
   | set 0 8 5 3 100 ms                # Speed
-  | set 0 8 5 4 On                    # Sidetone
+  | set 0 8 5 4 High                  # Sidetone
   | set 0 8 5 5 300 ms                # Start delay
   | set 0 8 6 2 Off                   # CW ID
   | set 0 8 7 Off                     # Busy lockout default
@@ -1141,7 +1141,7 @@
   | set 0 8 3 2 9                     # Speaker mic
   | set 0 8 4 Off                     # End tone
   | set 0 8 5 3 100 ms                # Speed
-  | set 0 8 5 4 On                    # Sidetone
+  | set 0 8 5 4 High                  # Sidetone
   | set 0 8 5 5 300 ms                # Start delay
   | set 0 8 6 2 Off                   # CW ID
   | set 0 8 7 Off                     # Busy lockout default

@@ -46,7 +46,7 @@ fn start_up_sends_every_slot_whole() {
     assert!(v.contains(&RadioCmd::Active(0)) && v.contains(&RadioCmd::Watch(0b011)));
     assert!(v.iter().any(|c| matches!(c, RadioCmd::BatterySave(_))));
     assert!(v.contains(&RadioCmd::ScanTx(false)) && v.contains(&RadioCmd::ToneLevel(1)), "SCAN-22, TONE-16 defaults");
-    assert!(v.contains(&RadioCmd::TxTones { phase: 0, cw: 0, sidetone: true }), "the Transmit group's tones");
+    assert!(v.contains(&RadioCmd::TxTones { phase: 0, cw: 0, sidetone: ferrite_core::tonegen::SIDETONE_HIGH }), "the Transmit group's tones");
     for s in 0..3u8 {
         assert!(v.contains(&RadioCmd::SlotParam { slot: s, param: Param::EndTone, value: 0 }), "slot {s} end tone");
         assert!(v.contains(&RadioCmd::SlotParam { slot: s, param: Param::Tail, value: 0 }), "slot {s} tail");

@@ -1293,7 +1293,10 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
     if !groups::is_settable(p) {
         return Err(no!(t, "{} can't be set yet", name));
     }
-    let want = t.rest();
+    let mut want = t.rest();
+    if p == [8, 5, 4] && same(want, b"on") {
+        want = b"High"; // DTMF-8.2: a dump from before the levels
+    }
     if want.is_empty() {
         return Err(no!(t, "set needs a value, e.g. set 0 7 1 Dark"));
     }

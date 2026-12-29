@@ -971,6 +971,57 @@ fn keyed_tones_switch_the_source() {
     assert_eq!(bus.writes[n - 2..], [(reg::AF_OUT, 0x6142), (reg::POWER, chip::REG30_TX_MIC)], "straight back, no step (TX-46, ferrite#354)");
 }
 
+/// DTMF-8, DTMF-8.1 (ferrite#688): 0 8 5 4's Low and Mid turn down only the chip's audio output (REG_48's AF DAC),
+/// before the sidetone is on, and once however many digits follow; the rest of what a digit writes is High's, so
+/// nothing sent differs. The microphone, a burst or an unkey puts REG_48 back as it was, a value of someone else's
+/// too. High never touches it, and Off isn't heard.
+#[test]
+fn dtmf_8_1_sidetone_levels() {
+    use ferrite_core::tonegen::{sidetone_dac, SIDETONE_HIGH, SIDETONE_LOW, SIDETONE_MID, SIDETONE_OFF};
+    let start = |r48: u16| {
+        let mut b = bk();
+        b.write(reg::AF_GAIN, r48);
+        let mut bus = b.release();
+        bus.writes.clear();
+        Bk4829::new(bus)
+    };
+    let digits = |level: u8, r48: u16| {
+        let (mut b, mut was) = (start(r48), None);
+        let r = ['5', '#'].map(|d| chip::keyed_tone_at(&mut b, None, Some(d), level, &mut was));
+        assert_eq!(r, [(true, true, level != SIDETONE_OFF); 2], "level {level}");
+        (b.release(), was)
+    };
+    let (high, was) = digits(SIDETONE_HIGH, bk4829::AF_GAIN_RX);
+    assert_eq!(was, None);
+    assert!(high.writes.iter().all(|w| w.0 != reg::AF_GAIN), "High: as before the levels");
+    assert_eq!(high.last(reg::AF_OUT), Some(0x6342));
+    let (off, was) = digits(SIDETONE_OFF, bk4829::AF_GAIN_RX);
+    assert_eq!((off.last(reg::AF_OUT), off.last(reg::AF_GAIN), was), (Some(0x6042), None, None), "Off: the route muted");
+    for (level, want) in [(SIDETONE_LOW, 0xB2B3), (SIDETONE_MID, 0xB2B9)] {
+        let (bus, was) = digits(level, bk4829::AF_GAIN_RX);
+        assert_eq!(was, Some(bk4829::AF_GAIN_RX));
+        assert_eq!(bus.writes[0], (reg::AF_GAIN, want), "down first");
+        assert_eq!(bus.writes[1..], high.writes[..], "level {level}: the rest as High's, once");
+        // each way it ends, with another REG_48 than ours too (a bench hold)
+        for r48 in [bk4829::AF_GAIN_RX, 0xB123] {
+            for end in 0..3 {
+                let (bus, mut was) = digits(level, r48);
+                assert_eq!(bus.last(reg::AF_GAIN), Some(r48 & !15 | sidetone_dac(level).unwrap() as u16));
+                let mut b = Bk4829::new(bus);
+                match end {
+                    0 => assert_eq!(chip::keyed_tone_at(&mut b, None, None, level, &mut was), (false, true, false), "the microphone"),
+                    1 => assert_eq!(chip::keyed_tone_at(&mut b, Some(1750), None, level, &mut was), (true, true, true), "a burst"),
+                    _ => chip::sidetone_back(&mut b, &mut was),
+                }
+                assert_eq!((b.release().last(reg::AF_GAIN), was), (Some(r48), None), "back, way {end}");
+            }
+        }
+    }
+    let mut b = start(bk4829::AF_GAIN_RX);
+    assert_eq!(chip::keyed_tone_at(&mut b, Some(1750), None, SIDETONE_OFF, &mut None), (true, true, true), "the burst is always heard");
+    assert_eq!(b.release().last(reg::AF_GAIN), None, "and as loud as ever");
+}
+
 /// TONE-6, TONE-8 (tail elimination at the unkey): no tone sends the 55 Hz tail, DCS the 134.4 Hz turn-off code
 /// (REG_52 phase 0), CTCSS the chosen phase shift; on the chip, REG_52 bit 15 with the phase in bits 14:13.
 #[test]

@@ -2105,13 +2105,21 @@ fn write_room<S: ChannelStore>(app: &App, st: &S, what: u8) -> bool {
     !app.write_pending() && if matches!(what, what::CHANNEL | what::POSITION) { st.data().write_room() > 0 } else { !st.data().busy() }
 }
 
+/// The settings a radio holding `old` keeps after a `WRITE` of record `rec` (LINK-3's what 1): the record loaded,
+/// sanitized, and the protected settings (LINK-5) kept as they were. The host tool that describes the record
+/// (`ferrite-settings-json`, LINK-85) asks it which values the link can write.
+pub fn settings_written(old: &Settings, rec: &[u8]) -> Settings {
+    let mut new = *old;
+    new.load(&mut Rd { b: rec, n: 0 });
+    new.sanitize();
+    keep_protected(&mut new, old);
+    new
+}
+
 /// The settings record written (`WRITE`): the protected ones keep the radio's (LINK-5).
 fn apply_settings(app: &mut App, rec: &[u8]) -> Status {
     let old = *app.set;
-    let mut new = old;
-    new.load(&mut Rd { b: rec, n: 0 });
-    new.sanitize();
-    keep_protected(&mut new, &old);
+    let new = settings_written(&old, rec);
     *app.set = new;
     app.send_radio_settings();
     if new.lpm != old.lpm {

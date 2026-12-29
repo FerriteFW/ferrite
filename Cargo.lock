@@ -524,6 +524,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrite-settings-json"
+version = "0.9.19"
+dependencies = [
+ "ferrite-app",
+ "ferrite-core",
+ "ferrite-ui",
+]
+
+[[package]]
 name = "ferrite-sim"
 version = "0.9.19"
 dependencies = [

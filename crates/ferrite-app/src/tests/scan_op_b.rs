@@ -925,6 +925,27 @@ fn a_list_too_long_for_a_dual_scan() {
     }
 }
 
+/// SCAN-30.1, SCAN-25: Dual scan switched on and a list of the whole radio, on both bands: an ordinary scan that keeps going.
+#[test]
+fn the_longest_list_with_dual_scan_on_keeps_going() {
+    let max = crate::chan::MAX_CHANNELS;
+    let mut ch = many(0, max, NO_ZONE);
+    for (k, c) in ch.iter_mut().enumerate().skip(max as usize / 2) {
+        c.rx = 44_200_000 + (k as u32 - max as u32 / 2) * 1_250;
+    }
+    let mut r = Rig::new(&ch);
+    r.t.app.set.dual_scan = true;
+    r.t.app.set_watch(1);
+    r.scan(NO_ZONE);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..6_000 {
+        r.run(100);
+        assert!(!r.heard.is_empty(), "stands still after {} channels", seen.len());
+        seen.extend(r.heard.drain(..));
+    }
+    assert_eq!(seen.len(), max as usize);
+}
+
 /// CHAN-37, CHAN-27, SAFE-8: the radio full and no zones, so every channel is in the one list. What a key or a draw reads
 /// of it is bounded: each is a flash read of about 0.2 ms with the keys waiting, and past 4.4 s the watchdog restarts the
 /// radio.

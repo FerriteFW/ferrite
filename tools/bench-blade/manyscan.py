@@ -160,7 +160,9 @@ def part_max(r, template, mine, blade, loose=False):
     # (loose: what is there already, scantest's template, is in the list too, and 513 is no dual scan)
     nums = [n for n in range(MOST) if n not in have][: LONG - (len(have) if loose else 0)]
     half = len(nums) // 2
-    mhz = lambda k: 150.0 + 0.0125 * k if k < half else 442.0 + 0.0125 * (k - half)  # noqa: E731
+    # (not the weather stations, 162.400 to 162.550: always on the air, a scan that waits for the carrier to drop stays there)
+    mhz = lambda k: 150.0 + 0.0125 * k + 0.5 * (k >= 980) if k < half else 442.0 + 0.0125 * (k - half)  # noqa: E731
+    r.cmd("set 0 1 2 5 s")
     mine.update(nums)
     if loose:
         fill(r, template, 0x10000, nums, mhz)
@@ -200,6 +202,8 @@ def part_max(r, template, mine, blade, loose=False):
         time.sleep(2 if dual == "Off" else 15)  # a dual scan learns every channel's band first
         b = r.card("B").get("state")
         say(("aused" in str(b)) == (dual == "On" and LONG <= DUAL_MAX), f"Dual {dual}: card B says {b}")
+        if r.card().get("rx") == "1":
+            print(f"     stopped on {r.card().get('freq')}", flush=True)
         waits = []
         for _ in range(6):
             t = time.time()

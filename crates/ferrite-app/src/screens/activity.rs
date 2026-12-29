@@ -344,14 +344,14 @@ impl App {
         self.radio.batt_cut = dev.battery_cutoff;
         self.radio.ssb_patch = dev.selftest.ssb_patch;
         if self.radio.minute.0 != dev.clock_min {
-            self.radio.minute = (dev.clock_min, self.now);
+            self.radio.minute = (dev.clock_min, self.up_s());
         }
     }
 
     /// How old something heard at `at_s` was as the clock's minute came: with that minute, the same clock time in
     /// every redraw. (By its age now, "14:25" was "14:24" in a row redrawn later in the same minute.)
     pub(crate) fn clock_age(&self, at_s: u32) -> u32 {
-        ((self.radio.minute.1 / 1000).wrapping_sub(at_s) as i32).max(0) as u32
+        (self.radio.minute.1.wrapping_sub(at_s) as i32).max(0) as u32
     }
 
     /// MODE-1: the nearest mode screen's mode, up or under the screen up, keyed or not (PWR-24.4: none of

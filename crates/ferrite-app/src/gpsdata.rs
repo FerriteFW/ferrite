@@ -191,6 +191,25 @@ impl Default for GpsData {
     }
 }
 
+/// A time `at_ms` 24.8 days ago or more: where it moves to, `unix` (UTC then, 0 not known) moved with it.
+fn aged(unix: &mut u32, at_ms: u32, now_ms: u32) -> Option<u32> {
+    const BY_S: u32 = 2_000_000; // 23 days
+    if now_ms.wrapping_sub(at_ms) < 1 << 31 {
+        return None;
+    }
+    if *unix != 0 {
+        *unix = unix.wrapping_add(BY_S);
+    }
+    Some(at_ms.wrapping_add(BY_S * 1000))
+}
+
+/// The clock's owner's (GPS-23): UTC `clock.0` at `clock.1` (ms), read at `now`: the same clock with its start moved up to
+/// now by whole seconds. Kept so, it goes on past the millisecond clock's 49.7 days; a clock set by hand went back that far.
+pub fn clock_now(clock: (u32, u32), now: u32) -> (u32, u32) {
+    let s = now.wrapping_sub(clock.1) / 1000;
+    (clock.0.wrapping_add(s), clock.1.wrapping_add(s * 1000))
+}
+
 impl GpsData {
     pub const fn new() -> Self {
         GpsData {
@@ -266,6 +285,20 @@ impl GpsData {
     pub fn tick(&self, now_ms: u32) {
         let was = self.current();
         self.now.set(now_ms);
+        // A report 24.8 days old moves on, its time with it: once the millisecond clock came round to it (49.7 days) it
+        // was a fresh fix again, and the clock went back to it. A phone's position is let go once it is stale.
+        let mut f = self.fix.get();
+        if let Some(at) = aged(&mut f.unix, f.at_ms, now_ms) {
+            self.fix.set(GpsFix { at_ms: at, ..f });
+        }
+        if let Some(mut f) = self.good.get() {
+            if let Some(at) = aged(&mut f.unix, f.at_ms, now_ms) {
+                self.good.set(Some(GpsFix { at_ms: at, ..f }));
+            }
+        }
+        if self.phone.get().is_some_and(|(_, at)| (PHONE_FRESH_MS..1 << 31).contains(&now_ms.wrapping_sub(at))) {
+            self.phone.set(None);
+        }
         if self.current() != was {
             self.bump();
         }

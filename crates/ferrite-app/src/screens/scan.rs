@@ -175,7 +175,7 @@ pub(crate) fn digit_of_zone(z: u8) -> u8 {
 /// half row holds no kHz: the whole MHz round the range there.
 pub(crate) fn range_text(lo: u32, hi: u32, to: &str, out: &mut Buf<28>) {
     const MHZ: u32 = 100_000;
-    if (lo | hi) != 0 && (w::SHORT || lo % MHZ == 0 && hi % MHZ == 0) {
+    if (lo | hi) != 0 && (w::SHORT || lo.is_multiple_of(MHZ) && hi.is_multiple_of(MHZ)) {
         let _ = uwrite!(out, "{}{}{} MHz", lo / MHZ, to, hi.div_ceil(MHZ));
     } else {
         out.push(w::freq3(lo).as_bytes());

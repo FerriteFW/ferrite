@@ -683,7 +683,9 @@ pub(crate) fn step(app: &mut App, d: i32, big: bool, store: &impl ChannelStore) 
         if app.hf_starts_low(a as u8, from) {
             app.send_slot(a as u8); // TX-36: the power went to Low with it
         } else {
-            app.out.push(RadioCmd::TuneSlot { slot: a as u8, freq: f });
+            // VFO-7: reversed, the receiver goes with the input (a step put it back on the output)
+            let freq = app.slots[a].cfg.rx_of(f);
+            app.out.push(RadioCmd::TuneSlot { slot: a as u8, freq });
         }
     }
 }

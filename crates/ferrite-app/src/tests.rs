@@ -1178,6 +1178,7 @@ mod radio_activity;
 mod scan_op_a;
 mod scan_op_b;
 mod scan_op_c;
+mod max_d;
 mod bcast;
 mod lights;
 /// The settings wired in decision 243.

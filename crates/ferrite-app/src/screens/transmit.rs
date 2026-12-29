@@ -115,6 +115,19 @@ pub fn ptt(app: &mut App, slot: u8) {
     key(app, slot);
 }
 
+/// TX-30: unkey at the timeout; PTT must come up before the next transmission. Every tick, whatever screen shows: hold
+/// BACK goes home still keyed, and there nothing ended it but the Radio task's own limit, the screen left saying TX.
+pub(crate) fn timeout(app: &mut App) {
+    if app.radio.keyed.is_some() && app.now.wrapping_sub(app.radio.t0) >= app.set.tx_timeout_s() * 1000 {
+        app.ptt_released();
+        if matches!(app.screen, Screen::Transmit(_)) {
+            app.back();
+        }
+        app.show_toast(b"TX timeout", b"release PTT", false);
+        app.timeout_beep = app.now.wrapping_add(400).max(1); // TX-30.2: a beep once it is off
+    }
+}
+
 /// The dialer's Send (DTMF-1): the transmit checks, then the sequence to the Radio task, keyed like PTT; the
 /// Radio task waits the first digit delay, sends each digit (DTMF-3) and says so, and the Transmit screen unkeys.
 /// Not on an emergency frequency (its second-PTT prompt is for a person talking). True when it keyed.
@@ -479,14 +492,6 @@ impl View for Transmit {
             app.radio.keyed = None;
             app.beep_refused(); // SND-4: the Radio task's refusals beep as the UI's do
             app.screen = Screen::TxRefused(TxRefused { why: r, slot: self.slot });
-            return;
-        }
-        // TX-30: unkey at the timeout; PTT must come up before the next transmission.
-        if app.radio.keyed.is_some() && app.now.wrapping_sub(app.radio.t0) >= app.set.tx_timeout_s() * 1000 {
-            app.ptt_released();
-            app.back();
-            app.show_toast(b"TX timeout", b"release PTT", false);
-            app.timeout_beep = app.now.wrapping_add(400).max(1); // TX-30.2: a beep once it is off
         }
     }
 

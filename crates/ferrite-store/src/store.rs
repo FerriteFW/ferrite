@@ -1186,7 +1186,13 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// Call often (every UI loop): saves the settings and slots once they have stayed unchanged for
     /// [`SAVE_DELAY_MS`] since their last change. Returns true when it wrote (or queued the write).
     pub fn autosave(&self, now: u32, app: &App) -> bool {
-        self.now_ms.set(now);
+        let was = self.now_ms.replace(now);
+        if now < was && now.wrapping_sub(was) < 1 << 31 {
+            // the millisecond clock came round (49.7 days): the store's own goes on from where it was
+            for c in [&self.time0, &self.boot0] {
+                c.set(c.get().wrapping_add(u32::MAX / 1000));
+            }
+        }
         // CHAN-36: zone counts written once channel writes have been quiet for the save delay
         if self.counts_at.get().is_some_and(|t| now.wrapping_sub(t) >= SAVE_DELAY_MS) && !self.has_jobs() && !self.running.get() {
             self.queue_counts();

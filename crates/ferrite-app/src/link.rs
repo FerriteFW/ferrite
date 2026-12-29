@@ -1500,7 +1500,7 @@ fn acars<S: ChannelStore>(app: &App, st: &S, live: &LiveAll, p: &[u8], o: &mut O
     if at > text.len() {
         return Status::BadArg;
     }
-    let ago = (app.now / 1000).wrapping_sub(m.at_s);
+    let ago = app.up_s().wrapping_sub(m.at_s);
     let k = la::msg(&m, ago, text, at, &mut b[n..]);
     o.put(&b[..n + k]);
     Status::Ok

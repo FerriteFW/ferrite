@@ -250,6 +250,12 @@ impl Rig {
         self.t.app.set_channel(0, z, 0, &self.st);
         self.run(50);
         self.tap(Key::Side(2));
+        // the longest list is read a part a tick: a third of a second at most
+        for _ in 0..30 {
+            if !self.t.live.slots[0].scanning {
+                self.run(10);
+            }
+        }
         assert!(self.t.live.slots[0].scanning, "scanning");
         assert!(matches!(self.t.app.screen(), Screen::Scan(_)));
     }
@@ -826,8 +832,8 @@ fn two_then_three_slots_scan_at_once() {
         for i in 0..slots {
             r.air = std::vec![(f(i as u16 * 10 + 1), 0)];
             r.run(1_500);
-            for k in 0..slots {
-                assert_eq!(r.t.live.slots[k].held, k == i, "{slots} scans, a call for {i}: slot {k}");
+            for (k, s) in r.t.live.slots.iter().enumerate().take(slots) {
+                assert_eq!(s.held, k == i, "{slots} scans, a call for {i}: slot {k}");
             }
             r.air.clear();
             r.run(3_000);
@@ -847,8 +853,8 @@ fn two_then_three_slots_scan_at_once() {
             r.t.app.active = i as u8;
             r.run(50);
             r.tap(Key::Side(2));
-            for k in 0..slots {
-                assert_eq!(r.t.live.slots[k].scanning, k < i, "{slots} scans, {i} stopped: slot {k}");
+            for (k, s) in r.t.live.slots.iter().enumerate().take(slots) {
+                assert_eq!(s.scanning, k < i, "{slots} scans, {i} stopped: slot {k}");
             }
         }
     }
@@ -917,4 +923,33 @@ fn a_list_too_long_for_a_dual_scan() {
         assert_eq!(r.t.app.radio.dual_pause.is_some(), n <= DUAL_MAX, "{n} channels: {}", r.toast());
         assert_eq!(r.toast().contains("Watch paused"), n <= DUAL_MAX, "{n} channels: {}", r.toast());
     }
+}
+
+/// CHAN-37, CHAN-27, SAFE-8: the radio full and no zones, so every channel is in the one list. What a key or a draw reads
+/// of it is bounded: each is a flash read of about 0.2 ms with the keys waiting, and past 4.4 s the watchdog restarts the
+/// radio.
+#[test]
+fn a_full_radio_without_zones_is_not_read_over_and_over() {
+    let max = crate::chan::MAX_CHANNELS;
+    let mut r = Rig::new(&many(0, max, NO_ZONE));
+    let reads = |r: &Rig| r.st.reads.replace(0);
+    reads(&r);
+    let p = crate::screens::zones::preview_zone(&r.t.app, &r.st, NO_ZONE);
+    let n = reads(&r);
+    assert!(n <= 300, "the Zones page's preview: {n}");
+    assert_eq!(p.foot.as_bytes(), b"+3996 more", "and still says how many");
+    r.t.app.set_channel(0, NO_ZONE, 0, &r.st);
+    r.run(50);
+    reads(&r);
+    r.t.app.key_down(Key::Side(2), r.t.t, &r.st);
+    r.t.app.key_up(Key::Side(2), r.t.t + 50, &r.st);
+    let key = reads(&r);
+    let mut worst = 0;
+    for _ in 0..300 {
+        r.step();
+        worst = worst.max(reads(&r));
+    }
+    assert!(r.t.live.slots[0].scanning);
+    std::println!("SIDE2 {key}, a tick {worst}");
+    assert!(key <= 300 && worst <= 600, "SIDE2 {key}, a tick {worst}");
 }

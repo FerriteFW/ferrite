@@ -194,7 +194,7 @@ pub struct FlashStore<N: Nor, D: Data> {
     pub(crate) counts_at: Cell<Option<u32>>,
     counts_queued: Cell<bool>,
     pub(crate) at_all: Cell<At>,
-    pub(crate) at_zone: Cell<At>,
+    pub(crate) at_zone: [Cell<At>; crate::members::CURSORS],
     /// Moves on with every channel record written ([`ChannelStore::chan_version`]: Local and a running channel
     /// scan look again), not with the logs' records.
     pub(crate) cver: Cell<u32>,
@@ -303,7 +303,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 counts_at: Cell::new(None),
                 counts_queued: Cell::new(false),
                 at_all: Cell::new(At::NONE),
-                at_zone: Cell::new(At::NONE),
+                at_zone: [const { Cell::new(At::NONE) }; crate::members::CURSORS],
                 cver: Cell::new(0),
                 recent: ferrite_app::chan::RecentList::new(),
                 ver: Cell::new(0),
@@ -1695,7 +1695,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.loose.set(0);
         self.counts.clear();
         self.at_all.set(At::NONE);
-        self.at_zone.set(At::NONE);
+        self.at_zone.iter().for_each(|c| c.set(At::NONE));
         for l in self.lists.borrow_mut().iter_mut() {
             *l = Members::empty(l.zone);
         }

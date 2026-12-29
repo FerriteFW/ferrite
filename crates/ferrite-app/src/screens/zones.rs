@@ -460,7 +460,11 @@ pub(crate) fn preview_zone(app: &App, store: &impl ChannelStore, z: ZoneId) -> P
     let mut p = Preview { head: caps(store.zone_label(z, NO_ZONE_NAME, b"").as_bytes()), ..Preview::default() };
     let (mut bits, mut listed_n, mut filled) = (0u16, 0u16, 0usize);
     // the zone's own channels in order (decision 333: a slot's list, or paged through flash)
-    for i in 0..store.zone_len(z) {
+    // "No zone" can be the whole radio: past a zone's most, the rest is only counted. 4000 flash reads for each draw and
+    // each readback held the keys, then the watchdog restarted the radio.
+    let len = store.zone_len(z);
+    let read = len.min(crate::chan::ZONE_CAP);
+    for i in 0..read {
         let Some(c) = store.zone_at(z, i) else { continue };
         bits |= band_bit(c.rx);
         if !listed(&c, hidden) {
@@ -479,7 +483,7 @@ pub(crate) fn preview_zone(app: &App, store: &impl ChannelStore, z: ZoneId) -> P
     } else {
         bands_text(bits, &mut p.state);
     }
-    let more = listed_n.saturating_sub(filled as u16);
+    let more = (listed_n + (len - read)).saturating_sub(filled as u16);
     if more > 0 {
         let _ = uwrite!(p.foot, "+{} more", more);
     }

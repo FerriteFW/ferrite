@@ -200,6 +200,7 @@ fn mixed_zone_scan_says_which_side() {
         t.app.set_channel(a, 0, pos, &store);
         scan::side2(&mut t.app, &store);
         assert!(matches!(t.screen(), Screen::Scan(_)));
+        t.app.tick(t.t + 10, &t.live, &store); // told as its list goes, the next tick
         assert_eq!(t.toast(), want);
     }
     let plain = [channel(1, 0, mhz(446) + 625, "PMR 1", cfg), channel(2, 0, mhz(446) + 13_125, "PMR 2", cfg)];
@@ -208,6 +209,7 @@ fn mixed_zone_scan_says_which_side() {
     let a = t.app.active;
     t.app.set_channel(a, 0, 0, &store);
     scan::side2(&mut t.app, &store);
+    t.app.tick(t.t + 10, &t.live, &store);
     assert!(!t.toast().starts_with("CB"), "{}", t.toast());
 }
 

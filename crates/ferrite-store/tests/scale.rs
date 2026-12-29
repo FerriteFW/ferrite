@@ -61,3 +61,23 @@ fn the_store_at_its_limits_stays_quick() {
     println!("counts: {} reads, {} B", after.0 - before.0, after.1 - before.1);
     assert!(after.0 - before.0 < 400_000, "500 zone counts: {} reads (a pass each would be 2 million)", after.0 - before.0);
 }
+
+/// CHAN-37, LINK-19, SAFE-8: the radio full, with no zones: a scan's channels read ahead on both bands and the one on the
+/// screen take a few reads each, not a walk from one to the other and back.
+#[test]
+fn three_places_in_a_long_list_are_read_side_by_side() {
+    use ferrite_app::chan::{ChannelStore, NO_ZONE};
+    let s: Store = FlashStore::mount(SimFlash::new(), NoData);
+    for n in 0..4000u16 {
+        assert!(s.apply(ChanWrite::Put { ch: channel(n, NO_ZONE, 43_000_000 + n as u32 * 250, "LIM", DEFAULT_CFG), from: None }));
+    }
+    let r0 = rd(&s).0;
+    for i in 0..500u16 {
+        for from in [100, 1_500, 3_000] {
+            assert_eq!(s.zone_at(NO_ZONE, from + i).map(|c| c.num), Some(from + i));
+        }
+    }
+    let r = rd(&s).0 - r0;
+    println!("{r} reads for 1500 channels");
+    assert!(r < 20_000, "{r} reads for 1500 channels");
+}

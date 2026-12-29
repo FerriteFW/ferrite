@@ -23,13 +23,123 @@ use ferrite_core::scan::{SKIP_INPUT, Resume, NO_WANT, NUISANCE, POS_MAX, PRIO_MA
 pub struct Feed {
     pub(crate) slot: u8,
     pub(crate) full: bool,
+    /// Started by a key: a list the band relay splits is told (SCAN-14.1).
+    mix: bool,
+    /// Gone over once more already, for what changed meanwhile.
+    twice: bool,
+    /// The next position to read ([`Feed::read`]), and what the ones before it came to.
+    p: u16,
+    /// The channels in order as a sum, with the priority channels outside the list.
+    sum: u16,
+    /// Where those skipped for this scan are now (SCAN-11): twice for a channel listed twice (Local's, and its own zone's).
+    places: [u16; NUISANCE],
+    /// The call held as the pass began (its channel + 1), and where it is.
+    hit: u16,
+    held: u16,
+    /// The zone's priority 1 and 2 in the list, then its flagged channels (SCAN-12).
+    pri: [u16; 2],
+    flagged: [u16; PRIO_MAX],
+    /// Bits: a stop on chip 1, on chip 2, an input on the other chip than its channel's, a channel at 18-64 MHz, one above.
+    seen: u8,
+    /// The store's version as the pass began.
+    ver: u32,
+}
+
+/// Positions read a tick: a zone's most, so a zone's list goes at once and one of the whole radio in a second or so with
+/// the keys served between.
+const READ: u16 = crate::chan::ZONE_CAP;
+
+const CROSS: u8 = 4;
+const CB: u8 = 8;
+const OTHER: u8 = 16;
+
+impl Feed {
+    fn new(slot: u8, full: bool) -> Feed {
+        let no = NO_WANT;
+        Feed { slot, full, mix: false, twice: false, p: 0, sum: 0, places: [no; NUISANCE], hit: 0, held: no, pri: [no; 2], flagged: [no; PRIO_MAX], seen: 0, ver: 0 }
+    }
+
+    /// The pass over the list's `n` channels and the two priority places after it, a part a tick: true once at its end.
+    #[inline(never)]
+    fn read(&mut self, app: &App, n: u16, store: &impl ChannelStore) -> bool {
+        if self.p == 0 {
+            (self.sum, self.ver, self.hit) = (n, store.chan_version(), app.scan_hit[self.slot as usize % 3].ch);
+        }
+        let (r, pri) = (relay(app), zone_cfg(app, self.slot, store).pri);
+        let chip = |f| ferrite_core::freq::band(f).1;
+        let to = (n + 2).min(self.p + READ + 2).max(self.p); // the list can get shorter meanwhile
+        for p in self.p..to {
+            let c = at(app, self.slot, p, store);
+            let num = c.as_ref().map_or(0, |c| c.num + 1);
+            self.sum = self.sum.rotate_left(5) ^ num.wrapping_mul(0x9E37);
+            let Some(c) = c else { continue };
+            let tag = (self.slot as u16) << 12 | num;
+            for &x in app.radio.skipped.iter().filter(|&&x| x & !SKIP_INPUT == tag) {
+                if let Some(e) = self.places.iter_mut().find(|e| **e == NO_WANT) {
+                    *e = p | x & SKIP_INPUT;
+                }
+            }
+            if num == self.hit && self.held == NO_WANT {
+                self.held = p;
+            }
+            if p >= n {
+                continue; // a priority channel outside the list
+            }
+            let is_stop = stop(&c, r);
+            if let Some(j) = pri.iter().position(|&x| x == Some(c.num)) {
+                self.pri[j] = p;
+            } else if c.flags & FLAG_PRIORITY != 0 && is_stop {
+                if let Some(e) = self.flagged.iter_mut().find(|e| **e == NO_WANT) {
+                    *e = p;
+                }
+            }
+            if crate::chan::rx_ok(c.rx) && !c.hf_mode_only() {
+                self.seen |= if ferrite_core::path::Sel::rx(c.rx).relay() { CB } else { OTHER };
+            }
+            if is_stop && !skips(app, self.slot, num) {
+                self.seen |= 1 << chip(c.rx);
+                if app.set.scan_tx && chip(c.cfg.tx_of(c.rx)) != chip(c.rx) {
+                    self.seen |= CROSS;
+                }
+            }
+        }
+        self.p = to;
+        to >= n + 2
+    }
+
+    /// The priority positions (SCAN-12): the zone's priority 1 and 2 (their place in the list, or its length + 0 or 1 when
+    /// outside it), then the flagged ones, [`PRIO_MAX`] in all.
+    fn priorities(&self, app: &App, n: u16, store: &impl ChannelStore) -> impl Iterator<Item = u16> {
+        let set = zone_cfg(app, self.slot, store).pri;
+        let own = [0, 1].map(|j| if set[j].is_none() { NO_WANT } else if self.pri[j] != NO_WANT { self.pri[j] } else { n + j as u16 });
+        own.into_iter().chain(self.flagged).filter(|&p| p != NO_WANT).take(PRIO_MAX)
+    }
+
+    /// SCAN-30.1: whether both receivers can share the list: stops on both bands, none needing the relay, no channel received
+    /// on one band whose input, scanned too, is on the other, and no more than [`DUAL_MAX`].
+    fn both_bands(&self, app: &App, n: u16) -> bool {
+        n <= DUAL_MAX && self.seen & (3 | CROSS) == 3 && !relay(app)
+    }
+
+    /// SCAN-14.1: the list mixes 18-64 MHz channels with ones above 64 MHz, so one side is passed (CHAN-26.3): the scan
+    /// takes the 18-64 MHz ones only with the relay energised, else skips them. Below 18 MHz is HF mode's: neither side.
+    fn split(&self) -> bool {
+        self.seen & (CB | OTHER) == CB | OTHER
+    }
 }
 
 /// Starts (or restarts, after the zone set changed) a channel scan on `slot` from its channel. Its list goes out
 /// at the next tick with room in the outbox ([`feed`]).
 pub fn start(app: &mut App, slot: u8) {
     app.radio.scan_over &= !(1 << slot);
-    app.radio.feed = Some(Feed { slot, full: true });
+    app.radio.skipped.iter_mut().filter(|x| **x >> 12 & 3 == slot as u16).for_each(|x| *x = 0);
+    app.radio.feed = Some(Feed::new(slot, true));
+}
+
+/// [`start`] by a key: which side it takes of a list mixing CB and other channels is told with it (SCAN-14.1).
+pub fn start_told(app: &mut App, slot: u8) {
+    start(app, slot);
+    app.radio.feed = app.radio.feed.map(|f| Feed { mix: true, ..f });
 }
 
 /// The list of a channel scan running on `slot` changed: sent again, the scan going on ([`feed`]).
@@ -90,25 +200,6 @@ pub(crate) fn relay(app: &App) -> bool {
     ferrite_core::path::Sel::rx(app.tuned_freq(app.active)).relay()
 }
 
-/// SCAN-14.1: whether the slot's scan list mixes 18-64 MHz channels with ones above 64 MHz, so one side is passed
-/// (CHAN-26.3): Some(true) when the scan takes the 18-64 MHz ones only (the relay energised), Some(false) when it
-/// skips them; None when nothing is passed for the relay. Below 18 MHz is HF mode's and counts for neither side.
-pub fn relay_split(app: &App, slot: u8, store: &impl ChannelStore) -> Option<bool> {
-    let (mut cb, mut other) = (false, false);
-    for p in 0..len(app, slot, store) {
-        match at(app, slot, p, store) {
-            Some(c) if crate::chan::rx_ok(c.rx) && !c.hf_mode_only() => {
-                if ferrite_core::path::Sel::rx(c.rx).relay() { cb = true } else { other = true }
-            }
-            _ => {}
-        }
-        if cb && other {
-            return Some(relay(app));
-        }
-    }
-    None
-}
-
 /// A channel scan's resume rule: its zone's own, or the radio's (SCAN-5, SCAN-24).
 pub fn resume(app: &App, slot: u8, store: &impl ChannelStore) -> u8 {
     Resume::code_over(zone_cfg(app, slot, store).resume, app.set.scan_resume)
@@ -132,88 +223,14 @@ pub fn any(app: &App, slot: u8, store: &impl ChannelStore) -> bool {
     (0..len(app, slot, store)).any(|p| at(app, slot, p, store).is_some_and(|c| stop(&c, r)))
 }
 
-/// The priority positions (SCAN-12): the zone's priority 1 and 2 (their place in the list, or `len` + 0 or 1 when
-/// outside it), then flagged channels of the list in its order, [`PRIO_MAX`] in all.
-#[inline(never)]
-fn priorities(app: &App, slot: u8, len: u16, store: &impl ChannelStore) -> [u16; PRIO_MAX] {
-    let mut out = [u16::MAX; PRIO_MAX];
-    let mut k = 0;
-    let pri = zone_cfg(app, slot, store).pri;
-    let mut zone_pos = [None; 2];
-    let mut p = 0u16;
-    let mut flagged = [u16::MAX; PRIO_MAX];
-    let mut f = 0;
-    for z in zones(app, slot) {
-        for i in 0..app.zlen(store, z) {
-            if let Some(c) = app.zat(store, z, i) {
-                if let Some(j) = pri.iter().position(|&x| x == Some(c.num)) {
-                    zone_pos[j] = Some(p);
-                } else if c.flags & FLAG_PRIORITY != 0 && stop(&c, relay(app)) && f < PRIO_MAX {
-                    flagged[f] = p;
-                    f += 1;
-                }
-            }
-            p += 1;
-        }
-    }
-    for (j, n) in pri.iter().enumerate() {
-        if n.is_some() && k < PRIO_MAX {
-            out[k] = zone_pos[j].unwrap_or(len + j as u16);
-            k += 1;
-        }
-    }
-    for &q in flagged.iter().take_while(|&&q| q != u16::MAX) {
-        if k < PRIO_MAX {
-            out[k] = q;
-            k += 1;
-        }
-    }
-    out
-}
-
-/// SCAN-30.1: whether both receivers can share this list: stops on both bands, none needing the relay, no channel received
-/// on one band whose input, scanned too, is on the other, and no more than [`DUAL_MAX`].
-fn both_bands(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> bool {
-    if n > DUAL_MAX {
-        return false; // before a flash read a channel, thousands of them
-    }
-    let chip = |f| ferrite_core::freq::band(f).1;
-    let r = relay(app);
-    let mut seen = 0u8;
-    for c in (0..n).filter_map(|p| at(app, slot, p, store)).filter(|c| stop(c, r) && !skips(app, slot, c.num + 1)) {
-        if app.set.scan_tx && chip(c.cfg.tx_of(c.rx)) != chip(c.rx) {
-            return false;
-        }
-        seen |= 1 << chip(c.rx);
-    }
-    seen == 0b11 && !r
-}
-
-/// The list's channels in order as a sum, with the priority channels outside it, and where those skipped for this scan are in
-/// it now (SCAN-11): twice for a channel listed twice (Local's, and its own zone's).
-fn order(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> (u16, [u16; NUISANCE]) {
-    let (mut sum, mut places) = (n, [NO_WANT; NUISANCE]);
-    let mut k = 0;
-    for p in 0..n + 2 {
-        let num = at(app, slot, p, store).map_or(0, |c| c.num + 1);
-        sum = sum.rotate_left(5) ^ num.wrapping_mul(0x9E37);
-        let tag = (slot as u16) << 12 | num;
-        for &x in app.radio.skipped.iter().filter(|&&x| num != 0 && x & !SKIP_INPUT == tag) {
-            if k < NUISANCE {
-                places[k] = p | x & SKIP_INPUT;
-                k += 1;
-            }
-        }
-    }
-    (sum, places)
-}
-
-/// \* on a channel scan's hit: which channel, for [`order`].
+/// \* on a channel scan's hit: which channel, for [`Feed::read`].
 pub fn skipped(app: &mut App, slot: u8, h: crate::screens::activity::ScanStop, store: &impl ChannelStore) {
     let input = app.set.scan_tx && h.ch != 0 && store.get(h.ch - 1).is_some_and(|c| c.rx != h.f);
     if let Some(x) = app.radio.skipped.iter_mut().find(|x| **x == 0).filter(|_| h.ch != 0) {
         *x = (slot as u16) << 12 | h.ch | if input { SKIP_INPUT } else { 0 };
     }
+    // a pass under way may be past it
+    app.radio.feed = app.radio.feed.map(|f| if f.slot == slot { Feed { mix: f.mix, ..Feed::new(slot, f.full) } } else { f });
 }
 
 /// Whether slot `slot`'s scan has channel `ch` (its number + 1) skipped with \*.
@@ -269,7 +286,7 @@ const LIST_MS: u32 = 1_000;
 #[inline(never)] // SBAR-23: its buffers in its own frame
 pub fn feed(app: &mut App, store: &impl ChannelStore) {
     let ver = store.chan_version();
-    if ver != app.radio.scan_ver {
+    if ver != app.radio.scan_ver && app.radio.feed.is_none() {
         // one list a second at most: Console writing a few hundred channels cost passes over the whole list for each
         if app.now.wrapping_sub(app.radio.listed_at) >= LIST_MS {
             (app.radio.scan_ver, app.radio.listed_at) = (ver, app.now);
@@ -280,20 +297,26 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         let s = app.radio.refresh.trailing_zeros() as u8;
         app.radio.refresh &= !(1 << s);
         if app.scan_mask & 1 << s != 0 && app.slot(s).on_channel() {
-            app.radio.feed = Some(Feed { slot: s, full: false });
+            app.radio.feed = Some(Feed::new(s, false));
         }
     }
-    let Some(f) = app.radio.feed else { return };
+    let Some(mut f) = app.radio.feed else { return };
     if app.out.q.len() + 8 + PRIO_MAX + NUISANCE > app.out.q.capacity() {
         return; // next tick
     }
     let n = len(app, f.slot, store);
+    let end = f.read(app, n, store);
+    let stale = end && !f.twice && (f.ver != store.chan_version() || f.hit != app.scan_hit[f.slot as usize % 3].ch);
+    if stale {
+        f = Feed { mix: f.mix, twice: true, ..Feed::new(f.slot, f.full) };
+    }
+    if !end || stale {
+        app.radio.feed = Some(f); // the rest next tick
+        return;
+    }
     app.radio.want_seen = [0; 2]; // the Radio task forgets what it was told: the same ask is a new one
     app.out.push(RadioCmd::ScanSet { slot: f.slot, len: n });
-    if f.full {
-        app.radio.skipped.iter_mut().filter(|x| **x >> 12 & 3 == f.slot as u16).for_each(|x| *x = 0);
-    }
-    let (sum, places) = order(app, f.slot, n, store);
+    let (sum, places) = (f.sum, f.places);
     let moved = core::mem::replace(&mut app.radio.list_sum[f.slot as usize % 3], sum) != sum;
     if moved && !f.full {
         // SCAN-11: the channels are in other places: the skips follow theirs
@@ -304,16 +327,19 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         // and the call it is stopped on is where its channel is
         let ch = app.scan_hit[f.slot as usize % 3].ch;
         if ch != 0 {
-            let pos = (0..n + 2).find(|&p| at(app, f.slot, p, store).is_some_and(|c| c.num + 1 == ch)).unwrap_or(NO_WANT);
+            let pos = if ch == f.hit { f.held } else { NO_WANT };
             app.out.push(RadioCmd::ScanHeldAt { slot: f.slot, pos });
         }
     }
-    for (k, pos) in priorities(app, f.slot, n, store).into_iter().enumerate().filter(|x| x.1 != u16::MAX) {
+    for (k, pos) in f.priorities(app, n, store).enumerate() {
         app.out.push(RadioCmd::ScanPrio { slot: f.slot, k: k as u8, pos });
     }
     app.out.push(RadioCmd::ScanResume { slot: f.slot, code: resume(app, f.slot, store) });
-    let dual = app.set.dual_scan && f.slot == app.active && app.scan_mask & !(1 << f.slot) == 0 && both_bands(app, f.slot, n, store);
+    let dual = app.set.dual_scan && f.slot == app.active && app.scan_mask & !(1 << f.slot) == 0 && f.both_bands(app, n);
     let paused = app.dual_pause((dual && !app.aprs_c() && !app.bcast_plays()).then_some((f.slot, app.now)));
+    if f.mix && f.split() {
+        app.show_toast(if relay(app) { b"CB channels only" } else { b"CB channels skipped" }, b"", false);
+    }
     if f.full && dual && !app.toast_up() {
         // SCAN-30.5: what it costs, or why it is an ordinary scan
         if app.aprs_c() {
@@ -550,13 +576,18 @@ mod tests {
         let store = Table { zones: &[b"Mix"], channels: &mixed };
         let mut app = app();
         app.set_channel(0, 0, 0, &store);
-        assert_eq!(relay_split(&app, 0, &store), Some(true), "on CB: CB only");
+        let split = |app: &App, store: &Table| {
+            let mut f = Feed::new(0, true);
+            assert!(f.read(app, len(app, 0, store), store));
+            f.split().then(|| relay(app))
+        };
+        assert_eq!(split(&app, &store), Some(true), "on CB: CB only");
         app.set_channel(0, 0, 1, &store);
-        assert_eq!(relay_split(&app, 0, &store), Some(false), "on PMR: CB skipped");
+        assert_eq!(split(&app, &store), Some(false), "on PMR: CB skipped");
         let plain = [channel(1, 0, mhz(7) + 10_000, "40 m", DEFAULT_CFG), channel(2, 0, mhz(446) + 625, "PMR 1", DEFAULT_CFG)];
         let store = Table { zones: &[b"Plain"], channels: &plain };
         app.set_channel(0, 0, 1, &store);
-        assert_eq!(relay_split(&app, 0, &store), None, "below 18 MHz is neither side");
+        assert_eq!(split(&app, &store), None, "below 18 MHz is neither side");
     }
 
     /// CHAN-37 (decision 506): with no zones, a slot on the implicit zone scans every channel.

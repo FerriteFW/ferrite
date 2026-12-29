@@ -171,6 +171,10 @@ pub struct At {
     pub num: u16,
 }
 
+/// Cursors for the zones with no list: a scan asks for a channel on each band ahead of where it is while the screen shows
+/// the one it is on, and one cursor went back and forth between them, a record read a step.
+pub(crate) const CURSORS: usize = 3;
+
 impl At {
     pub const NONE: At = At { key: FREE, i: 0, num: 0 };
 }
@@ -246,8 +250,6 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if i >= len {
             return None;
         }
-        let cur = if key == ALL { &self.at_all } else { &self.at_zone };
-        let c = cur.get();
         // (index, number) to walk from, the nearest to `i`: index -1 before number 0, `len` after the last number,
         // or the cursor
         let dist = |p: (i32, i32)| (p.0 - i as i32).unsigned_abs();
@@ -255,6 +257,21 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if dist((len as i32, 0)) < dist(from) {
             from = (len as i32, MAX_CHANNELS as i32);
         }
+        // the nearest cursor on this key; one far off stays where it is, and the oldest makes room
+        let z = &self.at_zone;
+        let far = |c: &Cell<At>| if c.get().key == key { dist((c.get().i as i32, 0)) } else { u32::MAX };
+        let k = (0..CURSORS).min_by_key(|&k| far(&z[k])).unwrap_or(0);
+        let c = if key == ALL { self.at_all.get() } else { z[k].get() };
+        let cur = if key == ALL {
+            &self.at_all
+        } else if far(&z[k]) > 32 {
+            for j in (1..CURSORS).rev() {
+                z[j].set(z[j - 1].get());
+            }
+            &z[0]
+        } else {
+            &z[k]
+        };
         if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) < dist(from) {
             from = (c.i as i32, c.num as i32);
         }
@@ -321,7 +338,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// the slot lists and the cursors follow.
     pub(crate) fn note(&self, num: u16, old: ZoneId, new: ZoneId) {
         self.at_all.set(At::NONE);
-        self.at_zone.set(At::NONE);
+        self.at_zone.iter().for_each(|c| c.set(At::NONE));
         self.cver.set(self.cver.get().wrapping_add(1));
         if old == new {
             return;

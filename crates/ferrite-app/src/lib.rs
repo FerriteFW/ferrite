@@ -286,6 +286,8 @@ pub(crate) struct SetUndo {
 #[derive(Clone, Copy)]
 struct ChUndo {
     num: u16,
+    /// Its number now, when the editor renumbered it: what the slot must still be on for the undo.
+    now: u16,
     /// The end tone and tail byte (decision 86).
     tones: u8,
     zone: ZoneId,
@@ -577,8 +579,9 @@ pub struct App {
     /// Slots turned off (\* \* on home, HOME-15.1): not received or watched, a bit per slot. Never with a mute bit.
     /// RAM only, as the mute.
     pub(crate) off: u8,
-    /// HOME-15.1: when \* last muted a slot (`now` as u16, low bit set; 0 none): a second \* within
-    /// a second (`STAR_OFF_MS` in home.rs) turns it off instead of unmuting.
+    /// HOME-15.1: when \* last muted a slot (`now` as u16), its three low bits the slots \* muted since (0 none): a second
+    /// \* on one of them within a second (`STAR_OFF_MS` in home.rs) turns it off instead of unmuting. The tick clears it after
+    /// that, before the 16-bit time comes round again.
     pub(crate) star_at: u16,
     out: Outbox,
     /// The channel write for the store's owner ([`App::pop_write`]): one, as every input makes at most one and
@@ -1305,9 +1308,10 @@ impl App {
     }
 
     /// The alert screen over any screen (WX-4), except while the crossband repeater runs: then a banner, and the
-    /// screen once the repeater stops; the repeater keeps running (XB-19).
+    /// screen once the repeater stops; the repeater keeps running (XB-19). While you transmit likewise: the Transmit
+    /// screen stays, with its timeout (TX-30), and the alert takes the screen after the unkey (INBOX-12).
     fn open_alert(&mut self) {
-        if screens::xb::running(self) {
+        if screens::xb::running(self) || self.radio.keyed.is_some() {
             self.alert |= ALERT_WAIT;
             let event = self.alert_info.event;
             let room = ferrite_ui::widgets::toast_room(b"ALERT", true); // the event cut on purpose, as in notify
@@ -1816,7 +1820,10 @@ impl App {
             self.open_alert();
         }
         self.card_tick(); // APRS-6.6
-        if self.undo.is_some_and(|u| after(now, u.until)) {
+        if self.star_at != 0 && (now as u16).wrapping_sub(self.star_at & !7) as u32 >= screens::home::STAR_OFF_MS {
+            self.star_at = 0;
+        }
+        if self.undo.is_some_and(|u| after(now, u.until)) || self.undo_stale() {
             self.undo = None;
         }
         if self.set_undo.is_some_and(|u| after(now, u.until)) {
@@ -2681,9 +2688,9 @@ impl App {
     /// of a run keeps it, every change restarts the 5 s.
     pub(crate) fn keep_undo(&mut self) {
         let a = self.active;
-        if self.undo.is_none() {
+        if self.undo.is_none() || self.undo_stale() {
             let s = &self.slots[a as usize];
-            let ch = s.ch.filter(|_| s.on_channel()).map(|c| ChUndo { num: c.num, tones: c.tones, zone: c.zone, flags: c.flags, rx: c.rx });
+            let ch = s.ch.filter(|_| s.on_channel()).map(|c| ChUndo { num: c.num, now: c.num, tones: c.tones, zone: c.zone, flags: c.flags, rx: c.rx });
             self.undo = Some(Undo { slot: a, cfg: *s.cfg(), ch, home: self.set.home_ch, watch: self.watch, bsave: self.bsave, until: 0 });
         }
         if let Some(u) = &mut self.undo {
@@ -2766,6 +2773,15 @@ impl App {
         }
     }
 
+    /// EDIT-4: an undo kept for another slot, or for a channel the slot has left since (the knob, a recall): putting it
+    /// back would save the channel there now over the one that was changed.
+    fn undo_stale(&self) -> bool {
+        self.undo.is_some_and(|u| {
+            let s = &self.slots[u.slot as usize];
+            u.slot != self.active || s.ch.filter(|_| s.on_channel()).map(|c| c.num) != u.ch.map(|c| c.now)
+        })
+    }
+
     pub(crate) fn do_undo(&mut self) {
         if let Some(u) = self.set_undo.take() {
             screens::groups::undo_setting(self, &u);
@@ -2774,8 +2790,16 @@ impl App {
         self.undo_slot();
     }
 
+    /// EDIT-5: the editor renumbered the slot's channel: the undo is still for it.
+    pub(crate) fn undo_follows(&mut self, num: u16) {
+        if let Some(c) = self.undo.as_mut().and_then(|u| u.ch.as_mut()) {
+            c.now = num;
+        }
+    }
+
     fn undo_slot(&mut self) {
-        if let Some(u) = self.undo.take() {
+        let stale = self.undo_stale();
+        if let Some(u) = self.undo.take().filter(|_| !stale) {
             let s = &mut self.slots[u.slot as usize];
             match u.ch {
                 Some(old) if s.on_channel() => {

@@ -27,19 +27,43 @@ pub struct Log {
     pub filter: u8,
     /// The detail of the selected event (C2).
     pub detail: bool,
+    /// The newest event's place in the log's count when `cur` was set ([`Log::follow`]; 0 not known yet).
+    pub(crate) at: u16,
 }
 
-crate::screens::shared::mix_fields!(Log { cur, filter, detail });
+crate::screens::shared::mix_fields!(Log { cur, filter, detail, at });
 
 impl Log {
     pub fn new() -> Self {
-        Log { cur: Cursor::default(), filter: 0, detail: false }
+        Log { cur: Cursor::default(), filter: 0, detail: false, at: 0 }
     }
 
     /// DEC-22: Pages, the log on its POCSAG filter.
     pub fn pages() -> Self {
         let i = Src::ALL.iter().position(|&s| s == Src::Pocsag).unwrap_or(0);
         Log { filter: i as u8 + 1, ..Log::new() }
+    }
+
+    /// The same event as before, others having come in above it (the list is newest first, so each moves the rest
+    /// down): an open page stays on its event, and Go tunes the one shown (INBOX-10). A list on its newest stays there.
+    #[inline(never)]
+    fn follow(self, store: &impl ChannelStore) -> Self {
+        let d = store.data();
+        let Some(top) = d.event_seq(0).map(|s| (s as u16).wrapping_add(1)) else { return self };
+        let came = top.wrapping_sub(self.at);
+        let mut s = Log { at: top, ..self };
+        let n = d.events();
+        if self.at == 0 || came == 0 || came >= n {
+            return s;
+        }
+        let k = keep(store, self.src());
+        let sel = self.cur.sel.saturating_add(came);
+        if !self.detail && !(came..sel).any(&k) {
+            s.cur = Cursor::first(n, &k);
+        } else {
+            s.cur = Cursor { sel, top: self.cur.top + if self.cur.top > 0 { came } else { 0 } }.shown(n, ROWS2, &k);
+        }
+        s
     }
 
     fn src(self) -> Option<Src> {
@@ -77,8 +101,9 @@ impl View for Log {
         b.set(if self.detail { b"Event" } else { b"Events" }); // SBAR-5: 8 characters at most
     }
 
-    fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
+    fn key(mut self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         use Press::*;
+        self = self.follow(store); // events since the last draw
         let d = store.data();
         let n = d.events();
         let k = keep(store, self.src());
@@ -110,7 +135,8 @@ impl View for Log {
         }
     }
 
-    fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
+    fn knob(mut self, app: &mut App, d: i32, store: &impl ChannelStore) {
+        self = self.follow(store);
         let n = store.data().events();
         let cur = self.cur.step(d, n, ROWS2, &keep(store, self.src()));
         if self.detail && cur.sel != self.cur.sel {
@@ -122,7 +148,12 @@ impl View for Log {
         app.screen = Screen::Log(Log { cur, ..self });
     }
 
-    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+    fn render(mut self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+        let was = self;
+        self = self.follow(cx.store);
+        if self != was {
+            app.screen = Screen::Log(self);
+        }
         layout::render(self, app, lcd, cx);
     }
 

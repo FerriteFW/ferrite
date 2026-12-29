@@ -1191,6 +1191,7 @@ mod tonehint;
 /// Quick mute (HOME-15).
 mod mute;
 mod slot_off;
+mod fish_1;
 /// The quick menu on hold \* (HOME-17).
 mod qmenu;
 /// The UI readback (LINK-19).

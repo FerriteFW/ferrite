@@ -145,6 +145,7 @@ pub(crate) fn edit(app: &mut App, f: &mut dyn FnMut(&mut Channel)) {
     }
     let s = &mut app.slots[a as usize];
     (s.ch, s.zone) = (Some(c), c.zone);
+    app.undo_follows(c.num);
     if c.rx != old.rx {
         app.send_slot(a);
     }

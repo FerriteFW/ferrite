@@ -157,7 +157,7 @@ impl R {
         format!("{} {}{mode}", ferrite_app::uistate::id(self.app.screen()), self.app.screen().name())
     }
 
-    /// Every record stored, each as a line, what a message would be sent to, and where slot A is.
+    /// Every record stored, each as a line, what a message would be sent to, and where slots A and B are.
     fn world(&self) -> Vec<String> {
         let d = &self.st;
         let mut v = Vec::new();
@@ -172,10 +172,13 @@ impl R {
             v.push(format!("writing to {}", s(to.as_bytes())));
         }
         // (with the channel or the event it is of)
-        let f = self.app.slot(0).freq();
-        let c = PLACES.iter().zip(1..).find(|x| channel_rx(10 * x.1) == f).map(|x| x.0.to_string());
-        let e = (1..7).map(event).find(|e| e.freq == f).map(|e| s(e.text.as_bytes()));
-        v.push(format!("slot A on {f} {}", c.or(e).unwrap_or_default()));
+        // (B too: the RM-08's EXIT on home, pressed as each page is opened, makes it the active one)
+        for (slot, name) in [(0, "A"), (1, "B")] {
+            let f = self.app.slot(slot).freq();
+            let c = PLACES.iter().zip(1..).find(|x| channel_rx(10 * x.1) == f).map(|x| x.0.to_string());
+            let e = (1..7).map(event).find(|e| e.freq == f).map(|e| s(e.text.as_bytes()));
+            v.push(format!("slot {name} on {f} {}", c.or(e).unwrap_or_default()));
+        }
         v
     }
 }

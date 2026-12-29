@@ -879,14 +879,15 @@ impl App {
         if lv.scanning { lv.freq } else { self.tuned_freq(s) }
     }
 
-    /// The slot's state word and colour on a card: TX (a data key-up, HOME-18), Off (turned off with \*, HOME-15.1),
+    /// The slot's state word and colour on a card: TX (keyed, HOME-18), Off (turned off with \*, HOME-15.1),
     /// Muted or RX muted (quick mute; drawn as "Muted" with the RX tag, HOME-15.3), RX, relay, off (not watched),
     /// heard (a tone hint), scanning, idle; on a broadcast slot WFM (playing), muted (a slot heard has the speaker) or off, and "WFM on B" on
     /// another slot in the band (BCR-22, BCR-27); "Watch off: relay" while broadcast plays (BCR-15).
     pub(crate) fn state(&self, s: u8, live: &LiveAll) -> (&'static str, u16) {
         let lv = &live.slots[s as usize];
-        // HOME-18: a data key-up (APRS, KISS) has no Transmit screen; the card shows it
-        if live.tx.keyed && live.tx.slot == s && self.radio.keyed.is_none() {
+        // HOME-18: a data key-up (APRS, KISS) has no Transmit screen, and hold BACK leaves a voice one's with PTT still
+        // held (TX-22): the card shows it
+        if live.tx.keyed && live.tx.slot == s {
             return ("TX", RED);
         }
         // HOME-15.1: a slot turned off with \* says so whatever else (its card is the powered-down one)

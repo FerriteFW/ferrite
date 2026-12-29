@@ -190,6 +190,34 @@ fn hold_back_while_keyed_ends_its_dtmf() {
     assert_eq!((last, t.app.screen(), t.app.radio.keyed), (Some(false), Screen::Home, Some(0)), "{c:?}");
 }
 
+/// HOME-18, TX-22: home after hold BACK, PTT still held: the keyed slot's card says TX with its red border until the
+/// unkey, in every layout (only a data key-up said it, so home looked idle with the red LED on).
+#[test]
+fn home_shows_a_voice_transmission_left_with_hold_back() {
+    let dev = Device { tx_built: true, battery_pct: 80, ..Default::default() };
+    let draw = |t: &mut T, fb: &mut FrameBuffer| t.app.render(fb, &t.live, &dev, &store());
+    for layout in 0..3 {
+        let mut t = radio();
+        t.app.set.layout = layout;
+        let mut fb = FrameBuffer::new();
+        let red = |fb: &FrameBuffer| fb.px.iter().filter(|&&p| p == ferrite_ui::gfx::RED).count();
+        draw(&mut t, &mut fb);
+        let idle = red(&fb);
+        down(&mut t, Key::Ptt(PTT_A));
+        (t.live.tx.keyed, t.live.tx.slot) = (true, 0);
+        t.hold(Key::Exit);
+        draw(&mut t, &mut fb);
+        assert_eq!((t.app.screen(), t.app.radio.keyed), (Screen::Home, Some(0)), "layout {layout}");
+        assert_eq!(t.app.state(0, &t.live), ("TX", ferrite_ui::gfx::RED), "layout {layout}");
+        assert_ne!(t.app.state(1, &t.live).0, "TX", "only the keyed slot");
+        assert!(red(&fb) > idle, "layout {layout}: red on home");
+        up(&mut t, Key::Ptt(PTT_A));
+        t.live.tx.keyed = false;
+        draw(&mut t, &mut fb);
+        assert_ne!(t.app.state(0, &t.live).0, "TX", "layout {layout}: gone at the unkey");
+    }
+}
+
 /// KEY-5, HF-23: hold BACK while keyed in HF mode leaves the mode: unkeyed before it stops, not a carrier left up on
 /// a receiver being switched away.
 #[test]

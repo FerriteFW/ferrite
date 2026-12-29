@@ -138,6 +138,8 @@ SECTIONS
     /* The tone hint (TSRCH-12, -13): the Radio task's step for it and the heard-tone decode, at most once a
      * receive tick, never from an interrupt. */
     *(.text.*8tonehint*);
+    /* DISP-15.10: the wrong tone's wake count, once a snapshot per slot, never from an interrupt. */
+    *(.text.*8wakehush*);
     /* The GPS task and its NMEA parser (thread mode, below every interrupt): the UART interrupt (fast) fills a ring,
      * and NMEA at 9600 bd is under 1 KB/s, far from what parsing from the slow flash can do. With it the power
      * manager (GPS-26 to GPS-33) and the GGA copy for the terminal's `gps` (TERM-30). */

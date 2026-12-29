@@ -219,7 +219,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// Channel `num`'s record, if it holds a channel under `key` (a zone, no zone, or [`ALL`]).
     pub(crate) fn member(&self, key: ZoneId, num: u16) -> Option<[u8; CH_LEN]> {
-        if key != ALL || self.sparse() {
+        // most of the records are this key's: the look would be a second read of nearly each
+        let most = key == NO_ZONE && self.loose.get() > MAX_CHANNELS / 2;
+        if key != ALL && !most || self.sparse() {
             let [lo, sq] = self.peek(num);
             if sq == 0xFF || key != ALL && lo != key as u8 {
                 return None;
@@ -283,7 +285,8 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             z[0].set(c);
             &z[0]
         };
-        if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) < dist(from) {
+        if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) <= dist(from) {
+            // (a tie is the cursor's: a list's last channel was as near its end, and that a walk from the last record)
             from = (c.i as i32, c.num as i32);
         }
         if from.0 == i as i32 {
@@ -414,8 +417,14 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     #[inline(never)]
     pub(crate) fn build(&self, k: usize, z: ZoneId) {
         let mut l = Members::empty(z);
-        if self.ok() {
+        // no pass for more loose channels than a list holds, and none past a zone's last channel
+        let n = if z == NO_ZONE { self.loose.get() } else { self.counts.get(z) };
+        l.over = z == NO_ZONE && n > ZONE_CAP;
+        if self.ok() && !l.over {
             for num in 0..MAX_CHANNELS {
+                if l.n == n {
+                    break;
+                }
                 if self.member(z, num).is_some() {
                     l.insert(num);
                 }

@@ -215,7 +215,9 @@ fn ram_is_small() {
     // time, and whose dual scan has the watch paused, each slot's added zones, the watch mask sent, a preset scan's range and when
     // the list went last: 88 with padding. A scan's list read a part a tick, what it came to so far: 48. Scans started and not
     // reported yet, and each slot's hit count: 8 with padding.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The zones page on a full radio: Nearby's four channels and where they were found (20 more), a zone's preview (16)
+    // and where the Nearby view was found (8), kept so that a readback doesn't read every channel again: 48 with padding.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

@@ -172,6 +172,12 @@ impl Channel {
     }
 }
 
+/// Every channel number from `from` on, up or down, wrapping ([`ChannelStore::free_num`]).
+pub fn free_nums(from: u16, d: i32) -> impl Iterator<Item = u16> {
+    let step = if d < 0 { MAX_CHANNELS - 1 } else { 1 };
+    core::iter::successors(Some(from % MAX_CHANNELS), move |n| Some((n + step) % MAX_CHANNELS)).take(MAX_CHANNELS as usize)
+}
+
 /// Where channels come from. Zone order is channel number (CHAN-10).
 pub trait ChannelStore {
     /// LINK-41.1: a link's `WRITE_MANY` record straight into the store's own queue (several a pass, so same-sector
@@ -240,9 +246,9 @@ pub trait ChannelStore {
         self.by_num(num).map(|(c, _)| c)
     }
 
-    /// The first unused number from `from` on, wrapping (save as channel), if any is free.
-    fn free_num(&self, from: u16) -> Option<u16> {
-        (0..MAX_CHANNELS).map(|k| (from + k) % MAX_CHANNELS).find(|&n| self.by_num(n).is_none())
+    /// The first unused number from `from` on, up (`d` > 0) or down, wrapping (save as channel), if any is free.
+    fn free_num(&self, from: u16, d: i32) -> Option<u16> {
+        free_nums(from, d).find(|&n| self.by_num(n).is_none())
     }
 
     /// The i-th stored channel in number order, zoned or not: the browser's "All" view (CHAN-14). The default

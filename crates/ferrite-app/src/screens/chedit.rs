@@ -179,7 +179,8 @@ fn apply(e: ChEdit, app: &mut App, store: &impl ChannelStore, f: ChField, op: Op
 fn place(app: &mut App, store: &impl ChannelStore) {
     let a = app.active as usize;
     if let Some(c) = app.slots[a].ch {
-        let pos = (0..store.zone_len(c.zone)).filter_map(|i| store.zone_at(c.zone, i)).filter(|o| o.num < c.num).count();
+        store.slot_zones(app.slots.each_ref().map(|s| s.zone)); // the new zone's list first, which answers this too
+        let pos = (0..store.zone_len(c.zone)).filter_map(|i| store.zone_at(c.zone, i)).take_while(|o| o.num < c.num).count();
         app.slots[a].pos = pos as u16;
     }
 }

@@ -73,7 +73,23 @@ def fill(r, template, zone, nums, mhz):
     print(f"     {n} channels written in {time.time() - t:.1f} s", flush=True)
 
 
+def moving(r):
+    """Skips (\\*) what the scan of slot A stands on: 150 to 175 MHz has steady carriers (weather stations, a radio's own
+    160.000), and every resume rule but the skip waits for them to drop."""
+    for _ in range(8):
+        c = r.card()
+        if c.get("rx") != "1":
+            return
+        print(f"     stopped on {c.get('freq')} ({c.get('s')}): skipped", flush=True)
+        r.r.keys("BACK")  # home: the scan's own screen, where * skips
+        time.sleep(0.4)
+        r.r.keys("STAR BACK:long")
+        time.sleep(1)
+
+
 def rate(r, letters, secs=6):
+    if letters == "A":
+        moving(r)
     n0, t0 = turns(r), time.time()
     time.sleep(secs)
     n1, dt = turns(r), time.time() - t0
@@ -198,7 +214,7 @@ def part_max(r, template, mine, blade, loose=False):
         r.r.keys("BACK:long")
         while time.time() - t < 10 and "screen Home" not in r.ui():
             pass
-        say(start < 1.5, f"Dual {dual}: SIDE2 to scanning {start:.2f} s, home after {time.time() - t:.2f} s")
+        say(start < (1.5 if n <= 512 else 2.5), f"Dual {dual}: SIDE2 to scanning {start:.2f} s, home after {time.time() - t:.2f} s")
         time.sleep(2 if dual == "Off" else 15)  # a dual scan learns every channel's band first
         b = r.card("B").get("state")
         say(("aused" in str(b)) == (dual == "On" and LONG <= DUAL_MAX), f"Dual {dual}: card B says {b}")

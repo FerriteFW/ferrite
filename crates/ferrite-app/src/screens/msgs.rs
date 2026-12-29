@@ -1330,14 +1330,15 @@ impl View for Compose {
                 }
                 s.key = 0;
             }
+            // (`quick` was the address book's row on the recipient: the quick messages start at the first, TEXT-6)
             (Key::Down | Key::Up, Short) if !s.quick_edit_on() => {
                 s.field ^= 1;
-                (s.key, s.tail) = (0, 0);
+                (s.key, s.tail, s.quick) = (0, 0, 0);
                 s.case = if s.field == 0 { 1 } else { 0 };
             }
             (Key::Menu, Short) if to => {
                 s.field = 1;
-                (s.key, s.tail) = (0, 0);
+                (s.key, s.tail, s.quick) = (0, 0, 0);
                 s.case = 0;
             }
             // APRS-50: the comment as typed is kept, an empty one is none; APRS-57: the reply as typed, an empty

@@ -92,7 +92,7 @@ impl Aprs {
     /// station shown is the one picked, not whichever is at its old place now. One no longer listed (dropped
     /// for a new one) leaves the place as it was.
     #[inline(never)]
-    fn follow(self, d: &dyn Data) -> Aprs {
+    pub(crate) fn follow(self, d: &dyn Data) -> Aprs {
         let key = |i: u16| d.station_ram(i).map(|s| call_key(s.call.as_bytes()));
         if self.call == 0 {
             return Aprs { call: key(self.cur.sel).unwrap_or(0), ..self };

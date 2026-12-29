@@ -276,6 +276,9 @@ pub(crate) enum Sel {
 /// Runs `s` on the screen the options page came from (already back on it).
 pub(crate) fn sel(app: &mut App, s: Sel, store: &impl ChannelStore) {
     let d = store.data();
+    if let Screen::Aprs(a) = app.screen {
+        app.screen = Screen::Aprs(a.follow(d)); // APRS-3.1: one heard meanwhile moved the list under the options
+    }
     let call = match app.screen {
         Screen::Aprs(a) if a.station => d.station(a.cur.sel).map(|st| st.call),
         Screen::Contacts(c) => d.contact(c.cur.sel).map(|c| c.call),

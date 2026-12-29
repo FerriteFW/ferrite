@@ -920,7 +920,7 @@ impl App {
     fn resend(&mut self) {
         self.out.lost = false;
         self.radio.feed = None;
-        // a mode's start or stop may be what was lost: stopped here, and [`App::reconcile_mode`] starts what the screen shows
+        // a mode's start or stop may be what was lost: stopped here, and what the screen shows started last
         self.stop_mode();
         if core::mem::take(&mut self.radio.fm_on) {
             self.out.push(RadioCmd::Broadcast(ferrite_core::msg::BroadcastCmd::Off));
@@ -941,6 +941,7 @@ impl App {
             }
             self.out.sync(slot);
         }
+        self.reconcile_mode();
     }
 
     /// Step `step` of slot `slot`'s whole sync ([`App::pop_cmd`]): its retune, then its settings, then its end tone,

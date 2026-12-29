@@ -189,7 +189,7 @@ impl Radio {
         self.watcher.quiet(empty);
         let c = Cfg { set: self.set, active: 0, freq: self.freq, prio: self.prio_slots, steps: self.scans[0].running() as u8, first: true, ..Cfg::default() };
         let out = self.watcher.turn(now, &c, sq, heard, false);
-        let ask = [self.cs.want(&self.scans), self.cs.want_too(&self.scans)];
+        let ask = self.cs.wants(&self.scans);
         // the chips and the path
         let was = self.hop.chip().and_then(|n| self.tuned[n as usize]).map(|t| t.0);
         let path = self.hop.next(now, &out, 0);
@@ -278,9 +278,10 @@ fn a_zone_on_both_bands_is_walked_faster() {
         for r in [&mut off, &mut on] {
             r.cs.cache.clear();
         }
-        let (w, t) = (on.cs.want(&on.scans), on.cs.want_too(&on.scans));
+        let [w, t] = on.cs.wants(&on.scans);
+        assert_eq!(w, on.cs.want(&on.scans));
         assert!(w.is_some() && t.is_some() && t != w, "{w:?} {t:?}");
-        assert!(off.cs.want(&off.scans).is_some() && off.cs.want_too(&off.scans).is_none());
+        assert!(matches!(off.cs.wants(&off.scans), [Some(_), None]));
         let round = (v.max(u) as u32 * 2_000 / b.max(1)) * 3 / 2;
         let from = on.now - round;
         let seen: BTreeSet<Freq10> = on.tunes.iter().filter(|t| t.0 >= from).map(|t| t.2).collect();

@@ -315,21 +315,24 @@ impl ChanScans {
         Some(Lend { chip, tune: at.map(|f| (f, look)) })
     }
 
-    /// The `k`th stop ahead of the lead or the mate on its own chip.
-    fn ahead(&self, i: usize, up: bool, from: u16, chip: u8, k: u16) -> Option<u16> {
-        let n = self.spans[i].len as u32;
-        let mut p = from as u32;
-        let mut k = k;
+    /// The next stops ahead of the lead or the mate on its own chip, into every second place of `out`: in one pass, a
+    /// long list with few stops on one band being walked once a tick, not once a stop.
+    fn ahead(&self, i: usize, up: bool, from: u16, chip: u8, out: &mut [Option<u16>]) {
+        let n = self.spans[i].len;
+        let mut out = out.iter_mut().step_by(2);
+        let mut p = from;
         for _ in 1..n {
-            p = if up { p + 1 } else { p + n - 1 } % n;
-            if self.dual.chip(p as u16) == Some(chip) {
-                if k == 0 {
-                    return Some(p as u16);
-                }
-                k -= 1;
+            p = match up {
+                true if p + 1 >= n => 0,
+                true => p + 1,
+                false if p == 0 => n - 1,
+                false => p - 1,
+            };
+            if self.dual.chip(p) == Some(chip) {
+                let Some(x) = out.next() else { return };
+                *x = Some(p);
             }
         }
-        None
     }
 
     /// The positions a dual scan wants in the cache, soonest first: where the two are, the priority channels, then the
@@ -342,17 +345,15 @@ impl ChanScans {
             *x = self.spans[i].prio(j as u8);
         }
         let mate = self.dual.mate.filter(|_| self.dual_live(i));
-        let far = &mut k[2 + PRIO_MAX..];
         let n = self.spans[i].len as u32;
         if let Some(w) = mate {
             let m = w.pos / (1 + self.tx as u16);
             k[1] = Some(m);
-            for j in 0..EACH {
-                k[2 + PRIO_MAX + 2 * j as usize] = self.ahead(i, s.up, here, self.dual.lead, j);
-                k[3 + PRIO_MAX + 2 * j as usize] = self.ahead(i, s.up, m, self.dual.lead ^ 1, j);
-            }
+            let far = &mut k[2 + PRIO_MAX..];
+            self.ahead(i, s.up, here, self.dual.lead, far);
+            self.ahead(i, s.up, m, self.dual.lead ^ 1, &mut far[1..]);
         } else {
-            for (d, x) in (1..=(AHEAD as u32).min(n.saturating_sub(1))).zip(far) {
+            for (d, x) in (1..=(AHEAD as u32).min(n.saturating_sub(1))).zip(&mut k[2 + PRIO_MAX..]) {
                 *x = Some((if s.up { here as u32 + d } else { here as u32 + n - d % n } % n) as u16);
             }
         }
@@ -379,13 +380,13 @@ impl ChanScans {
         Some(soon.or_else(learn).map(|p| (i as u8, p)))
     }
 
-    /// SCAN-30: the next position after [`ChanScans::want`]'s that the dual scan wants soon: asked for with it, or a list
-    /// longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125).
-    pub fn want_too(&self, scans: &[Scan; 3]) -> Option<(u8, u16)> {
-        let i = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i))?;
-        let (span, first) = (&self.spans[i], self.want(scans)?.1);
-        let next = self.wanted(i, &scans[i]).into_iter().flatten().find(|&p| p != first && span.valid(p) && self.cache.get(i as u8, p).is_none());
-        next.map(|p| (i as u8, p))
+    /// SCAN-30: [`ChanScans::want`], and while both chips walk the next position after it wanted soon: asked for with it,
+    /// or a list longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125).
+    pub fn wants(&self, scans: &[Scan; 3]) -> [Option<(u8, u16)>; 2] {
+        let Some(i) = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i)) else { return [self.want(scans), None] };
+        let mut missing = self.wanted(i, &scans[i]).into_iter().flatten().filter(|&p| self.spans[i].valid(p) && self.cache.get(i as u8, p).is_none()).map(|p| (i as u8, p));
+        let first = missing.next();
+        [first, missing.find(|&w| Some(w) != first)]
     }
 
     /// What of the dual scan's slot stays in the cache, over [`ChanScans::keeps`]: with two walking, one that waits for

@@ -513,13 +513,15 @@ pub struct LiveAll {
     /// position, 0 for none (so the default is none); the UI answers with [`RadioCmd::ScanEntry`]. Read it with
     /// [`LiveAll::wanted`].
     pub want: u16,
+    /// SCAN-30: the one after it, for a dual scan, whose two chips use up more than one answer a snapshot.
+    pub want_too: u16,
 }
 
 impl PartialEq for LiveAll {
     /// Field by field, as derived, in one place: 730 B of code each time it was inlined.
     #[inline(never)]
     fn eq(&self, o: &LiveAll) -> bool {
-        let LiveAll { slots, rx_asleep, chips, tx, dropped, hushed, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want } = self;
+        let LiveAll { slots, rx_asleep, chips, tx, dropped, hushed, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want, want_too } = self;
         *slots == o.slots
             && *rx_asleep == o.rx_asleep
             && *chips == o.chips
@@ -532,6 +534,7 @@ impl PartialEq for LiveAll {
             && *relay_held == o.relay_held
             && *bcast_heard == o.bcast_heard
             && *want == o.want
+            && *want_too == o.want_too
     }
 }
 
@@ -1115,11 +1118,24 @@ impl LiveAll {
 
     /// The (slot, position) a channel scan asks for, if any ([`LiveAll::want`]).
     pub fn wanted(&self) -> Option<(u8, u16)> {
-        self.want.checked_sub(1).map(|w| ((w >> 12) as u8, w & crate::scan::POS_MAX))
+        Self::ask(self.want)
+    }
+
+    /// The one after it ([`LiveAll::want_too`]).
+    pub fn wanted_too(&self) -> Option<(u8, u16)> {
+        Self::ask(self.want_too)
+    }
+
+    fn ask(w: u16) -> Option<(u8, u16)> {
+        w.checked_sub(1).map(|w| ((w >> 12) as u8, w & crate::scan::POS_MAX))
     }
 
     pub fn set_want(&mut self, w: Option<(u8, u16)>) {
-        self.want = w.map_or(0, |(slot, pos)| 1 + ((slot as u16 % 3) << 12 | pos & crate::scan::POS_MAX));
+        self.set_wants([w, None]);
+    }
+
+    pub fn set_wants(&mut self, w: [Option<(u8, u16)>; 2]) {
+        [self.want, self.want_too] = w.map(|w| w.map_or(0, |(slot, pos)| 1 + ((slot as u16 % 3) << 12 | pos & crate::scan::POS_MAX)));
     }
 
     /// One slot as the single-receiver [`Live`].
@@ -1475,8 +1491,10 @@ mod tests {
         assert_eq!(l.wanted(), Some((2, 4095)));
         l.set_want(Some((1, 41)));
         assert_eq!((l.want, l.wanted()), (1 + 4096 + 41, Some((1, 41))));
+        l.set_wants([Some((0, 7)), Some((0, 9))]);
+        assert_eq!((l.wanted(), l.wanted_too()), (Some((0, 7)), Some((0, 9))));
         l.set_want(None);
-        assert_eq!((l.want, l.wanted()), (0, None));
+        assert_eq!((l.want, l.wanted(), l.wanted_too()), (0, None, None));
     }
 
     #[test]

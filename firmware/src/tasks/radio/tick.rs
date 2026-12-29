@@ -527,7 +527,7 @@ impl Radio {
         // 2a. The tone hint (TSRCH-12, TSRCH-15): on the chip listening, for the slot the watch holds for audio.
         self.hint_tick(now, listening, &sq, &toned, out.audio);
         // The channel the channel scans need next, for the UI to answer (LiveAll::want).
-        self.live.set_want(self.chans.want(&self.scans));
+        self.live.set_wants([self.chans.want(&self.scans), self.chans.want_too(&self.scans)]);
         Turn { listening, sq, toned, rise, out }
     }
 

@@ -379,6 +379,15 @@ impl ChanScans {
         Some(soon.or_else(learn).map(|p| (i as u8, p)))
     }
 
+    /// SCAN-30: the next position after [`ChanScans::want`]'s that the dual scan wants soon: asked for with it, or a list
+    /// longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125).
+    pub fn want_too(&self, scans: &[Scan; 3]) -> Option<(u8, u16)> {
+        let i = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i))?;
+        let (span, first) = (&self.spans[i], self.want(scans)?.1);
+        let next = self.wanted(i, &scans[i]).into_iter().flatten().find(|&p| p != first && span.valid(p) && self.cache.get(i as u8, p).is_none());
+        next.map(|p| (i as u8, p))
+    }
+
     /// What of the dual scan's slot stays in the cache, over [`ChanScans::keeps`]: with two walking, one that waits for
     /// a tone would lose its next stops to the other.
     pub(super) fn dual_keep(&self, scans: &[Scan; 3], k: &mut [(u8, u16)]) {

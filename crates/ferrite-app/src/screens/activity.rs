@@ -127,7 +127,7 @@ pub struct RadioUi {
     pub scan_ver: u32,
     pub refresh: u8,
     /// The Radio task's last ask for a channel's frequencies, answered ([`ferrite_core::msg::LiveAll::want`]).
-    pub want_seen: u16,
+    pub want_seen: [u16; 2],
     /// The Radio task's count of dialled sequences sent ([`ferrite_core::msg::TxLive::dtmf_sent`]) as last seen
     /// unkeyed: a dialled transmission ends when it moves (DTMF-1).
     pub dtmf_seen: u8,
@@ -219,7 +219,7 @@ impl RadioUi {
             feed: None,
             scan_ver: 0,
             refresh: 0,
-            want_seen: 0,
+            want_seen: [0; 2],
             bcast: None,
             bcast_since: 0,
             sleep_seen: 0,

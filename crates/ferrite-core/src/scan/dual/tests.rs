@@ -189,7 +189,7 @@ impl Radio {
         self.watcher.quiet(empty);
         let c = Cfg { set: self.set, active: 0, freq: self.freq, prio: self.prio_slots, steps: self.scans[0].running() as u8, first: true, ..Cfg::default() };
         let out = self.watcher.turn(now, &c, sq, heard, false);
-        let ask = self.cs.want(&self.scans);
+        let ask = [self.cs.want(&self.scans), self.cs.want_too(&self.scans)];
         // the chips and the path
         let was = self.hop.chip().and_then(|n| self.tuned[n as usize]).map(|t| t.0);
         let path = self.hop.next(now, &out, 0);
@@ -234,7 +234,7 @@ impl Radio {
         self.both_ms += if self.path.both() { next - now } else { 0 };
         self.now = next;
         // the UI answers
-        if let Some((0, pos)) = ask {
+        for (_, pos) in ask.into_iter().flatten() {
             let c = self.zone[pos as usize];
             self.cmd(C::ScanEntryLook { slot: 0, pos, mode: Look::byte(0, false), rx_tone: c.tone });
             self.cmd(C::ScanEntry { slot: 0, pos, rx: c.rx });
@@ -274,6 +274,13 @@ fn a_zone_on_both_bands_is_walked_faster() {
         assert!(b >= 100, "{v}+{u}: {b}: a chip that settles during the other's tick is read at once (SCAN-29.1)");
         assert!(b * 100 >= a * times, "{v}+{u}: {a} stops a second off, {b} on");
         assert!(on.cs.dual_live(0) && !off.cs.dual_live(0) && off.both_ms == 0);
+        // with nothing known ahead, two different positions are asked for at once; one with it off
+        for r in [&mut off, &mut on] {
+            r.cs.cache.clear();
+        }
+        let (w, t) = (on.cs.want(&on.scans), on.cs.want_too(&on.scans));
+        assert!(w.is_some() && t.is_some() && t != w, "{w:?} {t:?}");
+        assert!(off.cs.want(&off.scans).is_some() && off.cs.want_too(&off.scans).is_none());
         let round = (v.max(u) as u32 * 2_000 / b.max(1)) * 3 / 2;
         let from = on.now - round;
         let seen: BTreeSet<Freq10> = on.tunes.iter().filter(|t| t.0 >= from).map(|t| t.2).collect();

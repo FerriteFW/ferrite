@@ -182,11 +182,17 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
 /// (SCAN-28); its transmit frequency too while scan inputs are on
 /// (SCAN-22). A zone priority channel is answered whatever its Skip flag (SCAN-12).
 pub fn answer(app: &mut App, live: &LiveAll, store: &impl ChannelStore) {
-    if live.want == app.radio.want_seen {
+    let asked = [live.want, live.want_too];
+    if asked == app.radio.want_seen {
         return;
     }
-    app.radio.want_seen = live.want;
-    let Some((slot, pos)) = live.wanted() else { return };
+    app.radio.want_seen = asked;
+    for (slot, pos) in [live.wanted(), live.wanted_too()].into_iter().flatten() {
+        answer_one(app, slot, pos, store);
+    }
+}
+
+fn answer_one(app: &mut App, slot: u8, pos: u16, store: &impl ChannelStore) {
     let n = len(app, slot, store);
     let r = relay(app);
     let c = at(app, slot, pos, store).filter(|c| if pos < n { stop(c, r) } else { tunable(c, r) });
@@ -278,6 +284,20 @@ mod tests {
         let want: std::vec::Vec<u16> = (0..app.local().len()).filter_map(|i| app.local().num(i)).collect();
         assert!(!want.is_empty());
         assert_eq!(walk(&app, 0, &store), want);
+    }
+
+    /// SCAN-30: a dual scan's two asks are both answered, and once.
+    #[test]
+    fn two_wants_are_both_answered() {
+        let store = Sample::new();
+        let mut app = app();
+        while app.pop_cmd().is_some() {}
+        let mut live = LiveAll::default();
+        live.set_wants([Some((0, 998)), Some((0, 999))]);
+        answer(&mut app, &live, &store);
+        answer(&mut app, &live, &store);
+        let got: std::vec::Vec<_> = core::iter::from_fn(|| app.pop_cmd()).collect();
+        assert_eq!(got, [998, 999].map(|pos| RadioCmd::ScanEntry { slot: 0, pos, rx: 0 }));
     }
 
     /// SCAN-25: each ask is answered once, with the receive frequency at that position, or 0 for a position that

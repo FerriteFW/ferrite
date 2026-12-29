@@ -1842,7 +1842,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A zone record written with its channel count as it is now (CHAN-36).
     fn write_zone(&self, z: ZoneId, name: &[u8], cfg: &ZoneCfg) -> Result {
-        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))
+        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))?;
+        self.cver.set(self.cver.get().wrapping_add(1)); // its priority channels and resume rule: a scan running takes them
+        Ok(())
     }
 
     fn new_zone(&self, name: &[u8], cfg: &ZoneCfg) -> Result {

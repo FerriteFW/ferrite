@@ -1767,7 +1767,7 @@ fn hash_on_a_range_scan_hit_skips_it_in_the_preset() {
     t.tap(Key::Side(2));
     t.wait(300);
     let a = t.app.active;
-    assert_eq!(t.app.range_scan, Some((a, 0)));
+    assert_eq!(t.app.range_scan.map(|r| (r.0, r.1)), Some((a, 0)));
     // the Radio task reports it scanning, stopped on 120.000; # on the Scan screen (the harness's own ticks would
     // report nothing scanning)
     t.app.scan_mask |= 1 << a;

@@ -124,6 +124,9 @@ pub enum RadioCmd {
     /// SCAN-11: a running channel scan's list came in another order: its skips again, by their new places, each `pos`
     /// one; [`crate::scan::NO_WANT`] first, which forgets them (and the wrong tones known).
     ScanSkipAt { slot: u8, pos: u16 },
+    /// The list's order changed while the scan is stopped on a call: where its channel is now (SCAN-25), or
+    /// [`crate::scan::NO_WANT`] when it is in the list no more: the scan goes on.
+    ScanHeldAt { slot: u8, pos: u16 },
     /// A channel scan's priority channel `k` at position `pos` (SCAN-12; 0xFFFF none).
     ScanPrio { slot: u8, k: u8, pos: u16 },
     /// Start a channel scan on the slot at position `from` of its list; `prio_s`: the priority look's interval in

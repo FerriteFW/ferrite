@@ -88,12 +88,12 @@ pub(super) fn render(this: ScanLists, app: &mut App, lcd: &mut impl Panel, cx: &
             app.help_txt(lcd, 300 - 38, 34, text, b"MENU 0 1 4");
         }
         Page::Skips => {
-            let n = data.skips();
+            let n = crate::chanscan::skipped_count(app, cx.store);
             let mut l = Buf::<24>::new();
             let _ = uwrite!(l, "{} skipped", n);
             app.list_head(lcd, l.as_bytes(), b"this scan only");
             let rows = this.cur.rows(n, ROWS2, &ALL, |row, i| {
-                if let Some(f) = data.skip(i) {
+                if let Some(f) = crate::chanscan::skipped_freq(app, i, cx.store) {
                     let mut t = Buf::<16>::new();
                     mhz_text(f, &mut t);
                     // the channel on it, if one is stored

@@ -305,10 +305,15 @@ struct Outbox {
     /// The slot being sent and its next item (0 the frequency, then [`slot::params`], then the end tone and tail).
     cur: u8,
     step: u8,
+    /// The last watch mask sent.
+    watch: u8,
 }
 
 impl Outbox {
     fn push(&mut self, c: RadioCmd) {
+        if let RadioCmd::Watch(m) = c {
+            self.watch = m;
+        }
         // Full only if the Radio task stopped taking commands for long: the least important waiting one goes.
         let _ = self.q.push(c);
     }
@@ -558,7 +563,7 @@ pub struct App {
     /// holds 32): the slot, the preset, the next skip to send, the resume code.
     pub(crate) range_feed: Option<(u8, u8, u8, u8)>,
     /// SCAN-17: the slot scanning a range preset and the preset, while the scan runs (# adds a hit to its skips).
-    pub(crate) range_scan: Option<(u8, u8)>,
+    pub(crate) range_scan: Option<(u8, u8, Freq10, Freq10)>,
     relay_mask: u8,
     /// The tone hint per slot (TSRCH-13, TSRCH-16): the tone word the Radio task heard, kept from the last tick
     /// for the quick settings' Tones row.
@@ -754,7 +759,7 @@ impl App {
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
             star_at: 0,
-            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0 },
+            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0, watch: 0 },
             write: None,
             write_sent: false,
             text: Buf::new(),
@@ -1009,7 +1014,8 @@ impl App {
             if s.ch.is_some_and(|o| o.num == c.num) {
                 let moved = s.ch.is_some_and(|o| o.rx != c.rx || o.cfg != c.cfg);
                 (s.ch, s.zone) = (Some(c), c.zone);
-                if moved && s.on_channel() {
+                // a scan started there goes on (SCAN-25): the slot is sent as the scan ends
+                if moved && s.on_channel() && self.scan_mask & 1 << i == 0 {
                     self.send_slot(i as u8);
                 }
             }
@@ -1044,8 +1050,11 @@ impl App {
         for s in 0..SLOTS {
             if self.slots[s].ch.is_some_and(|c| c.num == num) {
                 let sl = &mut self.slots[s];
+                let was = sl.on_channel();
                 (sl.ch, sl.vfo_mode) = (None, true);
-                self.send_slot(s as u8);
+                if was {
+                    self.send_slot(s as u8);
+                }
             }
         }
         if self.set.home_ch == Some(num) {
@@ -1120,6 +1129,14 @@ impl App {
     pub(crate) fn range_forget(&mut self, slot: u8) {
         self.range_feed = self.range_feed.filter(|f| f.0 != slot);
         self.range_scan = self.range_scan.filter(|r| r.0 != slot);
+    }
+
+    /// The range preset `slot`'s scan is of, by its range: another deleted meanwhile moved it in the list. None for any
+    /// other scan, or once the preset is gone or its range changed.
+    pub(crate) fn preset_scanned(&self, slot: u8, store: &impl ChannelStore) -> Option<u8> {
+        let (_, i, lo, hi) = self.range_scan.filter(|r| r.0 == slot)?;
+        let d = store.data();
+        core::iter::once(i).chain(0..d.presets()).find(|&i| d.preset(i).is_some_and(|p| (p.start, p.end) == (lo, hi)))
     }
 
     /// What a key-up on `slot` transmits on, its scan ended by it (SCAN-19): the hit it is stopped on, else the slot's own.

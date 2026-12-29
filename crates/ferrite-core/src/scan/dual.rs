@@ -114,7 +114,7 @@ impl Dual {
         if self.unfit || len > DUAL_MAX || self.unknown(len).is_some() {
             return false;
         }
-        let skipped = |p: u16| s.nuisance[..s.nn as usize].iter().any(|&x| x / div == p);
+        let skipped = |p: u16| s.nuisance[..s.nn as usize].iter().any(|&x| x.is_multiple_of(div) && x / div == p);
         (0..2u8).all(|c| (0..len).any(|p| self.chip(p) == Some(c) && !skipped(p)))
     }
 }

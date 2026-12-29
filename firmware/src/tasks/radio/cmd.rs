@@ -183,6 +183,7 @@ impl Radio {
             | RadioCmd::ScanSet { .. }
             | RadioCmd::ScanPrio { .. }
             | RadioCmd::ScanSkipAt { .. }
+            | RadioCmd::ScanHeldAt { .. }
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }
             | RadioCmd::ScanEntryLook { .. }

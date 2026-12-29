@@ -212,8 +212,9 @@ fn ram_is_small() {
     // frame's 328): 8, and the APRS task holds none.
     // The boot picture (BOOT-20: the screen under it and its end): 16, 8 of it in what padding there was.
     // Scans: where each slot's stopped by channel (24), the skips by channel and the lists' sums (22), a lost answer's
-    // time, and whose dual scan has the watch paused, and each slot's added zones: 72 with padding.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 72 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // time, and whose dual scan has the watch paused, each slot's added zones, the watch mask sent, a preset scan's range and when
+    // the list went last: 88 with padding.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -1171,6 +1172,8 @@ pub(crate) mod ui {
 /// Group B: transmit, scan, scope, tone search, counter, FM, HF, weather, alert, crossband, layouts.
 mod radio_activity;
 mod scan_op_a;
+mod scan_op_b;
+mod scan_op_c;
 mod bcast;
 mod lights;
 /// The settings wired in decision 243.

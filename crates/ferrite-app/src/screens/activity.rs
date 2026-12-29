@@ -149,6 +149,8 @@ pub struct RadioUi {
     /// it was last sent for, and the channel-scanning slots whose list goes again (the channels changed).
     pub feed: Option<crate::chanscan::Feed>,
     pub scan_ver: u32,
+    /// When a running scan's list last went again for a changed channel.
+    pub listed_at: u32,
     pub refresh: u8,
     /// The Radio task's last ask for a channel's frequencies, answered ([`ferrite_core::msg::LiveAll::want`]).
     pub want_seen: [u16; 2],
@@ -253,6 +255,7 @@ impl RadioUi {
             hf_entry: 0,
             feed: None,
             scan_ver: 0,
+            listed_at: 0,
             refresh: 0,
             want_seen: [0; 2],
             want_at: 0,
@@ -600,6 +603,9 @@ impl App {
         if let Some(slot) = self.radio.keyed.take() {
             // LINK-20, TX-47: a remote key-up lost (keepalive, session) unkeys as a cut, the carrier dropped at once.
             self.out.push(if self.tx_cut { RadioCmd::TxCut { slot } } else { RadioCmd::Transmit { slot, on: false } });
+            if self.radio.dual_pause.is_some_and(|p| p.0 != slot) {
+                self.dual_pause(None); // WATCH-16.3: PTT B's reply comes on B
+            }
             self.voice_ended(); // APRS-27
             // WATCH-16: watch waits 30 s of quiet (or a key) so the reply on this slot isn't missed; a longer #
             // pause (WATCH-6) is left as it is.

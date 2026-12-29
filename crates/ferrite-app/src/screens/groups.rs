@@ -1063,7 +1063,10 @@ fn tell(app: &mut App, t: Tell) {
     match t {
         Tell::Nothing => {}
         Tell::ScanTx => app.out.push(RadioCmd::ScanTx(app.set.scan_tx)),
-        Tell::DualScan => app.out.push(RadioCmd::DualScan(app.set.dual_scan)),
+        Tell::DualScan => {
+            app.out.push(RadioCmd::DualScan(app.set.dual_scan));
+            crate::chanscan::resume_changed(app); // the lists again: the pause is decided there
+        }
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
         Tell::BeepVol => app.out.push(RadioCmd::BeepVol(app.set.beep_vol)),
@@ -1877,7 +1880,7 @@ impl Group {
                         }
                     },
                     // MENU-12.1 (ferrite#135): the scan's skips, not the table's "Empty"
-                    [1, 5] => match store.data().skips() {
+                    [1, 5] => match crate::chanscan::skipped_count(app, store) {
                         0 => v.set(b"Empty"),
                         n => {
                             let _ = uwrite!(v, "{} skipped", n);

@@ -130,11 +130,20 @@ pub(crate) fn ends_tick(app: &mut App, live: &LiveAll, scan: u8) {
     if let Some((s, t0)) = app.radio.dual_pause {
         let bit = 1 << s;
         let over = scan & bit == 0 && (ended & bit != 0 || app.now.wrapping_sub(t0) > 1_000);
-        if over || !app.set.dual_scan || app.aprs_c() {
+        if over || !app.set.dual_scan || app.aprs_c() || !app.slot(s).on_channel() || app.bcast_plays() {
             app.dual_pause(None);
         }
     }
+    let m = app.watch_mask(); // SLOT changes it while the pause is another slot's
+    if m != app.out.watch {
+        app.out.push(RadioCmd::Watch(m));
+    }
     let own = ended & !app.radio.scan_stopping;
+    for i in (0..3u8).filter(|&i| own & 1 << i != 0 && !live.slots[i as usize].held) {
+        if app.slot(i).on_channel() {
+            app.send_slot(i); // its channel may have been changed during the scan
+        }
+    }
     app.radio.scan_stopping &= scan;
     app.radio.scan_over = (app.radio.scan_over | own) & !scan;
     let quiet = (0..3u8).any(|i| own & 1 << i != 0 && !live.slots[i as usize].held);
@@ -206,7 +215,7 @@ pub fn preset(app: &mut App, i: u8, store: &impl ChannelStore) {
     app.out.push(RadioCmd::ScanRangeSet { slot: a, what: RANGE_STEP, f: step });
     // the skips (up to 48) and then the start, a few each tick ([`feed_range`]); the queue holds 32 commands
     app.range_feed = Some((a, i, 0, crate::chanscan::preset_resume(app, p.resume)));
-    app.range_scan = Some((a, i));
+    app.range_scan = Some((a, i, p.start, p.end));
     feed_range(app, store);
     app.screen = crate::Screen::Scan(Scan { slot: a, list: false, sel: 0 });
 }
@@ -325,7 +334,7 @@ impl Now {
             }
             crate::chanscan::resume(app, s, store)
         } else {
-            let p = app.range_scan.filter(|r| r.0 == s).and_then(|r| store.data().preset(r.1));
+            let p = app.preset_scanned(s, store).and_then(|i| store.data().preset(i));
             let (lo, hi) = match &p {
                 Some(p) => {
                     target.push(p.name.as_bytes());
@@ -373,9 +382,8 @@ fn list_key(s: Scan, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
             app.screen = crate::Screen::Scan(Scan { sel: (s.sel + d) % n, ..s });
         }
         (Key::Menu, Press::Short) => {
-            let chan = app.slot(s.slot).on_channel();
             if tune_hit(app, s, store) {
-                if chan {
+                if app.slot(s.slot).on_channel() {
                     let sl = *app.slot(s.slot);
                     let name = sl.ch.map_or(Buf::<16>::new(), |c| Buf::from(c.name()));
                     app.show_toast(b"Channel", name.as_bytes(), false);
@@ -444,7 +452,7 @@ impl View for Scan {
                 app.stop_scan(s, store); // SCAN-6
                 app.go_home();
             }
-            (Key::Star, Press::Short) => skip(app, s),
+            (Key::Star, Press::Short) => skip(app, s, store),
             (Key::Digit(d), Press::Short) if app.slot(s).on_channel() => {
                 // SCAN-3: zones by number join or leave the set, numbered as the zone list and Console number them:
                 // 1-9 for zones 1-9, 0 for zone 10 (ferrite#632; bit i is the zone at index i, zone i + 1)
@@ -547,7 +555,7 @@ pub(crate) fn lasting_skip(app: &mut App, s: u8, store: &impl ChannelStore) {
         return app.show_toast(b"Nothing to skip", b"", false);
     }
     let sl = *app.slot(s);
-    if let Some((_, i)) = app.range_scan.filter(|r| r.0 == s && app.scan_mask & 1 << s != 0) {
+    if let Some(i) = app.preset_scanned(s, store).filter(|_| app.scan_mask & 1 << s != 0) {
         return preset_skip(app, s, i, h.f, store);
     }
     if !sl.on_channel() {
@@ -560,6 +568,7 @@ pub(crate) fn lasting_skip(app: &mut App, s: u8, store: &impl ChannelStore) {
     c.flags |= FLAG_SKIP;
     app.put_channel(c);
     app.out.push(RadioCmd::ScanSkip { slot: s });
+    crate::chanscan::skips_again(app, s); // with the list once the flag is stored
     let mut b = Buf::<32>::new();
     chan_label(c.num, &mut b);
     b.push(b" skipped");
@@ -583,11 +592,15 @@ pub fn ago(ms: u32, b: &mut Buf<16>) {
 
 /// SCAN-11, KEY-18: \* skips the current hit for this scan, on a hit or in the resume wait after one (the scan
 /// screen, and home on a scanning slot).
-pub(crate) fn skip(app: &mut App, s: u8) {
+pub(crate) fn skip(app: &mut App, s: u8, store: &impl ChannelStore) {
     let h = app.scan_hit[s as usize];
     if h.f != 0 {
-        crate::chanscan::skipped(app, s, h.ch);
+        crate::chanscan::skipped(app, s, h, store);
         app.out.push(RadioCmd::ScanSkip { slot: s });
+        if h.ch != 0 {
+            crate::chanscan::skips_again(app, s);
+            crate::chanscan::again(app, s); // a band's last channel gone: no dual scan (SCAN-30.5)
+        }
         app.toast_t(b"Skipped", txt!("for this scan"));
     } else {
         app.show_toast(b"Nothing to skip", b"", false);

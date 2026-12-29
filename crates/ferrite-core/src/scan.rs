@@ -76,9 +76,9 @@ pub trait List {
     fn walks(&self, _i: u16) -> bool {
         true
     }
-    /// The stop position `i` belongs to: a skip (SCAN-11) is of it all, a channel's input with its output (SCAN-22).
-    fn stop_of(&self, i: u16) -> u16 {
-        i
+    /// Whether a skip of position `x` (SCAN-11) is one of `i` too.
+    fn skips(&self, x: u16, i: u16) -> bool {
+        x == i
     }
 }
 
@@ -107,8 +107,9 @@ impl<L: List> List for WithTx<L> {
         self.0.priority(k).map(|p| p * 2)
     }
 
-    fn stop_of(&self, i: u16) -> u16 {
-        i / 2
+    /// A repeater skipped is skipped whole; its input skipped (noise there) leaves the repeater in the scan (SCAN-22).
+    fn skips(&self, x: u16, i: u16) -> bool {
+        x == i || x.is_multiple_of(2) && x / 2 == i / 2
     }
 }
 
@@ -469,7 +470,7 @@ impl Scan {
     }
 
     fn skipped(&self, l: &impl List, i: u16) -> bool {
-        self.nuisance[..self.nn as usize].iter().any(|&x| l.stop_of(x) == l.stop_of(i))
+        self.nuisance[..self.nn as usize].iter().any(|&x| l.skips(x, i))
     }
 
     /// A position stopped on: it has a frequency (not a channel's Skip flag, an empty channel or a preset's skipped
@@ -772,6 +773,8 @@ pub const NO_WANT: u16 = u16::MAX;
 /// A channel scan's positions fit 12 bits (SCAN-25: the slot's zone and the zones added with digits, 256 channels
 /// each at most, CHAN-35, then the zone's two priority channels outside it).
 pub const POS_MAX: u16 = 0x0FFF;
+/// In [`crate::msg::RadioCmd::ScanSkipAt`]'s position: the channel's input is skipped (SCAN-22), not the channel.
+pub const SKIP_INPUT: u16 = 0x8000;
 
 /// One slot's channel scan as the Radio task holds it (SCAN-25, decision 333): how many positions its list has
 /// (the UI's list: the slot's zone's channels in number order, then those of the zones added with digits; Local's
@@ -1147,11 +1150,11 @@ impl List for Walk<'_> {
             _ => true,
         }
     }
-    fn stop_of(&self, i: u16) -> u16 {
+    fn skips(&self, x: u16, i: u16) -> bool {
         match self {
-            Walk::Plain(_) | Walk::Range(_) => i,
-            Walk::Tx(l) => l.stop_of(i),
-            Walk::Half(l) => l.stop_of(i),
+            Walk::Plain(_) | Walk::Range(_) => x == i,
+            Walk::Tx(l) => l.skips(x, i),
+            Walk::Half(l) => l.skips(x, i),
         }
     }
 }
@@ -1245,12 +1248,27 @@ impl ChanScans {
                     self.cache.clear_slot(i as u8); // the transmit frequencies weren't asked for
                 }
             }
+            C::ScanHeldAt { slot, pos } => {
+                let i = slot as usize % 3;
+                if scans[i].on_hit() {
+                    let half = scans[i].pos % 2; // a repeater's input stays the input
+                    scans[i].back = NO_WANT;
+                    if pos != NO_WANT {
+                        scans[i].pos = if self.tx { pos * 2 + half } else { pos };
+                    } else {
+                        scans[i].pos = 0;
+                        let o = scans[i].pass(&self.walk(i), now);
+                        return self.tune(i, o).tune.map(|f| (i, f));
+                    }
+                }
+            }
             C::ScanSkipAt { slot, pos } => {
                 let s = &mut scans[slot as usize % 3];
                 if pos == NO_WANT {
                     (s.nn, s.wrong) = (0, [(u16::MAX, 0); WRONG]);
-                } else if (s.nn as usize) < NUISANCE {
-                    s.nuisance[s.nn as usize] = if self.tx { pos * 2 } else { pos };
+                } else if (s.nn as usize) < NUISANCE && (self.tx || pos & SKIP_INPUT == 0) {
+                    let p = pos & POS_MAX;
+                    s.nuisance[s.nn as usize] = if self.tx { p * 2 + (pos & SKIP_INPUT != 0) as u16 } else { p };
                     s.nn += 1;
                 }
             }

@@ -111,7 +111,7 @@ impl View for ScanLists {
         let d = store.data();
         let mut s = self;
         let n = match self.page {
-            Page::Skips => d.skips(),
+            Page::Skips => crate::chanscan::skipped_count(app, store),
             _ => d.presets() as u16,
         };
         match (e.key, e.press, self.page) {
@@ -146,7 +146,11 @@ impl View for ScanLists {
             }
             // C13: OK lets one back in; # clears them all, asked first as the lists beside it ask (SCAN-17.1).
             (Key::Menu, Short, Page::Skips) if n > 0 => {
-                d.request(Op::Unskip(self.cur.sel));
+                if d.skips() != 0 {
+                    d.request(Op::Unskip(self.cur.sel));
+                } else {
+                    crate::chanscan::unskip(app, Some(self.cur.sel));
+                }
                 s.cur = Cursor { sel: self.cur.sel.min(n.saturating_sub(2)), ..self.cur }.shown(n - 1, ROWS2, &ALL);
             }
             (Key::Hash, Short, Page::Skips) if n > 0 => return super::confirm::ask(app, super::confirm::Ask::ClearSkips),
@@ -190,7 +194,7 @@ impl View for ScanLists {
                 app.screen = Screen::ScanLists(ScanLists { cur, ..self });
             }
             Page::Skips => {
-                let cur = self.cur.step(d, data.skips(), ROWS2, &ALL);
+                let cur = self.cur.step(d, crate::chanscan::skipped_count(app, store), ROWS2, &ALL);
                 app.screen = Screen::ScanLists(ScanLists { cur, ..self });
             }
         }

@@ -259,11 +259,18 @@ pub fn skipped_count(app: &App, store: &impl ChannelStore) -> u16 {
 }
 
 pub fn skipped_freq(app: &App, i: u16, store: &impl ChannelStore) -> Option<crate::Freq10> {
-    store.data().skip(i).or_else(|| {
-        let x = skip_list(app).nth(i as usize)?;
-        let c = store.get((x & 0x0FFF) - 1)?;
-        Some(if x & SKIP_INPUT != 0 { c.cfg.tx_of(c.rx) } else { c.rx })
-    })
+    skipped_at(app, i, store).map(|s| s.0)
+}
+
+/// The Skip list's `i`th: its frequency and its channel, the one skipped (not the first on its frequency, found by
+/// reading every channel for each row at each draw: 32,000 reads on a full radio, and the watchdog).
+pub fn skipped_at(app: &App, i: u16, store: &impl ChannelStore) -> Option<(crate::Freq10, Option<Channel>)> {
+    if let Some(f) = store.data().skip(i) {
+        return Some((f, (0..store.count()).filter_map(|k| store.by_number(k)).find(|c| c.rx == f)));
+    }
+    let x = skip_list(app).nth(i as usize)?;
+    let c = store.get((x & 0x0FFF) - 1)?;
+    Some((if x & SKIP_INPUT != 0 { c.cfg.tx_of(c.rx) } else { c.rx }, Some(c)))
 }
 
 /// OK on the Skip list lets the `i`th back in; None (#) lets them all.

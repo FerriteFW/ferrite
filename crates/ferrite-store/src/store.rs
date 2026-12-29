@@ -27,7 +27,7 @@ use crate::settings::{self, FlashSource, MAX_PAYLOAD, SAVE_LEN};
 use crate::{block, scratch, Crc32, Nor, NorError, Result, SECTOR};
 use ferrite_app::aprs::AprsCfg;
 use core::cell::{Cell, RefCell};
-use ferrite_app::chan::{ChanWrite, Channel, ChannelStore, Name, ZoneId, MAX_CHANNELS, NO_ZONE};
+use ferrite_app::chan::{free_nums, ChanWrite, Channel, ChannelStore, Name, ZoneId, MAX_CHANNELS, NO_ZONE};
 use ferrite_app::data::*;
 use ferrite_app::persist::{Persist, Sink, Source};
 use ferrite_app::settings::Settings;
@@ -1824,12 +1824,27 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// CHAN-12: the zone's channels go to no zone (they stay in All); the last zone's record goes, an earlier
     /// one stays as an empty zone (zone numbers don't move).
     fn delete_zone(&self, z: ZoneId) -> Result {
-        for num in 0..MAX_CHANNELS {
-            let Some(b) = self.member(z, num) else { continue };
-            if let Some(mut c) = ch_decode(num, &b) {
-                c.zone = NO_ZONE;
-                self.write_ch(num, &ch_encode(&c, &b))?;
+        // a sector's channels in one rewrite: a full zone was 256 of them, 512 erases and about half a minute
+        for k in 0..CH_SECTORS as u16 {
+            let (first, sector) = (k * CH_PER_SECTOR as u16, CHANNELS.start + k as u32 * SECTOR);
+            let nums = first..(first + CH_PER_SECTOR as u16).min(MAX_CHANNELS);
+            let theirs = nums.clone().filter(|&n| self.member(z, n).is_some()).fold(0u64, |m, n| m | 1 << (n - first));
+            if theirs == 0 {
+                continue;
             }
+            // (records are 64 bytes, so none crosses a rewrite's 256-byte piece)
+            scratch::rewrite(&self.f, sector, &|off, piece| {
+                for (r, rec) in piece.as_chunks_mut::<CH_LEN>().0.iter_mut().enumerate() {
+                    let i = off / CH_LEN as u32 + r as u32;
+                    if theirs & 1 << i != 0 {
+                        if let Some(mut c) = ch_decode(first + i as u16, rec) {
+                            c.zone = NO_ZONE;
+                            *rec = ch_encode(&c, rec);
+                        }
+                    }
+                }
+            })?;
+            nums.filter(|n| theirs & 1 << (n - first) != 0).for_each(|n| self.note(n, z, NO_ZONE));
         }
         if z + 1 == self.zones.get() {
             self.clear(zone_addr(z), ZONE_LEN as u32)?;
@@ -2636,8 +2651,12 @@ impl<N: Nor, D: Data> ChannelStore for FlashStore<N, D> {
         Some((c, self.rank(zkey(c.zone), num)))
     }
 
-    fn free_num(&self, from: u16) -> Option<u16> {
-        (0..MAX_CHANNELS).map(|k| (from + k) % MAX_CHANNELS).find(|&n| self.key_of(n) == FREE)
+    fn free_num(&self, from: u16, d: i32) -> Option<u16> {
+        if self.count.get() >= MAX_CHANNELS {
+            return None; // none to look for: 8000 reads on a full radio
+        }
+        // an erased record first (one short read each), then a damaged one
+        free_nums(from, d).find(|&n| self.peek_empty(n)).or_else(|| free_nums(from, d).find(|&n| self.key_of(n) == FREE))
     }
 
     fn zone_of(&self, n: u16) -> Option<ZoneId> {

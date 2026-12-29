@@ -525,6 +525,8 @@ pub struct App {
     alert_beep: u16,
     toast: Option<Toast>,
     undo: Option<Undo>,
+    /// The item a page over a list acts on ([`screens::held`]).
+    pub(crate) held: screens::held::Held,
     /// A radio-wide setting changed in a settings list, for "* Undo" (MENU-22).
     pub(crate) set_undo: Option<SetUndo>,
     /// The last settings changed, newest first (MENU-8).
@@ -743,6 +745,7 @@ impl App {
             alert_beep: 0,
             toast: None,
             undo: None,
+            held: screens::held::Held::NONE,
             set_undo: None,
             recent: [None; 3],
             keys: KeyTracker::new(),
@@ -1695,7 +1698,9 @@ impl App {
     // ---- inputs ----
 
     pub fn key_down(&mut self, key: Key, now: u32, store: &impl ChannelStore) {
-        self.tick_keys(now, store);
+        if self.tick_keys(now, store) && !matches!(key, Key::Ptt(_)) {
+            return;
+        }
         if self.picture_key(Some(key), now) {
             return; // BOOT-20.4: it only took the picture away
         }
@@ -1853,7 +1858,9 @@ impl App {
 
     /// Knob: +1 per click clockwise.
     pub fn knob(&mut self, d: i8, now: u32, store: &impl ChannelStore) {
-        self.tick_keys(now, store);
+        if self.tick_keys(now, store) {
+            return;
+        }
         if self.picture_key(None, now) {
             return; // BOOT-20.4
         }
@@ -2052,9 +2059,11 @@ impl App {
         self.now / 1000 + self.rounds as u32 * (u32::MAX / 1000)
     }
 
-    fn tick_keys(&mut self, now: u32, store: &impl ChannelStore) {
+    /// True: the page the key coming was for has just closed ([`screens::held::follow`]).
+    fn tick_keys(&mut self, now: u32, store: &impl ChannelStore) -> bool {
         self.rounds = self.rounds.wrapping_add((now < self.now && after(now, self.now)) as u8);
         self.now = now;
+        let closed = screens::held::follow(self, store);
         screens::qmenu::expire(self); // HOME-17: closed by time before the input is looked at
         let mut evs = [None; 8];
         let mut n = 0;
@@ -2065,7 +2074,7 @@ impl App {
             }
         });
         if self.swallowing() {
-            return; // the key that woke the screen: no long press or repeat either
+            return closed; // the key that woke the screen: no long press or repeat either
         }
         for e in evs.into_iter().flatten() {
             if self.qmenu.is_some() {
@@ -2087,6 +2096,7 @@ impl App {
                 self.out.push(RadioCmd::Monitor { slot, on: false });
             }
         }
+        closed
     }
 
     // ---- what keys do ----

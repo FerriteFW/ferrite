@@ -128,9 +128,8 @@ impl View for ScanLists {
             (Key::Side(2), Short, Page::Presets) if n > 0 => return super::scan::preset(app, self.cur.sel as u8, store),
             (Key::Hash, Short, Page::Presets) => {
                 if d.presets() < PRESETS_MAX && d.request(Op::NewPreset) {
-                    let n = d.presets() as u16;
-                    s.cur = Cursor { sel: n - 1, top: self.cur.top }.shown(n, ROWS2, &ALL);
-                    s.page = Page::Edit(0);
+                    // (`n` before it: the radio's store writes it later, and in the first place free)
+                    return super::held::wait_new(app, false, n, store);
                 } else {
                     app.toast_t(b"16 presets", txt!("delete one first"));
                 }

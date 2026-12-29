@@ -258,6 +258,18 @@ fn save(s: Save, app: &mut App, store: &impl ChannelStore) {
     if let Some(why) = s.refuse(app) {
         return app.show_toast(b"Not saved:", ferrite_core::strtab::cut(why, ":").map_or(why, |(a, _)| a).as_bytes(), false);
     }
+    let mut s = s;
+    if s.zone != NO_ZONE && !store.has_zone(s.zone) {
+        s.zone = NO_ZONE; // deleted meanwhile
+    }
+    if store.get(s.num).is_some() {
+        // Console wrote a channel there meanwhile: never over it, the next free one is offered
+        let mut l = Buf::<32>::new();
+        chan_label(s.num, &mut l);
+        s.num = store.free_num(s.num, 1).unwrap_or(UNSET - 1);
+        app.screen = Screen::Save(s);
+        return app.show_toast(l.as_bytes(), b"is taken", false);
+    }
     if !store.zone_room(s.zone, s.num) {
         return app.toast_t(b"Not saved:", txt!("zone full (256)")); // CHAN-35
     }

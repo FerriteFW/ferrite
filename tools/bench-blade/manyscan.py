@@ -177,7 +177,8 @@ def part_max(r, template, mine, blade, loose=False):
     nums = [n for n in range(MOST) if n not in have][: LONG - (len(have) if loose else 0)]
     half = len(nums) // 2
     # (not the weather stations, 162.400 to 162.550: always on the air, a scan that waits for the carrier to drop stays there)
-    mhz = lambda k: 150.0 + 0.0125 * k + 0.5 * (k >= 980) if k < half else 442.0 + 0.0125 * (k - half)  # noqa: E731
+    # (nor 444.4375 and 444.72: the bladeRF's own images, 1 MHz above its call and its centre)
+    mhz = lambda k: 150.0 + 0.0125 * k + 0.5 * (k >= 980) if k < half else 442.0 + 0.0125 * (k - half) + 0.5 * (190 <= k - half < 1800)  # noqa: E731
     r.cmd("set 0 1 2 5 s")
     mine.update(nums)
     if loose:

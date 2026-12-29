@@ -177,6 +177,17 @@ pub(crate) const CURSORS: usize = 3;
 
 impl At {
     pub const NONE: At = At { key: FREE, i: 0, num: 0 };
+
+    /// The cursor once channel `num` has gone from zone key `old` to `new`.
+    fn after(self, num: u16, old: ZoneId, new: ZoneId) -> At {
+        let on = |z: ZoneId| z == self.key || self.key == ALL && z != FREE;
+        match (on(old), on(new)) {
+            (a, b) if self.key == FREE || a == b || num > self.num => self,
+            (true, _) if num == self.num => At::NONE,
+            (true, _) => At { i: self.i - 1, ..self },
+            _ => At { i: self.i + 1, ..self },
+        }
+    }
 }
 
 /// What a zone key means for a channel record's zone: a zone past the last there can be counts as none.
@@ -257,20 +268,20 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if dist((len as i32, 0)) < dist(from) {
             from = (len as i32, MAX_CHANNELS as i32);
         }
-        // the nearest cursor on this key; one far off stays where it is, and the oldest makes room
+        // the nearest cursor on this key; one far off stays where it is
         let z = &self.at_zone;
         let far = |c: &Cell<At>| if c.get().key == key { dist((c.get().i as i32, 0)) } else { u32::MAX };
         let k = (0..CURSORS).min_by_key(|&k| far(&z[k])).unwrap_or(0);
         let c = if key == ALL { self.at_all.get() } else { z[k].get() };
         let cur = if key == ALL {
             &self.at_all
-        } else if far(&z[k]) > 32 {
-            for j in (1..CURSORS).rev() {
+        } else {
+            // to the front, the one used longest ago out when this isn't near any
+            for j in (1..=if far(&z[k]) > 32 { CURSORS - 1 } else { k }).rev() {
                 z[j].set(z[j - 1].get());
             }
+            z[0].set(c);
             &z[0]
-        } else {
-            &z[k]
         };
         if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) < dist(from) {
             from = (c.i as i32, c.num as i32);
@@ -337,8 +348,11 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// A channel record changed from zone key `old` to `new` ([`FREE`]: no channel): the totals, the zones' counts,
     /// the slot lists and the cursors follow.
     pub(crate) fn note(&self, num: u16, old: ZoneId, new: ZoneId) {
-        self.at_all.set(At::NONE);
-        self.at_zone.iter().for_each(|c| c.set(At::NONE));
+        // the cursors keep their channels, their places moved with it: dropped, each write had the next look walk the list
+        // from its end, and Console's writes under a scan of 4000 took seconds (the link said busy)
+        for c in self.at_zone.iter().chain([&self.at_all]) {
+            c.set(c.get().after(num, old, new));
+        }
         self.cver.set(self.cver.get().wrapping_add(1));
         if old == new {
             return;

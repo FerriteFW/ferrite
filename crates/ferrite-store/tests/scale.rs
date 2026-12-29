@@ -81,3 +81,57 @@ fn three_places_in_a_long_list_are_read_side_by_side() {
     println!("{r} reads for 1500 channels");
     assert!(r < 20_000, "{r} reads for 1500 channels");
 }
+
+/// CHAN-35: channels written, moved and deleted at random while lists are read: a place in a list stays right, and a look
+/// after a write is a few reads, not a walk from the list's end (4000 channels in no zone, or in the All view).
+#[test]
+fn a_write_keeps_the_places_in_the_lists() {
+    use ferrite_app::chan::{ChannelStore, NO_ZONE};
+    let s: Store = FlashStore::mount(SimFlash::new(), NoData);
+    for z in 0..5u16 {
+        assert!(s.add_zone(&[b'A' + z as u8], &ZoneCfg { shown: true, ..ZoneCfg::default() }));
+    }
+    let mut zone = vec![None; 1_200];
+    let put = |n: u16, z| s.apply(ChanWrite::Put { ch: channel(n, z, 43_000_000 + n as u32 * 250, "LIM", DEFAULT_CFG), from: None });
+    let (mut x, mut looks, mut reads) = (7u32, 0, 0);
+    let mut rnd = |n: u32| {
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (x >> 8) % n
+    };
+    for n in 0..1_200u16 {
+        assert!(put(n, NO_ZONE));
+        zone[n as usize] = Some(NO_ZONE);
+    }
+    let mut at = [300u16, 700];
+    for _ in 0..6_000 {
+        let n = rnd(1_200) as u16;
+        match rnd(4) {
+            0 => {
+                if zone[n as usize].take().is_some() {
+                    assert!(s.apply(ChanWrite::Delete(n)));
+                }
+            }
+            k => {
+                let z = if k == 1 { rnd(5) as u16 } else { NO_ZONE };
+                if put(n, z) {
+                    zone[n as usize] = Some(z);
+                }
+            }
+        }
+        for (z, a) in [(NO_ZONE, 0), (NO_ZONE, 1), (rnd(5) as u16, 2)] {
+            let all: Vec<u16> = (0..1_200).filter(|&n| zone[n as usize] == Some(z)).collect();
+            assert_eq!(s.zone_len(z) as usize, all.len());
+            if all.is_empty() {
+                continue;
+            }
+            let i = if a < 2 { at[a] = (at[a] + 1) % all.len() as u16; at[a] } else { rnd(all.len() as u32) as u16 };
+            let r0 = rd(&s).0;
+            assert_eq!(s.zone_at(z, i).map(|c| c.num), Some(all[i as usize]), "zone {z}, {i}");
+            if a < 2 {
+                (looks, reads) = (looks + 1, reads + rd(&s).0 - r0);
+            }
+        }
+    }
+    println!("{reads} reads for {looks} looks");
+    assert!(reads < looks * 25, "{reads} reads for {looks} looks");
+}

@@ -304,7 +304,7 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
     if ver != app.radio.scan_ver && app.radio.feed.is_none() {
         // one list a second at most: Console writing a few hundred channels cost passes over the whole list for each
         if app.now.wrapping_sub(app.radio.listed_at) >= LIST_MS {
-            (app.radio.scan_ver, app.radio.listed_at) = (ver, app.now);
+            app.radio.scan_ver = ver;
             app.radio.refresh = (0..3u8).filter(|&s| app.scan_mask & 1 << s != 0 && app.slot(s).on_channel()).fold(app.radio.refresh, |m, s| m | 1 << s);
         }
     }
@@ -373,6 +373,9 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         }
     }
     app.radio.feed = None;
+    if !f.full {
+        app.radio.listed_at = app.now; // the next one a second from here: a long list takes one itself
+    }
 }
 
 /// An ask still up this long after its answer is answered again: the answer was lost, or crossed a list sent again.

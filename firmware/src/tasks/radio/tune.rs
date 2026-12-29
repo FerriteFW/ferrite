@@ -414,6 +414,8 @@ impl Radio {
         // APRS-56.5: the APRS slot's squelch read every tick (10 ms), not every poll (50 ms): a packet's flags may last
         // only 100 ms
         let wanted = set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb;
+        // SQL-22: an open squelch read every tick, so a carrier's drop is seen within 10 ms (it was 50 on a lone slot)
+        let wanted = wanted || self.live.slots.iter().any(|s| s.squelch_open);
         ferrite_core::scan::fast_tick(self.sat.is_some(), self.path.keyed().is_some(), wanted)
     }
 
@@ -477,9 +479,12 @@ impl Radio {
 
     /// Whichever chip has `slot` tunes it again on the next tick.
     pub(super) fn retune(&mut self, slot: u8) {
-        for t in &mut self.tuned {
+        for (t, k) in self.tuned.iter_mut().zip(&mut self.sq_key) {
             if t.is_some_and(|(s, _)| s == slot) {
                 *t = Some((slot, 0)); // a frequency no slot has: the next tick's tune_chip sees a change
+                // SCAN-20: and what was heard doesn't count for it: a scan's next stop on the same frequency with
+                // another tone had the last one's match, and its audio, until the next reading
+                *k = None;
             }
         }
     }
@@ -508,6 +513,9 @@ impl Radio {
     pub(super) fn scan(&mut self, slot: u8, on: bool) {
         let i = slot as usize % SLOTS;
         let sl = &mut self.live.slots[i];
+        if !on && sl.scanning && !sl.held {
+            sl.carrier = false; // a step passed, not the slot's: a PTT that ends the scan took it for busy (TX-21)
+        }
         (sl.scanning, sl.held) = (on, false);
         if on {
             (sl.hits, sl.skips) = (0, 0);
@@ -528,6 +536,7 @@ impl Radio {
             log(b"scan start slot ", i as u32);
         } else {
             self.scans[i].stop();
+            self.preset_arm &= !(1 << i); // a preset given up before its start isn't the next band scan's
         }
         self.chans_off(i); // a band scan, or none
     }

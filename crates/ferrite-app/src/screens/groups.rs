@@ -169,7 +169,7 @@ const G1: Items = items!(
     "Priority check|Every 2 s|", txtc!("Look at the priority channels."),
     "Range presets|4 presets|", txtc!("Named ranges to scan."),
     "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
-    "Dual scan|Off|", txtc!("VHF and UHF at once: faster, uses more battery."),
+    "Dual scan|Off|", txtc!("VHF and UHF at once. Pauses Watch; more battery."),
     "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
 );
 const G2: Items = items!(
@@ -1063,7 +1063,10 @@ fn tell(app: &mut App, t: Tell) {
     match t {
         Tell::Nothing => {}
         Tell::ScanTx => app.out.push(RadioCmd::ScanTx(app.set.scan_tx)),
-        Tell::DualScan => app.out.push(RadioCmd::DualScan(app.set.dual_scan)),
+        Tell::DualScan => {
+            app.out.push(RadioCmd::DualScan(app.set.dual_scan));
+            crate::chanscan::resume_changed(app); // the lists again: the pause is decided there
+        }
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
         Tell::BeepVol => app.out.push(RadioCmd::BeepVol(app.set.beep_vol)),
@@ -1487,8 +1490,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
     let s = &mut app.set;
     match p {
         [1, 1] => app.change(Item::Watch, d),
-        // 1-10 s, carrier drop, stop on hit (SCAN-5); the next scan takes it
-        [1, 2] => s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12),
+        // 1-10 s, carrier drop, stop on hit (SCAN-5); a scan running takes it now
+        [1, 2] => {
+            s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12);
+            crate::chanscan::resume_changed(app);
+        }
         [7, 7] if crate::NO_BSAVE => return false, // the RM-08: turned in its list (0 7 7 2)
         [7, 7] | [7, 7, 1] => app.change(Item::BatterySave, d),
         [7, 7, 2] => {
@@ -1874,7 +1880,7 @@ impl Group {
                         }
                     },
                     // MENU-12.1 (ferrite#135): the scan's skips, not the table's "Empty"
-                    [1, 5] => match store.data().skips() {
+                    [1, 5] => match crate::chanscan::skipped_count(app, store) {
                         0 => v.set(b"Empty"),
                         n => {
                             let _ = uwrite!(v, "{} skipped", n);

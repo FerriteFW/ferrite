@@ -1767,11 +1767,11 @@ fn hash_on_a_range_scan_hit_skips_it_in_the_preset() {
     t.tap(Key::Side(2));
     t.wait(300);
     let a = t.app.active;
-    assert_eq!(t.app.range_scan, Some((a, 0)));
+    assert_eq!(t.app.range_scan.map(|r| (r.0, r.1)), Some((a, 0)));
     // the Radio task reports it scanning, stopped on 120.000; # on the Scan screen (the harness's own ticks would
     // report nothing scanning)
     t.app.scan_mask |= 1 << a;
-    t.app.scan_hit[a as usize] = 12_000_000;
+    t.app.scan_hit[a as usize].f = 12_000_000;
     let _ = t.cmds();
     crate::screens::scan::lasting_skip(&mut t.app, a, &t.s);
     let pr = t.s.data().preset(0).unwrap();
@@ -1780,7 +1780,7 @@ fn hash_on_a_range_scan_hit_skips_it_in_the_preset() {
     assert_eq!(t.s.data().preset_skip(0, 0), Some(11_900_000), "the others kept");
     let c = t.cmds();
     assert!(c.contains(&RadioCmd::ScanRangeSet { slot: a, what: RANGE_SKIP, f: 12_000_000 }), "{c:?}");
-    assert!(c.contains(&RadioCmd::ScanSkip { slot: a }), "and the scan goes on: {c:?}");
+    assert!(c.iter().any(|c| matches!(c, RadioCmd::ScanSkip { slot, .. } if *slot == a)), "and the scan goes on: {c:?}");
     assert!(t.app.toast_up(), "says so");
     t.app.stop_scan(a, &t.s);
     assert_eq!(t.app.range_scan, None, "a stopped scan's hits go to no preset");

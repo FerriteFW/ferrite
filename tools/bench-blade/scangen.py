@@ -1,7 +1,7 @@
 """Signals for scantest.py, made on the machine with the bladeRF (needs numpy): one looping file per case, 1 MS/s, each
 signal at its offset from the centre frequency. Usage: scangen.py OUTDIR [SECONDS] < cases.json ({name: [signal, ...]}; a signal:
 {"off": Hz, "db": level, "mod": "fm" | "am" | "cw", "tone": Hz audio or null, "ctcss": Hz or null, "dcs": "023N" or null,
-"on": s, "period": s, "start": s the burst starts in its period, "late": s the tone starts after})."""
+"fade": Hz (a moving station), "on": s, "period": s, "start": s the burst starts in its period, "late": s the tone starts after})."""
 import json
 import os
 import sys
@@ -47,6 +47,14 @@ def signal(s, n):
         a = a * (1 + 0.8 * np.sin(2 * np.pi * (tone or 1000) * t)) / 1.8
     if s.get("on"):
         a = a * (((t - s.get("start", 0)) % s["period"]) < s["on"])
+    if s.get("fade"):  # Rayleigh fading, this many Hz at the most: 1.5 walking, 15 driving at 446 MHz
+        rng = np.random.default_rng(7)
+        k = np.arange(16)
+        w = s["fade"] * np.cos(2 * np.pi * (k + rng.random(16)) / 16)
+        g = np.zeros(n, complex)
+        for wi, p in zip(w, rng.random(16) * 2 * np.pi):
+            g += np.exp(1j * (2 * np.pi * wi * t + p))
+        a = a * np.minimum(np.abs(g) / 4, 2.5) / 2.5
     return a * np.exp(1j * ph)
 
 

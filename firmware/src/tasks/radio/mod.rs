@@ -250,6 +250,13 @@ struct Radio {
     tuned_at: [u32; 2],
     /// SQL-18.7: stock's debounce over each chip's own squelch bit (the default, 0 9 5 Chip).
     chip_sq: [ferrite_core::softsq::ChipSq; 2],
+    /// SQL-22: each chip's quick mute when a strong carrier drops, and whether it mutes now.
+    tail_mute: [(ferrite_core::softsq::TailMute, bool); 2],
+    /// SQL-22: the chip the last tick gave the audio path.
+    tail_chip: Option<u8>,
+    /// SQL-22's bench trace: when the mute began.
+    #[cfg(feature = "bench")]
+    tail_from: u32,
     /// Bench: when each chip was last retuned, and whether its bit has read open since (the squelch timing log).
     #[cfg(feature = "bench")]
     sq_tuned: [(u32, bool); 2],
@@ -909,10 +916,10 @@ impl Radio {
             let both = self.kept_both(); // WATCH-2.2: either chip's
             let period = (0..2u8).fold(period, |p, n| {
                 let stop = (both || self.hop.chip() == Some(n)) && self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS && look(s));
-                p.min(scan::step_period(p, ticked as u32, stop.then_some(self.tuned_at[n as usize])))
+                p.min(scan::step_period(p, started as u32, ticked as u32, stop.then_some(self.tuned_at[n as usize])))
             });
             // SCAN-30: whichever of a dual scan's chips settles first
-            let period = self.mate_settles().map_or(period, |t| period.min(scan::step_period(period, ticked as u32, Some(t))));
+            let period = self.mate_settles().map_or(period, |t| period.min(scan::step_period(period, started as u32, ticked as u32, Some(t))));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
@@ -1010,6 +1017,10 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             sq_at: [0; 2],
             tuned_at: [0; 2],
             chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
+            tail_mute: [(ferrite_core::softsq::TailMute::DEFAULT, false); 2],
+            tail_chip: None,
+            #[cfg(feature = "bench")]
+            tail_from: 0,
             #[cfg(feature = "bench")]
             sq_tuned: [(0, false); 2],
             #[cfg(feature = "bench")]
@@ -1193,6 +1204,9 @@ pub async fn task() {
         // MODE-3: a held exclusive mode is checked by its lease's end at the latest.
         r.lease_check().await;
         let wake = r.wake_at(at);
+        // SQL-22: a call on: the drop is looked for between ticks
+        let peek = r.tail_armed().then(|| Instant::now() + embassy_time::Duration::from_millis(ferrite_core::softsq::PEEK_MS)).filter(|&p| p < wake);
+        let wake = peek.unwrap_or(wake);
         // TERM-33 `afsk-bk`: TMR5's tone changes, waited on only while one plays (`afskbk`); TERM-34: the suite's
         // next step at its time (`suite`). Each handled at once, with nothing else after it (no snapshot: nothing
         // the UI sees changes).
@@ -1246,6 +1260,10 @@ pub async fn task() {
                     ticked = now_ms();
                     did_tick = true;
                 }
+            }
+            Either4::Second(()) if peek.is_some() => {
+                r.tail_peek();
+                continue;
             }
             Either4::Second(()) => {
                 started = now_ms();

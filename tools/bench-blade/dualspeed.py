@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dual scan's speed (SCAN-30, MENU 0 1 6): channels a second with it Off and On, over 60 quiet channels on 2 m, on 70 cm
-and half on each, with nothing else watched, A+B, and the APRS slot. Listening only: nothing transmits.
+half on each and all but two on 2 m (lopsided), with nothing else watched, A+B, and the APRS slot. Listening only: nothing transmits.
 
     dualspeed.py PORT [--zones mixed,uhf,vhf] [--watch Off,A+B] [--n 60] [--secs 6]        # a bench build"""
 import argparse
@@ -13,7 +13,8 @@ import scantest as st
 def zone(kind, n):
     v = [149.0 + i * 0.0125 for i in range(n)]
     u = [447.0 + i * 0.0125 for i in range(n)]
-    f = {"vhf": v, "uhf": u, "mixed": v[: n // 2] + u[: n - n // 2]}[kind]
+    f = {"vhf": v, "uhf": u, "mixed": v[: n // 2] + u[: n - n // 2],
+         "lopsided": v[: n - 2] + u[:2]}[kind]
     return [(901 + i, f"D{i:02}", round(x, 4), "mode=NFM") for i, x in enumerate(f)]
 
 

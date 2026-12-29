@@ -112,6 +112,7 @@ pub fn tick<S: ChannelStore>(app: &mut App, store: &S) {
     if km == 0 {
         if app.local.state != State::Off {
             app.local = Local::OFF;
+            relist(app);
             leave(app, store);
         }
         return;
@@ -119,6 +120,7 @@ pub fn tick<S: ChannelStore>(app: &mut App, store: &S) {
     let Some(here) = crate::screens::zones::here(store) else {
         if app.local.state != State::NoPos {
             app.local = Local { state: State::NoPos, ..Local::OFF };
+            relist(app);
         }
         return;
     };
@@ -186,6 +188,13 @@ fn find<S: ChannelStore>(store: &S, here: Pos, km: u16, ver: u32, old: &Local) -
 }
 
 /// MENU 0 2 5 turned Off: a slot on Local goes to its channel's own zone, on the same channel (nothing retunes).
+/// SCAN-25: the scans running on Local get their list as it is now.
+fn relist(app: &mut App) {
+    for i in (0..app.slots.len()).filter(|&i| app.slots[i].zone == LOCAL) {
+        app.radio.refresh |= 1 << i;
+    }
+}
+
 fn leave<S: ChannelStore>(app: &mut App, store: &S) {
     for s in app.slots.iter_mut().filter(|s| s.zone == LOCAL) {
         match s.ch {

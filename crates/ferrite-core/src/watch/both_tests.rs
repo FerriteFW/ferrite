@@ -507,3 +507,79 @@ fn refused_it_takes_turns() {
     r.run(5_000);
     assert!(r.log.iter().all(|x| x.sel != [true; 2]) && r.share(C).0 >= 70 && r.share(0).0 >= 5 && r.share(1).0 >= 5);
 }
+
+/// WATCH-2.2, SAFE-24, TX-23 with an operator who does anything at any moment: slots retuned, turned off, muted and made
+/// active, APRS mode on and off, Battery Save, scans, key-ups in a packet, the hold refused, calls on every frequency.
+/// Always: no chip read without its receive select, no receive select beside a transmit one, who has the audio keeps it
+/// until that closes (but for the active slot over a watched one, WATCH-3), and left alone the radio comes back to both paths with C heard all the time.
+#[test]
+fn a_random_operator_never_leaves_it_deaf() {
+    let seeds = std::env::var("BOTH_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300u64);
+    let from = std::env::var("BOTH_FROM").ok().and_then(|s| s.parse().ok()).unwrap_or(1u64);
+    for seed in from..from + seeds {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut rnd = move |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            ((x >> 24) % n as u64) as u32
+        };
+        let all = [U1, U2, V1, V1 + 40_000, APRS];
+        let mut r = Radio::new(cfg([U1, U2, APRS]), true);
+        for _ in 0..60 {
+            let now = r.t;
+            let what = rnd(13);
+            match what {
+                0 | 1 => r.c.freq[rnd(2) as usize] = all[rnd(5) as usize],
+                2 => r.c.active = rnd(2) as u8,
+                3 => r.c.off = if rnd(2) == 0 { 0 } else { 1 << rnd(2) } & !(1 << r.c.active),
+                4 => r.c.set = 1 << C | 1 << r.c.active | rnd(4) as u8,
+                5 => (r.c.prio, r.c.aprs) = if rnd(3) == 0 { (0, 0) } else { (1 << C, 1 << C) },
+                6 => r.asleep = r.scan.is_none() && r.c.aprs != 0 && rnd(2) == 0,
+                7 => r.allow = rnd(4) != 0,
+                8 if r.scan.is_none() => {
+                    (r.asleep, r.c.active) = (false, 0);
+                    r = r.scan(["VVVVUUUU", "VUVUVUVU", "UUUUUUUU", "VVVVVVVV"][rnd(4) as usize]);
+                }
+                8 => (r.scan, r.c.steps) = (None, 0),
+                9 | 10 => {
+                    // a key-up, as the Radio task does it: its hold let go, keyed, no receive tick, the unkey
+                    let tx = [Sel::VhfTx, Sel::UhfTx][rnd(2) as usize];
+                    let mut s = Steps::default();
+                    let _ = r.path.hold_both(Hold::Kept, false, &mut s);
+                    r.path.key_up(tx, now, &mut s).unwrap();
+                    r.pins(&s);
+                    assert!(r.sel == [false; 2], "seed {seed}: keyed at {now} with {:?}", r.sel);
+                    r.t += 10 * (1 + rnd(300));
+                    let mut s = Steps::default();
+                    r.path.unkey(r.t, &mut s);
+                    r.pins(&s);
+                    r.tuned[tx.chip() as usize] = None;
+                }
+                _ => {
+                    let (f, from) = (all[rnd(5) as usize], now + rnd(400));
+                    r.air.push((f, from, from + 100 + rnd(3_000)));
+                }
+            }
+            let k = r.log.len();
+            r.run(10 * (1 + rnd(120)));
+            // left alone since `what`: the audio stays with its slot while that is open
+            for w in r.log[(k + 1).min(r.log.len())..].windows(2) {
+                if let (Some(a), true) = (w[0].audio, r.scan.is_none() && !r.asleep) {
+                    let first = a != C && w[1].audio == Some(r.c.active); // WATCH-3: the active slot's before a watched one's
+                    assert!(first || w[1].open & 1 << a == 0 || w[1].audio == Some(a), "seed {seed}: slot {a} cut at {} for {:?}", w[1].t, w[1].audio);
+                }
+            }
+        }
+        // left alone, awake, A and B on 70 cm beside C: both paths, C never without its chip, a packet and a call heard
+        r.air.clear();
+        (r.scan, r.asleep, r.allow) = (None, false, true);
+        r.c = cfg([U1, U2, APRS]);
+        r.run(2_000);
+        let (k, t) = (r.log.len(), r.t);
+        r.air = std::vec![(APRS, t + 500, t + 1_200), (U1, t + 3_000, t + 5_000)];
+        r.run(6_000);
+        assert!(r.log[k..].iter().all(|s| s.sel == [true; 2] && s.on[0] == Some(C)), "seed {seed}: C lost its chip");
+        assert!(r.log[k..].iter().any(|s| s.audio == Some(C)) && r.log[k..].iter().any(|s| s.audio == Some(0)), "seed {seed}: deaf");
+    }
+}

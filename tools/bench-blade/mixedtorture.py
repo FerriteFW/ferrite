@@ -81,7 +81,7 @@ class Caller:
             print("  caller:", bad, flush=True)
 
 
-def both(port, caller, note, match=""):
+def both(port, caller, note, match="", level=-10):
     """Calls on 2 m and 70 cm, turn about and apart, each at its own time."""
     def timed(length, gap, seed, uhf):
         r, t, ev, i = random.Random(seed), 2.0, [], 0
@@ -103,7 +103,7 @@ def both(port, caller, note, match=""):
     with st.bench(port, base=zone2) as radio:
         spec = {n: ("", [{"at": e["at"], "len": e["len"], "off": e["mhz"] * 1e6 - st.CENTRE} for e in ev if e["mhz"] > 300]) for n, (_, ev) in cases.items()}
         dual = radio.get("0 1 6")
-        blade = wt.Blade(-10, spec)
+        blade = wt.Blade(level, spec)
         try:
             for name, (how, ev) in sorted(cases.items(), key=lambda c: "scan" not in c[1][0]):  # the scans first: A is on the zone
                 aprs, scan = "aprs" in how, "scan" in how
@@ -229,7 +229,7 @@ def main():
     if "both" in parts:
         if not a.caller:
             raise SystemExit("both needs --caller")
-        both(a.port, a.caller, note, a.match)
+        both(a.port, a.caller, note, a.match, a.level)
     if a.out:
         json.dump(res, open(a.out, "w"), indent=1)
 

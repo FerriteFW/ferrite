@@ -491,7 +491,7 @@ impl App {
         }
         // MODE-6.5: everything App::new queued for the Radio task goes again below; its copies would overflow the
         // queue at power-on and push out the settings that matter (the active slot, the watch set, the APRS slot).
-        self.out.q = ferrite_core::cmdq::CmdRing::new();
+        (self.out.q, self.out.lost) = (ferrite_core::cmdq::CmdRing::new(), false);
         self.active.load(r);
         self.active %= SLOTS as u8;
         self.watch.load(r);

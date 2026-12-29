@@ -3,6 +3,7 @@
 //! 40 ms, a tone 120 ms). The UI answers one position each tick.
 
 extern crate std;
+mod found;
 use super::*;
 use crate::freq::mhz;
 use crate::msg::{RadioCmd as C, SLOTS};
@@ -65,6 +66,10 @@ struct Radio {
     heard: [u32; SLOTS],
     turns: [Vec<u32>; SLOTS],
     both_ms: u32,
+    /// the UI looks this often (ms; 0: at once each tick), answering each new ask once.
+    ui_ms: u32,
+    ui_at: u32,
+    ui_seen: [Option<(u8, u16)>; 2],
 }
 
 fn zone(v: u16, u: u16) -> Vec<Chan> {
@@ -78,7 +83,7 @@ impl Radio {
         let mut r = Radio {
             zone, prio: prio.to_vec(), calls: Vec::new(), cs: ChanScans::new(), scans: [Scan::new(); 3], watcher: Watch::new(), hop: Hop::new(), path: Path::new(),
             set: 1, prio_slots: 0, freq: [mhz(144) + 10_000, mhz(145), mhz(144) + 39_000], tone: 0, mate_tone: 0, tuned: [None; 2], at: [0; 2], air: None,
-            now: 1_000, tunes: Vec::new(), hits: Vec::new(), heard: [0; SLOTS], turns: Default::default(), both_ms: 0,
+            now: 1_000, tunes: Vec::new(), hits: Vec::new(), heard: [0; SLOTS], turns: Default::default(), both_ms: 0, ui_ms: 0, ui_at: 0, ui_seen: [None; 2],
         };
         r.cmd(C::DualScan(dual));
         r
@@ -188,7 +193,7 @@ impl Radio {
         self.watcher.quiet(empty);
         let c = Cfg { set: self.set, active: 0, freq: self.freq, prio: self.prio_slots, steps: self.scans[0].running() as u8, first: true, ..Cfg::default() };
         let out = self.watcher.turn(now, &c, sq, heard, false);
-        let ask = self.cs.want(&self.scans);
+        let ask = self.cs.wants(&self.scans);
         // the chips and the path
         let was = self.hop.chip().and_then(|n| self.tuned[n as usize]).map(|t| t.0);
         let path = self.hop.next(now, &out, 0);
@@ -221,7 +226,7 @@ impl Radio {
         let ended = now + 3;
         let of = |n: Option<u8>| n.map(|n| self.at[n as usize]);
         let look = self.hop.chip().filter(|_| self.scans[0].listening());
-        let p = step_period(10, ended, of(look)).min(step_period(10, ended, of(self.air.map(|a| a.0))));
+        let p = step_period(10, now, ended, of(look)).min(step_period(10, now, ended, of(self.air.map(|a| a.0))));
         let next = ended + p as u32;
         let s = self.hop.chip().and_then(|n| self.tuned[n as usize]).map(|t| t.0);
         if let Some(s) = s.filter(|&s| (s as usize) < SLOTS) {
@@ -233,13 +238,19 @@ impl Radio {
         self.both_ms += if self.path.both() { next - now } else { 0 };
         self.now = next;
         // the UI answers
-        if let Some((0, pos)) = ask {
+        if self.ui_ms > 0 {
+            if self.now < self.ui_at || ask == self.ui_seen {
+                return;
+            }
+            (self.ui_seen, self.ui_at) = (ask, self.now + self.ui_ms);
+        }
+        for (_, pos) in ask.into_iter().flatten() {
             let c = self.zone[pos as usize];
             self.cmd(C::ScanEntryLook { slot: 0, pos, mode: Look::byte(0, false), rx_tone: c.tone });
-            self.cmd(C::ScanEntry { slot: 0, pos, rx: c.rx });
             if self.cs.tx && c.tx != c.rx {
                 self.cmd(C::ScanEntryTx { slot: 0, pos, tx: c.tx });
             }
+            self.cmd(C::ScanEntry { slot: 0, pos, rx: c.rx });
         }
     }
 
@@ -270,8 +281,18 @@ fn a_zone_on_both_bands_is_walked_faster() {
             r.run(12_000); // the first round learns the zone
         }
         let (a, b) = (off.rate(20_000), on.rate(20_000));
+        assert!(b >= 100, "{v}+{u}: {b}: a chip that settles during the other's tick is read at once (SCAN-29.1)");
         assert!(b * 100 >= a * times, "{v}+{u}: {a} stops a second off, {b} on");
         assert!(on.cs.dual_live(0) && !off.cs.dual_live(0) && off.both_ms == 0);
+        // with nothing known ahead, two different positions are asked for at once, and with it off
+        for r in [&mut off, &mut on] {
+            r.cs.cache.clear();
+        }
+        let [w, t] = on.cs.wants(&on.scans);
+        assert_eq!(w, on.cs.want(&on.scans));
+        assert!(w.is_some() && t.is_some() && t != w, "{w:?} {t:?}");
+        let [w, t] = off.cs.wants(&off.scans);
+        assert!(w.is_some() && t.is_some() && t != w, "off as well: {w:?} {t:?}");
         let round = (v.max(u) as u32 * 2_000 / b.max(1)) * 3 / 2;
         let from = on.now - round;
         let seen: BTreeSet<Freq10> = on.tunes.iter().filter(|t| t.0 >= from).map(|t| t.2).collect();
@@ -321,7 +342,8 @@ fn each_chip_remembers_a_wrong_tone() {
         r.calls = std::vec![Call { f: z[p].rx, from: r.now, to: r.now + 9_000, tone: 1_000 }];
         let (from, n) = (r.now, crate::freq::band(z[p].rx).1);
         r.run(8_000);
-        let t: Vec<_> = r.tunes.iter().filter(|t| t.0 >= from && t.1 == n).collect();
+        // from the stop it is on as the call begins
+        let t: Vec<_> = r.tunes.iter().filter(|t| t.0 + QUIET_MS >= from && t.1 == n).collect();
         let waits = t.windows(2).filter(|w| w[0].2 == z[p].rx && w[1].0 - w[0].0 >= TONE_WAIT_CTCSS_MS).count();
         let laps = t.iter().filter(|t| t.2 == z[p].rx).count();
         assert!(laps > 4 && waits == 2, "stop {p}: {waits} waits in {laps} laps");
@@ -738,4 +760,18 @@ fn only_its_own_hold_is_let_go() {
     assert!(!p.both() && hold(&mut p, true, &mut s));
     p.rx(PathRx::Bk(Sel::HfRx), Cause::ActiveSlot, 0, &mut s).unwrap();
     assert!(!hold(&mut p, true, &mut s) && !p.both(), "never with the relay energised");
+}
+
+/// SCAN-19: an ordinary scan of 512 channels, its answers a drawing screen apart (20 ms), is about as fast as one of 20,
+/// all of whose channels the cache holds.
+#[test]
+fn a_long_list_scans_as_fast_as_a_short_one() {
+    let [short, long] = [20, DUAL_MAX].map(|n| {
+        let mut r = Radio::new(zone(0, n), false, &[]);
+        r.ui_ms = 20;
+        r.start(0, 0);
+        r.run(5_000);
+        r.rate(20_000)
+    });
+    assert!(long * 100 >= short * 95, "20 channels: {short} a second, 512: {long}");
 }

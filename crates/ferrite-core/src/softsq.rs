@@ -95,6 +95,77 @@ impl ChipSq {
     }
 }
 
+/// SQL-22 (ferrite#103): how far a level must fall under what it was, in half dB, to be a carrier gone and not a fade.
+const DROP: i16 = 2 * 12;
+/// SQL-22: how much the noise must rise with it (REG_65, dB): a real drop leaves the band's noise.
+const NOISE_RISE: i16 = 10;
+/// SQL-22: or the drop's first moment, before the level has finished falling: less of a fall with more of a rise (on the
+/// radio the noise jumps about 3 ms ahead of the level).
+const EARLY_DROP: i16 = 2 * 4;
+const EARLY_RISE: i16 = 15;
+/// SQL-22: the longest it mutes. The squelch closes well before (100 ms, 240 on the RM-08 below 100 MHz, and the chip's
+/// own delay); one still open then has a weaker station on it, which is heard from here.
+const MUTE_MAX_MS: u16 = 300;
+/// SQL-22: how often an open squelch's chip is looked at between ticks, for the drop alone.
+pub const PEEK_MS: u64 = 3;
+
+/// SQL-22 (ferrite#103): the burst of noise after a strong carrier drops, muted from the first reading that shows it,
+/// while the squelch's own close (SQL-18.7's 100 ms and the chip's delay) runs on. Only the audio: the slot stays
+/// open, so a call that comes back within the hold is heard again at once, and a weak signal, whose fall to the noise
+/// is less than [`DROP`], keeps the hold's audio as before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TailMute {
+    /// The level (half dB) and noise it had, averaged over about four readings; None while closed.
+    was: Option<(i16, i16)>,
+    /// Muting, and for how long.
+    muted: Option<u16>,
+}
+
+impl TailMute {
+    pub const DEFAULT: TailMute = TailMute { was: None, muted: None };
+
+    /// Whether to look between ticks: a call is on.
+    pub fn armed(&self) -> bool {
+        self.was.is_some()
+    }
+
+    /// A look between ticks: whether this reading changes it, to muted (the drop) or back (a fade over). The levels
+    /// and the time stay the ticks' own.
+    pub fn peek(&mut self, rssi: u16, noise: u8) -> Option<bool> {
+        let gone = self.gone(rssi as i16, noise as i16);
+        if !self.armed() || gone == self.muted.is_some() {
+            return None;
+        }
+        self.muted = gone.then_some(0);
+        Some(gone)
+    }
+
+    fn gone(&self, r: i16, n: i16) -> bool {
+        self.was.is_some_and(|(wr, wn)| r <= wr - DROP && n >= wn + NOISE_RISE || r <= wr - EARLY_DROP && n >= wn + EARLY_RISE)
+    }
+
+    /// A tick's reading (`rssi` in half dB, as REG_67; `noise` as REG_65), `dt_ms` after the one before, with the
+    /// squelch's decision; true: mute now.
+    pub fn step(&mut self, open: bool, rssi: u16, noise: u8, dt_ms: u16) -> bool {
+        let (r, n) = (rssi as i16, noise as i16);
+        let Some((wr, wn)) = self.was.filter(|_| open) else {
+            *self = TailMute { was: open.then_some((r, n)), muted: None };
+            return false;
+        };
+        if self.gone(r, n) {
+            let ms = self.muted.map_or(0, |m| m.saturating_add(dt_ms));
+            if ms < MUTE_MAX_MS {
+                self.muted = Some(ms);
+                return true;
+            }
+            *self = TailMute { was: Some((r, n)), muted: None };
+            return false;
+        }
+        *self = TailMute { was: Some((wr + (r - wr) / 4, wn + (n - wn) / 4)), muted: None };
+        false
+    }
+}
+
 /// SQL-18.8: a tone match held through a short loss while the squelch is open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ToneHold {
@@ -472,5 +543,60 @@ mod tests {
         assert!(t.step(true, true, 50));
         assert!(t.step(false, true, 50));
         assert!(!t.step(false, true, 50), "two at 50 ms");
+    }
+
+    /// SQL-22 (ferrite#103): a strong carrier's drop mutes on the first reading; a weak one's fall and a dip that isn't
+    /// noise don't; the carrier back, or the squelch closed, ends it.
+    #[test]
+    fn sql_22_a_strong_carrier_gone_mutes_at_once() {
+        let mut t = TailMute::DEFAULT;
+        for _ in 0..20 {
+            assert!(!t.step(true, 190, 17, 10)); // -65 dBm
+        }
+        assert!(t.step(true, 120, 55, 10), "-100 dBm and the band's noise");
+        for _ in 0..10 {
+            assert!(t.step(true, 120, 55, 10), "held while the squelch closes");
+        }
+        assert!(!t.step(true, 188, 18, 10), "back within the hold");
+        assert!(t.step(true, 120, 55, 10));
+        assert!(!t.step(false, 120, 55, 10), "closed: the squelch mutes by itself");
+        assert!(!t.step(true, 120, 55, 10), "a new call starts from its own level");
+
+        let mut weak = TailMute::DEFAULT;
+        for _ in 0..20 {
+            assert!(!weak.step(true, 138, 42, 10)); // -91 dBm over a -100 floor
+        }
+        assert!(!weak.step(true, 120, 55, 10), "a weak signal keeps the hold");
+
+        let mut dip = TailMute::DEFAULT;
+        for _ in 0..20 {
+            dip.step(true, 190, 17, 10);
+        }
+        assert!(!dip.step(true, 150, 20, 10), "weaker but still quiet: speech goes on");
+    }
+
+    /// SQL-22: a look between ticks finds the drop and mutes; it does nothing with no call on or already muted.
+    #[test]
+    fn sql_22_a_look_between_ticks_finds_the_drop() {
+        let mut t = TailMute::DEFAULT;
+        assert!(!t.armed() && t.peek(120, 55).is_none(), "no call");
+        t.step(true, 190, 17, 10);
+        assert!(t.armed() && t.peek(186, 19).is_none());
+        assert_eq!(t.peek(188, 40), None, "noise alone, the level still there: another station beside it");
+        assert_eq!(t.peek(180, 36), Some(true), "the drop's first moment");
+        assert_eq!(t.peek(120, 55), None, "muted already");
+        assert!(t.step(true, 120, 55, 10), "the tick keeps it");
+        assert_eq!(t.peek(186, 19), Some(false), "a fade over: heard at once");
+        assert!(!t.step(true, 188, 18, 10), "and the tick agrees");
+    }
+
+    /// SQL-22: a weaker station answering before the squelch closes isn't muted for good.
+    #[test]
+    fn sql_22_a_weaker_station_is_heard_again() {
+        let mut t = TailMute::DEFAULT;
+        t.step(true, 190, 17, 10);
+        let muted = (0..100).take_while(|_| t.step(true, 140, 40, 10)).count();
+        assert!((25..=31).contains(&muted), "{muted} ticks");
+        assert!((0..100).all(|_| !t.step(true, 140, 40, 10)), "and stays heard");
     }
 }

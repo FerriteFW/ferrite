@@ -63,6 +63,23 @@ pub fn key(c: &RadioCmd) -> Option<u16> {
     })
 }
 
+/// The slot whose channel scan's list, or its answers to the scan's asks, a command is part of.
+pub fn scan_list(c: &RadioCmd) -> Option<u8> {
+    match *c {
+        RadioCmd::ScanSet { slot, .. }
+        | RadioCmd::ScanSkipAt { slot, .. }
+        | RadioCmd::ScanHeldAt { slot, .. }
+        | RadioCmd::ScanPrio { slot, .. }
+        | RadioCmd::ScanResume { slot, .. }
+        | RadioCmd::ScanChans { slot, .. }
+        | RadioCmd::ScanEntry { slot, .. }
+        | RadioCmd::ScanEntryLook { slot, .. }
+        | RadioCmd::ScanEntryTx { slot, .. }
+        | RadioCmd::ScanEntryTxTone { slot, .. } => Some(slot),
+        _ => None,
+    }
+}
+
 /// The queue: N commands, oldest first.
 pub struct CmdRing<const N: usize> {
     q: [Option<RadioCmd>; N],
@@ -120,6 +137,27 @@ impl<const N: usize> CmdRing<N> {
         self.q[n] = Some(c);
         self.len += 1;
         dropped
+    }
+
+    /// Takes out what waits of the scan lists of the slots in `mask` ([`scan_list`]).
+    pub fn drop_scans(&mut self, mask: u8) {
+        for i in (0..self.len()).rev() {
+            if self.q[i].is_some_and(|c| scan_list(&c).is_some_and(|s| mask & 1 << s != 0)) {
+                self.remove(i);
+            }
+        }
+    }
+
+    /// The slots whose scan lists wait here, and those among them whose scan starts with it.
+    pub fn scans(&self) -> (u8, u8) {
+        let mut m = (0, 0);
+        for c in self.q.iter().flatten() {
+            if let Some(s) = scan_list(c) {
+                m.0 |= 1 << s;
+                m.1 |= (matches!(c, RadioCmd::ScanChans { .. }) as u8) << s;
+            }
+        }
+        m
     }
 
     /// The oldest command, taken.

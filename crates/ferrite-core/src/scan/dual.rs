@@ -38,7 +38,7 @@ impl Walker {
 
     /// As a whole engine, with what `s` shares. No priority looks: they are the lead's (SCAN-12).
     fn scan(&self, s: &Scan) -> Scan {
-        Scan { st: self.st, pos: self.pos, again: self.again, quiet: false, prio_ms: 0, look: None, ..*s }
+        Scan { st: self.st, pos: self.pos, again: self.again, quiet: false, prio_ms: 0, look: None, back: NO_WANT, ..*s }
     }
 }
 
@@ -114,7 +114,7 @@ impl Dual {
         if self.unfit || len > DUAL_MAX || self.unknown(len).is_some() {
             return false;
         }
-        let skipped = |p: u16| s.nuisance[..s.nn as usize].iter().any(|&x| x / div == p);
+        let skipped = |p: u16| s.nuisance[..s.nn as usize].iter().any(|&x| x.is_multiple_of(div) && x / div == p);
         (0..2u8).all(|c| (0..len).any(|p| self.chip(p) == Some(c) && !skipped(p)))
     }
 }
@@ -194,6 +194,7 @@ impl ChanScans {
                 d.on = on;
                 d.reset(0);
             }
+            RadioCmd::ScanTx(_) => d.reset(0),
             RadioCmd::ScanSet { slot, .. } if d.on => d.reset(slot % 3 + 1),
             RadioCmd::ScanEntry { slot, pos, rx } if d.slot == slot % 3 + 1 => d.learn(pos, rx),
             RadioCmd::ScanEntryTx { slot, pos, tx } if d.slot == slot % 3 + 1 && self.tx => {
@@ -268,6 +269,7 @@ impl ChanScans {
         let l = self.half(i, self.dual.lead ^ 1);
         let mut o = match l.at(w.pos) {
             None => m.pass(&l, now),
+            Some(_) if m.skipped(&l, w.pos) => m.pass(&l, now), // skipped since, from a priority look's call
             Some(PENDING) => return None,
             Some(f) => {
                 let r = r.filter(|r| r.stop == f)?;
@@ -302,48 +304,50 @@ impl ChanScans {
         let chip = self.dual.lead ^ 1;
         path.filter(|&p| p != chip)?;
         let at = self.half(i, chip).at(w.pos).filter(|&f| f != PENDING);
-        let look = self.cache.get(i as u8, w.pos / (1 + self.tx as u16)).and_then(|e| e.look());
+        let look = self.cache.get(i as u8, w.pos / (1 + self.tx as u16)).and_then(|e| e.look_at(self.tx && !w.pos.is_multiple_of(2)));
         Some(Lend { chip, tune: at.map(|f| (f, look)) })
     }
 
-    /// The `k`th stop ahead of the lead or the mate on its own chip.
-    fn ahead(&self, i: usize, up: bool, from: u16, chip: u8, k: u16) -> Option<u16> {
-        let n = self.spans[i].len as u32;
-        let mut p = from as u32;
-        let mut k = k;
+    /// The next stops ahead of the lead or the mate on its own chip, into every second place of `out`: in one pass, a
+    /// long list with few stops on one band being walked once a tick, not once a stop.
+    fn ahead(&self, i: usize, up: bool, from: u16, chip: u8, out: &mut [Option<u16>]) {
+        let n = self.spans[i].len;
+        let mut out = out.iter_mut().step_by(2);
+        let mut p = from;
         for _ in 1..n {
-            p = if up { p + 1 } else { p + n - 1 } % n;
-            if self.dual.chip(p as u16) == Some(chip) {
-                if k == 0 {
-                    return Some(p as u16);
-                }
-                k -= 1;
+            p = match up {
+                true if p + 1 >= n => 0,
+                true => p + 1,
+                false if p == 0 => n - 1,
+                false => p - 1,
+            };
+            if self.dual.chip(p) == Some(chip) {
+                let Some(x) = out.next() else { return };
+                *x = Some(p);
             }
         }
-        None
     }
 
-    /// The positions a dual scan wants in the cache, soonest first: where the two are, the priority channels, then the
+    /// The positions a dual scan wants in the cache, the priority channels and where the two are, then the
     /// next [`EACH`] stops of each in turn. While its list is being learned: the ordinary scan's.
     fn wanted(&self, i: usize, s: &Scan) -> [Option<u16>; DUAL_KEEP] {
         let mut k = [None; DUAL_KEEP];
         let here = chan_at(s, self.tx);
-        k[0] = Some(here);
-        for (j, x) in k[2..2 + PRIO_MAX].iter_mut().enumerate() {
+        // the priority channels first, as [`want`]
+        for (j, x) in k[..PRIO_MAX].iter_mut().enumerate() {
             *x = self.spans[i].prio(j as u8);
         }
         let mate = self.dual.mate.filter(|_| self.dual_live(i));
-        let far = &mut k[2 + PRIO_MAX..];
+        k[PRIO_MAX] = Some(here);
         let n = self.spans[i].len as u32;
         if let Some(w) = mate {
             let m = w.pos / (1 + self.tx as u16);
-            k[1] = Some(m);
-            for j in 0..EACH {
-                k[2 + PRIO_MAX + 2 * j as usize] = self.ahead(i, s.up, here, self.dual.lead, j);
-                k[3 + PRIO_MAX + 2 * j as usize] = self.ahead(i, s.up, m, self.dual.lead ^ 1, j);
-            }
+            k[PRIO_MAX + 1] = Some(m);
+            let far = &mut k[2 + PRIO_MAX..];
+            self.ahead(i, s.up, here, self.dual.lead, far);
+            self.ahead(i, s.up, m, self.dual.lead ^ 1, &mut far[1..]);
         } else {
-            for (d, x) in (1..=(AHEAD as u32).min(n.saturating_sub(1))).zip(far) {
+            for (d, x) in (1..=(AHEAD as u32).min(n.saturating_sub(1))).zip(&mut k[2 + PRIO_MAX..]) {
                 *x = Some((if s.up { here as u32 + d } else { here as u32 + n - d % n } % n) as u16);
             }
         }
@@ -368,6 +372,19 @@ impl ChanScans {
         let soon = self.wanted(i, s).into_iter().flatten().find(missing);
         let learn = || self.dual.unknown(span.len).filter(|_| span.len <= DUAL_MAX && !self.dual.unfit);
         Some(soon.or_else(learn).map(|p| (i as u8, p)))
+    }
+
+    /// SCAN-30: [`ChanScans::want`], and while both chips walk the next position after it wanted soon: asked for with it,
+    /// or a list longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125). An
+    /// ordinary scan asks for two as well: a list of 512 went at 42 to 49 a second, a short one at 62.
+    pub fn wants(&self, scans: &[Scan; 3]) -> [Option<(u8, u16)>; 2] {
+        let Some(i) = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i)) else {
+            let first = self.want(scans);
+            return [first, first.and_then(|_| self.want_but(scans, first))];
+        };
+        let mut missing = self.wanted(i, &scans[i]).into_iter().flatten().filter(|&p| self.spans[i].valid(p) && self.cache.get(i as u8, p).is_none()).map(|p| (i as u8, p));
+        let first = missing.next();
+        [first, missing.find(|&w| Some(w) != first)]
     }
 
     /// What of the dual scan's slot stays in the cache, over [`ChanScans::keeps`]: with two walking, one that waits for

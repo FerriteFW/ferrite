@@ -150,7 +150,8 @@ def part_max(r, template, mine, blade, loose=False):
         r.cmd(f'zone {z} "MANY"')
         r.cmd(f'zone {z + 1} "MANY2"')
     have = set(r.r.link.used(fl.CHANNEL))
-    nums = [n for n in range(MOST) if n not in have][:LONG]
+    # (loose: what is there already, scantest's template, is in the list too, and 513 is no dual scan)
+    nums = [n for n in range(MOST) if n not in have][: LONG - (len(have) if loose else 0)]
     half = len(nums) // 2
     mhz = lambda k: 150.0 + 0.0125 * k if k < half else 442.0 + 0.0125 * (k - half)  # noqa: E731
     mine.update(nums)
@@ -160,7 +161,7 @@ def part_max(r, template, mine, blade, loose=False):
         fill(r, template, z, nums[:half], mhz)
         fill(r, template, z + 1, nums[half:], lambda k: mhz(k + half))
     n = len(set(r.r.link.used(fl.CHANNEL)) - have)
-    say(n == min(LONG, MOST - len(have)), f"{n} channels in {'no zone' if loose else 'two zones'}")
+    say(n == len(nums), f"{n} channels in {'no zone' if loose else 'two zones'}")
     r.cmd("slot A active")
     if loose:
         r.drop_zones(st.ZONE)  # CHAN-37: one list of all channels is there only with no zones on the radio
@@ -191,7 +192,7 @@ def part_max(r, template, mine, blade, loose=False):
         say(start < 1.5, f"Dual {dual}: SIDE2 to scanning {start:.2f} s, home after {time.time() - t:.2f} s")
         time.sleep(2 if dual == "Off" else 15)  # a dual scan learns every channel's band first
         b = r.card("B").get("state")
-        say(("aused" in str(b)) == (dual == "On" and n <= DUAL_MAX), f"Dual {dual}: card B says {b}")
+        say(("aused" in str(b)) == (dual == "On" and LONG <= DUAL_MAX), f"Dual {dual}: card B says {b}")
         waits = []
         for _ in range(6):
             t = time.time()

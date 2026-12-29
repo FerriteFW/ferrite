@@ -285,14 +285,15 @@ fn a_zone_on_both_bands_is_walked_faster() {
         assert!(b >= 100, "{v}+{u}: {b}: a chip that settles during the other's tick is read at once (SCAN-29.1)");
         assert!(b * 100 >= a * times, "{v}+{u}: {a} stops a second off, {b} on");
         assert!(on.cs.dual_live(0) && !off.cs.dual_live(0) && off.both_ms == 0);
-        // with nothing known ahead, two different positions are asked for at once; one with it off
+        // with nothing known ahead, two different positions are asked for at once, and with it off
         for r in [&mut off, &mut on] {
             r.cs.cache.clear();
         }
         let [w, t] = on.cs.wants(&on.scans);
         assert_eq!(w, on.cs.want(&on.scans));
         assert!(w.is_some() && t.is_some() && t != w, "{w:?} {t:?}");
-        assert!(matches!(off.cs.wants(&off.scans), [Some(_), None]));
+        let [w, t] = off.cs.wants(&off.scans);
+        assert!(w.is_some() && t.is_some() && t != w, "off as well: {w:?} {t:?}");
         let round = (v.max(u) as u32 * 2_000 / b.max(1)) * 3 / 2;
         let from = on.now - round;
         let seen: BTreeSet<Freq10> = on.tunes.iter().filter(|t| t.0 >= from).map(|t| t.2).collect();
@@ -760,4 +761,18 @@ fn only_its_own_hold_is_let_go() {
     assert!(hold(&mut p, &mut held, true, &mut s) && held);
     p.rx(PathRx::Bk(Sel::HfRx), Cause::ActiveSlot, 0, &mut s).unwrap();
     assert!(!hold(&mut p, &mut held, true, &mut s) && !p.both(), "never with the relay energised");
+}
+
+/// SCAN-19: an ordinary scan of 512 channels, its answers a drawing screen apart (20 ms), is about as fast as one of 20,
+/// all of whose channels the cache holds.
+#[test]
+fn a_long_list_scans_as_fast_as_a_short_one() {
+    let [short, long] = [20, DUAL_MAX].map(|n| {
+        let mut r = Radio::new(zone(0, n), false, &[]);
+        r.ui_ms = 20;
+        r.start(0, 0);
+        r.run(5_000);
+        r.rate(20_000)
+    });
+    assert!(long * 100 >= short * 95, "20 channels: {short} a second, 512: {long}");
 }

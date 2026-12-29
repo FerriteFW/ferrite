@@ -1068,14 +1068,15 @@ pub fn chan_at(scan: &Scan, tx: bool) -> u16 {
 /// its priority channels (or a UI just keeping up never came to them), then the stop it is on, then the next [`AHEAD`] positions in the scan's direction; the
 /// first not yet answered.
 pub fn want(scan: &Scan, slot: u8, span: &ChanSpan, cache: &FreqCache, tx: bool) -> Option<u16> {
-    want_ahead(AHEAD, scan, slot, span, cache, tx)
+    want_ahead(AHEAD, scan, slot, span, cache, tx, NO_WANT)
 }
 
-fn want_ahead(ahead: u16, scan: &Scan, slot: u8, span: &ChanSpan, cache: &FreqCache, tx: bool) -> Option<u16> {
+/// (`but`: asked for already.)
+fn want_ahead(ahead: u16, scan: &Scan, slot: u8, span: &ChanSpan, cache: &FreqCache, tx: bool, but: u16) -> Option<u16> {
     if !scan.running() || span.is_empty() {
         return None;
     }
-    let missing = |p: u16| span.valid(p) && cache.get(slot, p).is_none();
+    let missing = |p: u16| p != but && span.valid(p) && cache.get(slot, p).is_none();
     let here = chan_at(scan, tx);
     if let Some(p) = (0..PRIO_MAX as u8).filter_map(|k| span.prio(k)).find(|&p| missing(p)) {
         return Some(p);
@@ -1388,13 +1389,15 @@ impl ChanScans {
 
     /// The (slot, position) to ask the UI for next ([`crate::msg::LiveAll::want`]), over the slots' channel scans.
     pub fn want(&self, scans: &[Scan; 3]) -> Option<(u8, u16)> {
-        if let Some(w) = self.dual_want(scans) {
-            return w;
-        }
+        self.dual_want(scans).unwrap_or_else(|| self.want_but(scans, None))
+    }
+
+    /// [`ChanScans::want`] for ordinary scans, past what is asked for already.
+    pub(super) fn want_but(&self, scans: &[Scan; 3], but: Option<(u8, u16)>) -> Option<(u8, u16)> {
         let on = || (0..3).filter(|&i| self.on[i]);
         // a scan waiting for its stop first, whichever slot's; and what is fetched ahead shared, or three lists pushed one
         // another's out of the cache and the last slot stood still
-        let waits = |i: &usize| scans[*i].running() && self.pending[*i] && self.cache.get(*i as u8, self.chan(&scans[*i])).is_none();
+        let waits = |i: &usize| scans[*i].running() && self.pending[*i] && self.cache.get(*i as u8, self.chan(&scans[*i])).is_none() && but != Some((*i as u8, self.chan(&scans[*i])));
         // (the one waiting longest)
         let since = |i: usize| match scans[i].st {
             St::Step(t) | St::Confirm(t) | St::Tone(t) => t,
@@ -1404,7 +1407,7 @@ impl ChanScans {
             return Some((i as u8, self.chan(&scans[i])));
         }
         let ahead = [AHEAD, AHEAD, 11, 5][on().count()];
-        on().find_map(|i| want_ahead(ahead, &scans[i], i as u8, &self.spans[i], &self.cache, self.tx).map(|p| (i as u8, p)))
+        on().find_map(|i| want_ahead(ahead, &scans[i], i as u8, &self.spans[i], &self.cache, self.tx, but.filter(|b| b.0 == i as u8).map_or(NO_WANT, |b| b.1)).map(|p| (i as u8, p)))
     }
 }
 

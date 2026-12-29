@@ -383,9 +383,13 @@ impl ChanScans {
     }
 
     /// SCAN-30: [`ChanScans::want`], and while both chips walk the next position after it wanted soon: asked for with it,
-    /// or a list longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125).
+    /// or a list longer than the cache was walked only as fast as one answer a tick (90 channels a second, not 125). An
+    /// ordinary scan asks for two as well: a list of 512 went at 42 to 49 a second, a short one at 62.
     pub fn wants(&self, scans: &[Scan; 3]) -> [Option<(u8, u16)>; 2] {
-        let Some(i) = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i)) else { return [self.want(scans), None] };
+        let Some(i) = self.dual_slot().filter(|&i| scans[i].running() && self.dual_live(i)) else {
+            let first = self.want(scans);
+            return [first, first.and_then(|_| self.want_but(scans, first))];
+        };
         let mut missing = self.wanted(i, &scans[i]).into_iter().flatten().filter(|&p| self.spans[i].valid(p) && self.cache.get(i as u8, p).is_none()).map(|p| (i as u8, p));
         let first = missing.next();
         [first, missing.find(|&w| Some(w) != first)]

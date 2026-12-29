@@ -73,17 +73,24 @@ def fill(r, template, zone, nums, mhz):
     print(f"     {n} channels written in {time.time() - t:.1f} s", flush=True)
 
 
+def rate(r, letters, secs=6):
+    n0, t0 = turns(r), time.time()
+    time.sleep(secs)
+    n1, dt = turns(r), time.time() - t0
+    return {k: (n1[k] - n0[k]) / dt for k in letters}
+
+
 def freqs(r, letters, secs):
     """Each slot's frequencies on its home card, and the count of its scan's steps a second."""
-    seen, n0, t0 = {k: set() for k in letters}, turns(r), time.time()
+    seen, t0 = {k: set() for k in letters}, time.time()
     while time.time() - t0 < secs:
         ui = r.ui()
         for k in letters:
             m = re.search(rf'^card {k} .*?freq=([\d.]+)', ui, re.M)
             if m:
                 seen[k].add(round(float(m.group(1)), 5))
-    n1, dt = turns(r), time.time() - t0
-    return seen, {k: (n1[k] - n0[k]) / dt for k in letters}
+    # the speed with the radio left alone: reading its screen takes the time its answers to the scan need
+    return seen, rate(r, letters)
 
 
 def held(r):

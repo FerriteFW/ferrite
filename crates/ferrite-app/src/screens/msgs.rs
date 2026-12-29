@@ -1286,6 +1286,7 @@ impl View for Compose {
                     (!to || c.is_ascii_alphanumeric() || c == b'-').then_some(c)
                 });
                 s.taps = i;
+                let before = cur.len();
                 if again {
                     pop(&mut cur);
                     cur.push(&[c]);
@@ -1294,7 +1295,8 @@ impl View for Compose {
                 } else if !to {
                     refuse_full(app, s);
                 }
-                s.key = k + 1;
+                // TEXT-5: a refused key added nothing: the key again is refused too, it doesn't change the last letter
+                s.key = if again || cur.len() > before { k + 1 } else { 0 };
                 s.at = now;
             }
             // APRS-17.8: V/M sends a beacon; the draft stays as it is

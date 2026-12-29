@@ -188,8 +188,12 @@ pub(crate) fn follow(app: &mut App, store: &impl ChannelStore) -> bool {
         }
         Screen::Browse(b) => {
             let ver = Mix::new().h(&store.chan_version()).h(&(if b.nearby() { ver } else { 0 })).get();
-            if h.list == BROWSE + b.view && h.sel == b.cur.sel && h.ver == ver {
-                Now::Same // (the view isn't made up for nothing)
+            // (the view isn't made up for nothing: nor under a stored channel's editor, which has its number (EDIT-8). Each
+            // edit changes the records, and some views look through them all: the row is found again on the way back)
+            let editor = super::chedit::open_editor(app).filter(|_| at.is_some()).and_then(|e| e.num);
+            if h.list == BROWSE + b.view && h.sel == b.cur.sel && (h.ver == ver || editor.is_some()) {
+                h.id = editor.map_or(h.id, |n| n as u32); // (given another number there: that one)
+                Now::Same
             } else {
                 browse::held(b, app, store, |sel, n, id| h.step(BROWSE + b.view, sel, n, ver, id))
             }

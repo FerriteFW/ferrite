@@ -362,6 +362,36 @@ fn a_number_picked_goes_to_its_channel() {
     assert!(t.s.get(b.num).is_none());
 }
 
+/// EDIT-5, EDIT-8: a stored channel given another number in its editor, and one before it deleted meanwhile: BACK is on that
+/// channel's actions, not on the ones of the channel now in its row.
+#[test]
+fn a_number_changed_in_the_editor_is_followed() {
+    use crate::screens::chedit::ChEdit;
+    let mut t = T::new();
+    let (a, b) = actions(&mut t, Mode::Actions(5));
+    let mut num = b.num;
+    for cell in 3..15 {
+        t.app.open_screen(Screen::ChEdit(ChEdit { cell, num: Some(b.num) }));
+        t.wait(100);
+        t.knob(1);
+        t.wait(100);
+        let Screen::ChEdit(e) = t.screen() else { panic!("{:?}", t.screen()) };
+        num = e.num.unwrap();
+        if num != b.num {
+            break;
+        }
+        t.tap(Key::Exit);
+    }
+    assert_ne!(num, b.num);
+    t.s.request(Op::DeleteChannel(a.num));
+    t.wait(100);
+    t.tap(Key::Exit);
+    t.wait(100);
+    let Screen::Browse(s) = t.screen() else { panic!("{:?}", t.screen()) };
+    assert!(s.acting(), "its actions are still up");
+    assert_eq!(t.s.zone_at(0, s.cur.sel).map(|c| c.num), Some(num));
+}
+
 /// The channel itself deleted meanwhile: its actions close, none for the one now in its row.
 #[test]
 fn a_channel_gone_closes_its_actions() {

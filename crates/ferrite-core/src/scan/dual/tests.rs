@@ -49,7 +49,6 @@ struct Radio {
     watcher: Watch,
     hop: Hop,
     path: Path,
-    held: bool,
     set: u8,
     prio_slots: u8,
     freq: [Freq10; SLOTS],
@@ -83,7 +82,7 @@ impl Radio {
     fn new(zone: Vec<Chan>, dual: bool, prio: &[u16]) -> Radio {
         let mut r = Radio {
             zone, prio: prio.to_vec(), calls: Vec::new(), cs: ChanScans::new(), scans: [Scan::new(); 3], watcher: Watch::new(), hop: Hop::new(), path: Path::new(),
-            held: false, set: 1, prio_slots: 0, freq: [mhz(144) + 10_000, mhz(145), mhz(144) + 39_000], tone: 0, mate_tone: 0, tuned: [None; 2], at: [0; 2], air: None,
+            set: 1, prio_slots: 0, freq: [mhz(144) + 10_000, mhz(145), mhz(144) + 39_000], tone: 0, mate_tone: 0, tuned: [None; 2], at: [0; 2], air: None,
             now: 1_000, tunes: Vec::new(), hits: Vec::new(), heard: [0; SLOTS], turns: Default::default(), both_ms: 0, ui_ms: 0, ui_at: 0, ui_seen: [None; 2],
         };
         r.cmd(C::DualScan(dual));
@@ -217,7 +216,7 @@ impl Radio {
             self.select(f);
         }
         let on = lend.filter(|l| self.tuned[l.chip as usize].is_some_and(|t| t.0 == MATE));
-        let both = hold(&mut self.path, &mut self.held, on.is_some(), &mut Steps::default());
+        let both = hold(&mut self.path, on.is_some(), &mut Steps::default());
         let air = self.air;
         self.air = on.filter(|_| both).and_then(|l| l.tune.map(|t| t.0).or(air.map(|a| a.1)).map(|f| (l.chip, f)));
         if let (Some((n, _)), None) = (self.air, air) {
@@ -724,11 +723,11 @@ fn key_up_clears_both_paths() {
             let mut r = Radio::new(zone(12, 12), true, &[]);
             r.start(0, 5);
             r.run(2_000);
-            assert!(r.path.both() && r.held);
+            assert!(r.path.holds(Hold::Dual));
             let mut s = Steps::default();
             if released {
-                assert!(!hold(&mut r.path, &mut r.held, false, &mut s));
-                assert!(!r.path.both() && !r.held);
+                assert!(!hold(&mut r.path, false, &mut s));
+                assert!(!r.path.both());
             }
             r.path.key_up(tx, r.now, &mut s).unwrap();
             let a = s.as_slice();
@@ -738,7 +737,7 @@ fn key_up_clears_both_paths() {
                 assert!(!a.contains(&Act::Sel(sel, true)));
             }
             let mut s = Steps::default();
-            assert!(!hold(&mut r.path, &mut r.held, true, &mut s) || !released, "never taken while keyed");
+            assert!(!hold(&mut r.path, true, &mut s) || !released, "never taken while keyed");
             assert!(s.as_slice().is_empty());
             if released {
                 r.path.unkey(r.now, &mut s);
@@ -752,15 +751,15 @@ fn key_up_clears_both_paths() {
 /// SAFE-24: the dual scan lets go only of a hold it took: the bench's or the broadcast's stays; the relay refuses it.
 #[test]
 fn only_its_own_hold_is_let_go() {
-    let (mut p, mut held, mut s) = (Path::new(), false, Steps::default());
+    let (mut p, mut s) = (Path::new(), Steps::default());
     p.rx(PathRx::Bk(Sel::VhfRx), Cause::ActiveSlot, 0, &mut s).unwrap();
     p.set_both(true, &mut s).unwrap();
-    assert!(hold(&mut p, &mut held, true, &mut s) && !held);
-    assert!(!hold(&mut p, &mut held, false, &mut s) && p.both());
+    assert!(hold(&mut p, true, &mut s));
+    assert!(!hold(&mut p, false, &mut s) && p.both());
     p.set_both(false, &mut s).unwrap();
-    assert!(hold(&mut p, &mut held, true, &mut s) && held);
+    assert!(!p.both() && hold(&mut p, true, &mut s));
     p.rx(PathRx::Bk(Sel::HfRx), Cause::ActiveSlot, 0, &mut s).unwrap();
-    assert!(!hold(&mut p, &mut held, true, &mut s) && !p.both(), "never with the relay energised");
+    assert!(!hold(&mut p, true, &mut s) && !p.both(), "never with the relay energised");
 }
 
 /// SCAN-19: an ordinary scan of 512 channels, its answers a drawing screen apart (20 ms), is about as fast as one of 20,

@@ -179,7 +179,6 @@ struct Radio {
     watcher: Watch,
     hop: Hop,
     path: Path,
-    held: bool,
     set: u8,
     off: u8,
     mute: u8,
@@ -213,7 +212,7 @@ impl Radio {
         let f = mhz(145);
         Radio {
             now, calls: Vec::new(), slots: [Rx { freq: f, ..Rx::default() }; SLOTS], txp: [(0, 0); SLOTS], plan: 0, live: LiveAll::default(), chans: ChanScans::new(), scans: [Scan::new(); 3],
-            own: ScanOwn::new(), ranges: [scan::band_range(f); 3], armed: 0, other: now.wrapping_sub(10_000), watcher: Watch::new(), hop: Hop::new(), path: Path::new(), held: false, set: 0, off: 0, mute: 0, monitor: 0, active: 0,
+            own: ScanOwn::new(), ranges: [scan::band_range(f); 3], armed: 0, other: now.wrapping_sub(10_000), watcher: Watch::new(), hop: Hop::new(), path: Path::new(), set: 0, off: 0, mute: 0, monitor: 0, active: 0,
             tuned: [None; 2], at: [now; 2], sq_key: [None; 2], sq_at: [now; 2], chip_sq: [ChipSq::DEFAULT; 2], hold: [ToneHold::DEFAULT; 2], air: None, dropped: 0, mate_look: Default::default(), keyed: false,
             key_log: Vec::new(), started: now, ticked: now, audio: None, hits: Vec::new(), stops: Vec::new(), cmds: 0, dbg: String::new(),
         }
@@ -385,7 +384,7 @@ impl Radio {
             C::Transmit { slot, on: true } => {
                 let i = slot as usize % SLOTS;
                 (self.air, self.audio) = (None, None);
-                dual::hold(&mut self.path, &mut self.held, false, &mut Steps::default());
+                dual::hold(&mut self.path, false, &mut Steps::default());
                 self.keyed = true;
                 (self.live.tx.keyed, self.live.tx.slot) = (true, slot);
                 self.key_log.push(Keyed { slot, tx: self.plan, rx: self.slots[i].freq, tone: self.txp[i].0, power: self.txp[i].1, narrow: self.slots[i].narrow });
@@ -561,9 +560,9 @@ impl Radio {
         if let Some((_, f)) = path.and_then(|n| self.tuned[n as usize]) {
             self.select(f, Cause::Auto);
         }
-        if self.air.is_some() || self.held || lend.is_some() {
+        if self.air.is_some() || self.path.holds(ferrite_core::path::Hold::Dual) || lend.is_some() {
             let on = lend.map(|l| l.0).filter(|l| self.tuned[l.chip as usize].is_some_and(|t| t.0 == MATE));
-            let both = dual::hold(&mut self.path, &mut self.held, on.is_some(), &mut Steps::default());
+            let both = dual::hold(&mut self.path, on.is_some(), &mut Steps::default());
             let was = self.air;
             self.air = on.filter(|_| both).and_then(|l| l.tune.map(|t| t.0).or(was.map(|w| w.1)).map(|f| (l.chip, f)));
             if let (Some((n, _)), None) = (self.air, was) {
@@ -991,7 +990,7 @@ impl World {
             let missed = (0..self.seen.len()).find(|&i| self.seen[i] > bound && settled && { let c = self.st.ch.borrow()[i]; self.stops_on(&c) && self.shown_tones(&c) > 1 });
             if let Some(i) = missed {
                 let c = self.st.ch.borrow()[i];
-                self.fail(format!("channel {} at {} not visited in {} ms of scanning (bound {bound}); pos {}, wants {:?}, dual {} allowed {} air {:?} held {} path {:?}, {:?}", c.num, c.rx, self.seen[i], self.r.scans[0].pos(), self.r.chans.wants(&self.r.scans), self.r.chans.dual_live(0), self.r.mate_allowed(), self.r.air, self.r.held, self.r.path.rx_now(), self.r.tuned));
+                self.fail(format!("channel {} at {} not visited in {} ms of scanning (bound {bound}); pos {}, wants {:?}, dual {} allowed {} air {:?} held {} path {:?}, {:?}", c.num, c.rx, self.seen[i], self.r.scans[0].pos(), self.r.chans.wants(&self.r.scans), self.r.chans.dual_live(0), self.r.mate_allowed(), self.r.air, self.r.path.holds(ferrite_core::path::Hold::Dual), self.r.path.rx_now(), self.r.tuned));
             }
             // a call the scan was free to find
             let mut lost = None;
@@ -1088,7 +1087,7 @@ impl World {
             if self.r.set != self.app.watch_mask() || self.app.radio.dual_pause.is_some() {
                 self.fail(format!("no scan: Watch {} (pause {:?}), the radio's set {:b}", self.app.watch, self.app.radio.dual_pause, self.r.set));
             }
-            if self.r.held || self.r.air.is_some() {
+            if self.r.path.holds(ferrite_core::path::Hold::Dual) || self.r.air.is_some() {
                 self.fail(String::from("no scan, both receive paths still on"));
             }
             if now.wrapping_sub(self.quiet_cmds.0) > 3_000 {

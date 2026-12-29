@@ -196,7 +196,8 @@ class Radio:
         self.r.keys("BACK:long")
 
     def get(self, path):
-        return re.sub(r" \(.*\)$", "", self.cmd(f"get {path}").split(": ", 1)[-1].strip())
+        # (Low Power Mode reads "Auto: on" while it is in it; the choice is "Auto")
+        return re.sub(r" \(.*\)$|: on$", "", self.cmd(f"get {path}").split(": ", 1)[-1].strip())
 
     def pick_zone(self, name):
         """The Zones page with the last zone called `name` selected; False when there is none."""

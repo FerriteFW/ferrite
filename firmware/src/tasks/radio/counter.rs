@@ -12,16 +12,16 @@ impl Radio {
             }
         }
         if let Some(c) = self.counter.take() {
-            if c.held {
+            if c.both {
                 let mut s = Steps::default();
-                let _ = self.path.set_both(false, &mut s);
+                let _ = self.path.hold_both(Hold::Counter, false, &mut s);
                 self.run(&s).await;
             }
         }
         self.tuned = [None; 2]; // the counter, or the engines afterwards, tune them again
         let first = (0..2u8).find(|&n| self.has(n)).unwrap_or(0);
         let both = self.has(0) && self.has(1);
-        self.counter = on.then_some(Counter { both, held: false, chip: first, since: 0, last: None, pair: Default::default(), tone: Default::default() });
+        self.counter = on.then_some(Counter { both, chip: first, since: 0, last: None, pair: Default::default(), tone: Default::default() });
         self.live.mode = if on { ModeLive::Probe { freq: 0, rssi: -127, tone: 0 } } else { ModeLive::Off };
         speaker(false);
         log(b"counter ", on as u32);
@@ -41,12 +41,10 @@ impl Radio {
                 self.tune_chip(0, Some((COUNTER_SLOT, COUNTER_TUNE[0]))).await;
                 self.tune_chip(1, Some((COUNTER_SLOT, COUNTER_TUNE[1]))).await;
                 self.select_rx(COUNTER_TUNE[0], Cause::Auto).await;
-                let was = self.path.both();
                 let mut s = Steps::default();
-                let ok = self.path.rx_now() == Rx::Bk(Sel::rx(COUNTER_TUNE[0])) && self.path.set_both(true, &mut s).is_ok();
+                let ok = self.path.rx_now() == Rx::Bk(Sel::rx(COUNTER_TUNE[0])) && self.path.hold_both(Hold::Counter, true, &mut s).is_ok();
                 self.run(&s).await;
                 if ok {
-                    c.held |= !was;
                     for n in 0..2u8 {
                         self.chip(n).freq_scan(true);
                     }

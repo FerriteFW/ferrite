@@ -926,6 +926,16 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         j
     }
 
+    /// The queued jobs of a kind.
+    fn waiting(&self, kind: fn(&Job) -> bool) -> u16 {
+        self.jobs.borrow().iter().flatten().filter(|j| kind(j)).count() as u16
+    }
+
+    /// GPS-10: room for one more waypoint, after the ones queued (they were all accepted, and the last ones lost).
+    fn wp_room(&self) -> bool {
+        self.wps.len() + self.waiting(|j| matches!(j, Job::Waypoint(_))) < logs::WP_MAX
+    }
+
     /// CHAN-38: the queue has no room: a write refused now is tried again on the next pass, never dropped.
     pub fn queue_full(&self) -> bool {
         self.queued.get() as usize == QUEUE
@@ -2158,7 +2168,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A waypoint (the simulator's sample; the link's `WAYPOINT` later, GPS-13).
     pub fn add_waypoint(&self, w: &Waypoint) -> bool {
-        self.ok() && self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(*w))
+        self.ok() && self.wp_room() && self.submit(Job::Waypoint(*w))
     }
 
     /// Our message to `peer` with `text` moved on (the APRS task: tried again, acked, failed).
@@ -2373,7 +2383,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             }
             // GPS-10: at a fix, never at the fixed position standing in for one (GPS-3).
             Op::MarkHere => match self.extra.fix().filter(|f| f.age_s != ferrite_app::gpsdata::FIXED_AGE) {
-                Some(f) if self.wps.len() < logs::WP_MAX => {
+                Some(f) if self.wp_room() => {
                     let mut name = Buf::<16>::from(b"Marked ");
                     let n = self.wps.len() + 1;
                     for d in [n / 1000, n / 100 % 10, n / 10 % 10, n % 10].into_iter().skip_while(|&d| d == 0) {
@@ -2384,12 +2394,12 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 _ => false,
             },
             Op::SaveStation(i) => match self.extra.station(i) {
-                Some(Station { call, pos: Some(pos), .. }) if self.wps.len() < logs::WP_MAX => {
+                Some(Station { call, pos: Some(pos), .. }) if self.wp_room() => {
                     self.submit(Job::Waypoint(Waypoint { name: Buf::from(call.as_bytes()), pos, src: WpSrc::Aprs }))
                 }
                 _ => false,
             },
-            Op::AddWaypoint(pos, name) => self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(Waypoint { name, pos, src: WpSrc::Grid })),
+            Op::AddWaypoint(pos, name) => self.wp_room() && self.submit(Job::Waypoint(Waypoint { name, pos, src: WpSrc::Grid })),
             Op::DeleteWaypoint(i) => match self.wps.get(&self.f, i) {
                 Some(w) => self.submit(Job::DeleteWaypoint(w)),
                 None => false,
@@ -2398,10 +2408,10 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::PutWaypoint(i, w) => match self.wps.get(&self.f, i) {
                 Some(old) if old == w => true,
                 Some(old) => self.submit(Job::SetWaypoint(old, w)),
-                None => self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(w)),
+                None => self.wp_room() && self.submit(Job::Waypoint(w)),
             },
             // APRS-37: a new callsign needs room; a saved one is renamed.
-            Op::SaveContact(c) => (!self.contacts.0.full() || self.contacts.find(&self.f, c.call.as_bytes()).is_ok()) && self.submit(Job::Contact(c)),
+            Op::SaveContact(c) => (self.contacts.0.len() + self.waiting(|j| matches!(j, Job::Contact(_))) < logs::CONTACT_MAX || self.contacts.find(&self.f, c.call.as_bytes()).is_ok()) && self.submit(Job::Contact(c)),
             Op::DeleteContact(c) => self.contacts.find(&self.f, c.as_bytes()).is_ok() && self.submit(Job::DeleteContact(c)),
             _ => return None,
         })

@@ -1365,7 +1365,10 @@ impl App {
         if codes.iter().any(|&c| c != 0) {
             match h.kept().iter().find(|a| codes.contains(a)) {
                 Some(&m) => shown = m,
-                None => return false,
+                None => {
+                    self.log_unread = self.log_unread.saturating_add(1); // INBOX-7: logged all the same, unread
+                    return false;
+                }
             }
         }
         let mut a = AlertInfo::NONE;

@@ -613,7 +613,8 @@ fn set_prefs(app: &mut App, sat: u8, pr: ferrite_core::sat::data::Prefs) {
     if let Some(d) = app.sat_data_mut() {
         d.set_prefs(sat, pr);
     }
-    if let Some(now) = app.sat_now() {
+    // SAT-1: from the list's options nothing is tuned (the pass open last was, for a moment)
+    if let Some(now) = app.sat_now().filter(|_| app.sat_on_pass()) {
         app.sat_retune(now, true);
     }
 }

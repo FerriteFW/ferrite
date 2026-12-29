@@ -253,6 +253,36 @@ impl Radio {
         }
     }
 
+    /// SQL-22: whether a call is on whose drop is looked for between ticks.
+    pub(super) fn tail_armed(&self) -> bool {
+        self.path.keyed().is_none() && self.tail_mute.iter().any(|t| t.0.armed())
+    }
+
+    /// SQL-22 (ferrite#103): the look between ticks: a strong carrier gone mutes its chip now, not at the next tick.
+    #[inline(never)]
+    pub(super) fn tail_peek(&mut self) {
+        for n in 0..2u8 {
+            if !self.tail_mute[n as usize].0.armed() || self.tuned[n as usize].is_none() {
+                continue;
+            }
+            let bk = self.chip(n);
+            let (raw, noise) = (bk.rssi(), bk.noise());
+            let Some(mute) = self.tail_mute[n as usize].0.peek(raw, noise) else { continue };
+            self.tail_mute[n as usize].1 = mute;
+            #[cfg(feature = "bench")]
+            if mute {
+                self.tail_from = now_ms() as u32;
+                log(b"tail peek, noise ", noise as u32);
+            } else {
+                log(b"tail back, ms ", (now_ms() as u32).wrapping_sub(self.tail_from));
+            }
+            // back only to the chip the last tick had on the speaker
+            if mute || self.tail_chip == Some(n) {
+                self.chip(n).af_out(if mute { AfOut::Mute } else { AfOut::Normal });
+            }
+        }
+    }
+
     /// The receive tick's step 1 (ferrite#465: it never waits, so it stays out of the tick's state machine): what
     /// each chip heard.
     #[inline(never)]
@@ -278,9 +308,10 @@ impl Radio {
             // given. The APRS slot keeps its own over the chip's bit (SQL-18.4, SQL-19).
             let aprs = self.aprs_slots & 1 << s != 0;
             let soft = (!ferrite_core::softsq::chip_decides() && !self.slots[s as usize].am && !aprs).then_some(()).and(self.sq_regs[n as usize]);
+            let listen = soft.is_some() || self.slots[s as usize].sq != 0 && self.live.slots[s as usize].squelch_open; // SQL-22
             let bk = self.chip(n);
             let (raw, st) = (bk.rssi(), bk.status());
-            let noise = if soft.is_some() { bk.noise() } else { 0 };
+            let noise = if listen { bk.noise() } else { 0 };
             let rssi = raw as i16 / 2 - 160;
             if self.sq_key[n as usize] != self.tuned[n as usize] {
                 // retuned: a fresh squelch, closed
@@ -364,6 +395,20 @@ impl Radio {
                 }
             };
             let open = decided || self.slots[s as usize].sq == 0;
+            // SQL-22 (ferrite#103): a strong carrier's drop mutes at once; not AM (no FM noise), the APRS slot (the
+            // decoder wants the packet's end, SQL-18.4), an always-open squelch or a monitored slot
+            let quick = decided && !aprs && !self.slots[s as usize].am && self.slots[s as usize].sq != 0 && self.monitor & 1 << s == 0 && noise != 0;
+            let was = self.tail_mute[n as usize].1;
+            self.tail_mute[n as usize].1 = self.tail_mute[n as usize].0.step(quick, raw, noise, dt);
+            #[cfg(feature = "bench")]
+            match (was, self.tail_mute[n as usize].1) {
+                (false, true) => self.tail_from = now,
+                // the call back (a fade), or the squelch closed
+                (true, false) => log(if quick { b"tail back, ms " } else { b"tail closed, ms " }, now.wrapping_sub(self.tail_from)),
+                _ => {}
+            }
+            #[cfg(not(feature = "bench"))]
+            let _ = was;
             // SQL-13.1: the carrier itself, apart from level 0's always-open (kept per slot across watch turns)
             if decided {
                 self.carrier |= 1 << s;
@@ -522,6 +567,7 @@ impl Radio {
             si_on: self.si.mode().is_some(),
         };
         let ferrite_core::audioout::Out { audio_chip, decode_chip } = ferrite_core::audioout::home(&home);
+        self.tail_chip = decode_chip; // SQL-22
         for n in 0..2u8 {
             if self.tuned[n as usize].is_some() {
                 // TERM-42.1: a bench `bk rxaf` route (its top nibble) in place of the normal one
@@ -532,7 +578,8 @@ impl Radio {
                 };
                 #[cfg(not(feature = "bench"))]
                 let normal = AfOut::Normal;
-                self.chip(n).af_out(if Some(n) == decode_chip { normal } else { AfOut::Mute });
+                let on = Some(n) == decode_chip && !self.tail_mute[n as usize].1; // SQL-22
+                self.chip(n).af_out(if on { normal } else { AfOut::Mute });
             }
         }
         self.bcast_audio(now, audio_chip.is_some());

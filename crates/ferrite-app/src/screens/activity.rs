@@ -568,8 +568,8 @@ impl App {
         })
     }
 
-    /// The running mode's stop (MODE-2; only [`App::reconcile_mode`] calls it).
-    fn stop_mode(&mut self) {
+    /// The running mode's stop (MODE-2; only [`App::reconcile_mode`] calls it, and [`App::resend`]).
+    pub(crate) fn stop_mode(&mut self) {
         let a = self.active;
         match core::mem::replace(&mut self.radio.mode, Mode::Off) {
             Mode::Off => {}

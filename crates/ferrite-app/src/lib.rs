@@ -920,6 +920,11 @@ impl App {
     fn resend(&mut self) {
         self.out.lost = false;
         self.radio.feed = None;
+        // a mode's start or stop may be what was lost: stopped here, and [`App::reconcile_mode`] starts what the screen shows
+        self.stop_mode();
+        if core::mem::take(&mut self.radio.fm_on) {
+            self.out.push(RadioCmd::Broadcast(ferrite_core::msg::BroadcastCmd::Off));
+        }
         self.out.push(RadioCmd::Transmit { slot: self.active, on: false });
         self.out.push(RadioCmd::Active(self.active));
         self.out.push(RadioCmd::LowPower(self.low_power()));

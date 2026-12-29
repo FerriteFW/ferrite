@@ -143,5 +143,7 @@ pub(crate) fn target_room() -> i32 {
     w::kv_value_w(&w::KV_STATUS, TARGET)
 }
 
+/// The Position row holds a range's ends to the kHz ([`super::range_text`]).
+pub(crate) const RANGE_KHZ: bool = true;
 /// The hit list's help box (top, height): one line above the hint bar.
 pub(crate) const HIT_HELP: (i32, i32) = (w::HINT_Y - 38, 34);

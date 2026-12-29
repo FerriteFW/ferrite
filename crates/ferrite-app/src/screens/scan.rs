@@ -171,11 +171,11 @@ pub(crate) fn digit_of_zone(z: u8) -> u8 {
     (z + 1) % 10
 }
 
-/// SCAN-27: a range's ends in the Position row, `to` between them: whole MHz as such, else to the kHz. The short screen's
-/// half row holds no kHz: the whole MHz round the range there.
+/// SCAN-27: a range's ends in the Position row, `to` between them: whole MHz as such, else to the kHz. A half row
+/// that holds no kHz (`RANGE_KHZ`): the whole MHz round the range.
 pub(crate) fn range_text(lo: u32, hi: u32, to: &str, out: &mut Buf<28>) {
     const MHZ: u32 = 100_000;
-    if (lo | hi) != 0 && (w::SHORT || lo.is_multiple_of(MHZ) && hi.is_multiple_of(MHZ)) {
+    if (lo | hi) != 0 && (!layout::RANGE_KHZ || lo.is_multiple_of(MHZ) && hi.is_multiple_of(MHZ)) {
         let _ = uwrite!(out, "{}{}{} MHz", lo / MHZ, to, hi.div_ceil(MHZ));
     } else {
         out.push(w::freq3(lo).as_bytes());

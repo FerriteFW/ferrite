@@ -607,6 +607,19 @@ fn a_busy_radio_task_ends_in_the_state_the_screen_shows() {
     report(bad, runs);
 }
 
+/// MODE-6.3, MODE-2: a mode's own command dropped from a full queue goes again too: Satellites open with neither chip on it.
+#[test]
+fn a_modes_start_dropped_from_a_full_queue_is_sent_again() {
+    let mut t = super::fish_5::pass(1, 0);
+    t.app.out.lost = true; // its start was the command dropped
+    let mut c = t.cmds();
+    t.wait(100);
+    c.extend(t.cmds());
+    let off = c.iter().position(|c| matches!(c, RadioCmd::SatRx(0))).expect("stopped");
+    assert!(c[off + 1..].iter().any(|c| matches!(c, RadioCmd::SatRx(f) if *f != 0)), "and started: {c:?}");
+    assert_eq!(t.app.radio.mode, crate::screens::activity::Mode::Sat);
+}
+
 /// DTMF-11, TX-22, TX-30.3: a DTMF key held while transmitting is that digit for as long as it is held, nothing else.
 /// # held a second (the autopatch's hang-up) locked the keys. BACK (D) held goes home still keyed (KEY-5): the D
 /// tone then went on in place of the voice until the PTT came up, and the time-out never came (only the Radio task's own

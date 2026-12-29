@@ -2239,7 +2239,21 @@ impl App {
         if self.low_power() {
             return 0; // PWR-24.4: the active slot alone
         }
+        if self.radio.dual_pause.is_some_and(|p| p.0 == self.active) {
+            return 1 << self.active & !self.off; // SCAN-30.5: both receivers are the scan's
+        }
         ([0, 0b011, 0b111][self.watch as usize % 3] | (self.aprs_c() as u8) << aprs::APRS_SLOT) & !self.off // WATCH-2.1
+    }
+
+    /// SCAN-30.5: a dual scan pauses the watch, or gives it back. True when that changed what is listened to.
+    pub(crate) fn dual_pause(&mut self, p: Option<(u8, u32)>) -> bool {
+        let old = self.watch_mask();
+        self.radio.dual_pause = p;
+        let new = self.watch_mask();
+        if new != old {
+            self.out.push(RadioCmd::Watch(new));
+        }
+        new | 1 << self.active != old | 1 << self.active
     }
 
     /// HOME-15.1: slot `s` is turned off.

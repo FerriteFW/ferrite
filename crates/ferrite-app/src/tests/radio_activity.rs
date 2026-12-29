@@ -3491,4 +3491,42 @@ mod scan_review {
         let c: Vec<_> = core::iter::from_fn(|| t.app.pop_cmd()).collect();
         assert!(c.contains(&RadioCmd::Scan { slot: 0, on: false }) && c.contains(&RadioCmd::TuneSlot { slot: 0, freq: CH[0].rx }), "{c:?}");
     }
+
+    /// SCAN-30.5: a dual scan of a zone on both bands pauses the watch, says so, and gives it back as it ends; not with
+    /// Dual scan off, on one band, or while slot C is APRS's (it says why).
+    #[test]
+    fn a_dual_scan_pauses_the_watch() {
+        static BOTH: [Channel; 3] = [channel(0, 0, 14_652_000, "V", DEFAULT_CFG), channel(1, 0, 44_600_000, "U", DEFAULT_CFG), channel(2, 1, 14_730_000, "One", DEFAULT_CFG)];
+        let st = Table { zones: &ZONES, channels: &BOTH };
+        for (on, zone, aprs, toast, masks) in [
+            (true, 0, false, &b"Watch paused"[..], &[0b001u8, 0b011][..]),
+            (true, 1, false, b"", &[]),
+            (false, 0, false, b"", &[]),
+            (true, 0, true, b"slot C is in use", &[]),
+        ] {
+            let mut t = T::new();
+            t.app.set.dual_scan = on;
+            t.app.set.aprs_mode = aprs;
+            t.app.set_watch(1);
+            t.app.set_channel(0, zone, 0, &st);
+            go(&mut t, &st, 5_000);
+            go(&mut t, &st, 5_000); // APRS mode's own toast (C held) is gone
+            assert!(t.app.toast.is_none());
+            while t.app.pop_cmd().is_some() {}
+            crate::screens::scan::side2(&mut t.app, &st);
+            let mut watch = Vec::new();
+            for scanning in [false, true, true, false] {
+                t.live.slots[0].scanning = scanning;
+                go(&mut t, &st, 100);
+                watch.extend(core::iter::from_fn(|| t.app.pop_cmd()).filter_map(|c| if let RadioCmd::Watch(m) = c { Some(m) } else { None }));
+                if scanning {
+let heads: &[u8] = if toast.is_empty() { b"" } else if aprs { b"Dual scan off" } else { b"Dual scan" };
+                    let (head, sub) = t.app.toast.map_or((Vec::new(), Vec::new()), |x| (x.head.as_bytes().to_vec(), x.body.as_bytes().to_vec()));
+                    assert_eq!((&head[..], &sub[..]), (heads, toast));
+                    assert_eq!(t.app.state(1, &t.live).0 == "paused", !masks.is_empty());
+                }
+            }
+            assert_eq!(watch, masks, "on {on}, zone {zone}, aprs {aprs}");
+        }
+    }
 }

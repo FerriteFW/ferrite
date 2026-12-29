@@ -212,8 +212,8 @@ fn ram_is_small() {
     // frame's 328): 8, and the APRS task holds none.
     // The boot picture (BOOT-20: the screen under it and its end): 16, 8 of it in what padding there was.
     // Scans: where each slot's stopped by channel (24), the skips by channel and the lists' sums (22), a lost answer's
-    // time: 56 with padding.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 56 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // time, and whose dual scan has the watch paused: 64 with padding.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 64 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

@@ -116,6 +116,14 @@ pub(crate) fn hits_tick(app: &mut App, live: &LiveAll, fresh: u8) {
 /// retune ended says so.
 pub(crate) fn ends_tick(app: &mut App, live: &LiveAll, scan: u8) {
     let ended = app.scan_mask & !scan;
+    // SCAN-30.5: the watch comes back with the dual scan's end (one just started isn't reported yet)
+    if let Some((s, t0)) = app.radio.dual_pause {
+        let bit = 1 << s;
+        let over = scan & bit == 0 && (ended & bit != 0 || app.now.wrapping_sub(t0) > 1_000);
+        if over || !app.set.dual_scan || app.aprs_c() {
+            app.dual_pause(None);
+        }
+    }
     let own = ended & !app.radio.scan_stopping;
     app.radio.scan_stopping &= scan;
     app.radio.scan_over = (app.radio.scan_over | own) & !scan;

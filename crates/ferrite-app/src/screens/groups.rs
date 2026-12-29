@@ -169,7 +169,7 @@ const G1: Items = items!(
     "Priority check|Every 2 s|", txtc!("Look at the priority channels."),
     "Range presets|4 presets|", txtc!("Named ranges to scan."),
     "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
-    "Dual scan|Off|", txtc!("VHF and UHF at once: faster, uses more battery."),
+    "Dual scan|Off|", txtc!("VHF and UHF at once. Pauses Watch; more battery."),
     "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
 );
 const G2: Items = items!(

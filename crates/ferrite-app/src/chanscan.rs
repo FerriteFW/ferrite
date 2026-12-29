@@ -14,6 +14,7 @@
 use crate::chan::{Channel, ChannelStore, ZoneId, FLAG_PRIORITY, NO_ZONE};
 use crate::App;
 use ferrite_core::msg::{LiveAll, RadioCmd};
+use ferrite_core::scan::dual::DUAL_MAX;
 use ferrite_core::scan::{Resume, NO_WANT, NUISANCE, POS_MAX, PRIO_MAX};
 
 /// A channel scan being started (`full`: the resume rule and the start follow) or its list sent again after a
@@ -170,6 +171,21 @@ fn priorities(app: &App, slot: u8, len: u16, store: &impl ChannelStore) -> [u16;
     out
 }
 
+/// SCAN-30.1: whether both receivers can share this list: stops on both bands, none needing the relay, no channel received
+/// on one band whose input, scanned too, is on the other, and no more than [`DUAL_MAX`].
+fn both_bands(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> bool {
+    let chip = |f| ferrite_core::freq::band(f).1;
+    let r = relay(app);
+    let mut seen = 0u8;
+    for c in (0..n).filter_map(|p| at(app, slot, p, store)).filter(|c| stop(c, r)) {
+        if app.set.scan_tx && chip(c.cfg.tx_of(c.rx)) != chip(c.rx) {
+            return false;
+        }
+        seen |= 1 << chip(c.rx);
+    }
+    seen == 0b11 && !r && n <= DUAL_MAX
+}
+
 /// The list's channels in order as a sum, and where those skipped for this scan are in it now (SCAN-11).
 fn order(app: &App, slot: u8, n: u16, store: &impl ChannelStore) -> (u16, [u16; NUISANCE]) {
     let (mut sum, mut places) = (n, [NO_WANT; NUISANCE]);
@@ -230,6 +246,16 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         app.out.push(RadioCmd::ScanPrio { slot: f.slot, k: k as u8, pos });
     }
     app.out.push(RadioCmd::ScanResume { slot: f.slot, code: resume(app, f.slot, store) });
+    let dual = app.set.dual_scan && f.slot == app.active && app.scan_mask & !(1 << f.slot) == 0 && both_bands(app, f.slot, n, store);
+    let paused = app.dual_pause((dual && !app.aprs_c()).then_some((f.slot, app.now)));
+    if f.full && dual && !app.toast_up() {
+        // SCAN-30.5: what it costs, or why it is an ordinary scan
+        if app.aprs_c() {
+            app.show_toast(b"Dual scan off", b"slot C is in use", false);
+        } else if paused {
+            app.show_toast(b"Dual scan", b"Watch paused", false);
+        }
+    }
     if f.full {
         let sl = app.slot(f.slot);
         let from = if sl.ch.is_some() { sl.pos.min(n.saturating_sub(1)) } else { 0 };

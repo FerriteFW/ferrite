@@ -868,6 +868,11 @@ impl App {
         if step == crate::slot::STEP_833 && !self.set.air_freq { ferrite_core::freq::shown_833(f) } else { f }
     }
 
+    /// Watch (0 1 1) has slot `s`, paused or not.
+    fn watch_set_has(&self, s: u8) -> bool {
+        [0u8, 0b011, 0b111][self.watch as usize % 3] & 1 << s != 0
+    }
+
     /// The slot's frequency, or the scan's current step while it scans.
     pub(crate) fn shown_freq(&self, s: u8, live: &LiveAll) -> u32 {
         let lv = &live.slots[s as usize];
@@ -915,6 +920,8 @@ impl App {
             ("MON", AMBER) // a latched monitor: squelch held open (decided Oct 6, 2026)
         } else if self.defers_to_c(s) && !lv.squelch_open {
             ("APRS on C", DIM) // APRS-21.2: C listens here; the card shows RX when C receives
+        } else if !watched && self.radio.dual_pause.is_some() && self.watch_set_has(s) {
+            ("paused", SUB) // SCAN-30.5
         } else if !watched {
             ("off", DIM)
         } else if !lv.dtmf.is_empty() {

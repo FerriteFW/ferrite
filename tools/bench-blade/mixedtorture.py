@@ -9,7 +9,8 @@ radio station's steady carrier (found first, or --wx) and live APRS on 144.390. 
   past   the weather channel set to a tone it doesn't send: the scan goes past it and still catches UHF calls
   scan   four VHF and four UHF channels in turn, calls on UHF, the watch Off, A+B (B on 2 m) and A+B+C (APRS on 144.390)
   both   calls on 2 m too, from a second Ferrite radio beside this one with Dry TX on (--caller, its port on the ssh host:
-         drycall.py): A on 70 cm and B on 2 m, with and without APRS, and A scanning both bands
+         drycall.py): A on 70 cm and B on 2 m, with and without APRS, and A scanning both bands,
+         with nothing else listened to also with Dual scan (SCAN-30) off and on
   watch  no scan: calls on A alone with B on 2 m, and on A and B with APRS on 144.390 (the everyday set-up)"""
 import argparse
 import json
@@ -94,13 +95,14 @@ def both(port, caller, note, match=""):
     zone2 = [(901 + i, n, m, "mode=NFM") for i, (n, m) in enumerate(
         [("V0", V2M), ("PLAIN", wt.A), ("V1", 146.415), ("U1", 432.725), ("V2", 147.585), ("U2", 432.7375), ("V3", 144.895), ("U3", 432.75)])]
     cases = {}
-    for ms, seed in ((600, 40), (1500, 41)):
+    for ms, seed in ((300, 42), (600, 40), (1500, 41)):
         ev = timed(ms / 1000, 3.0, seed, wt.A)
-        for how in ("watch", "watch+aprs", "scan", "scan+aprs"):
+        for how in ("watch", "watch+aprs", "scan", "scan+aprs", "scan-alone", "scan-dual"):
             cases[f"{how}-{ms}ms"] = (how, ev)
     cases = {n: c for n, c in cases.items() if match in n}
     with st.bench(port, base=zone2) as radio:
         spec = {n: ("", [{"at": e["at"], "len": e["len"], "off": e["mhz"] * 1e6 - st.CENTRE} for e in ev if e["mhz"] > 300]) for n, (_, ev) in cases.items()}
+        dual = radio.get("0 1 6")
         blade = wt.Blade(-10, spec)
         try:
             for name, (how, ev) in sorted(cases.items(), key=lambda c: "scan" not in c[1][0]):  # the scans first: A is on the zone
@@ -110,7 +112,9 @@ def both(port, caller, note, match=""):
                 radio.cmd("slot B vfo " + ("446.0" if scan else f"{V2M}") + " nfm")
                 if not scan:
                     radio.cmd(f"slot A vfo {wt.A} nfm")
-                radio.cmd("set 0 1 1 " + ("A+B+C" if aprs else "A+B"))
+                alone = how in ("scan-alone", "scan-dual")  # nothing else listened to: what Dual scan needs (SCAN-30.3)
+                radio.cmd("set 0 1 1 " + ("A+B+C" if aprs else "Off" if alone else "A+B"))
+                radio.cmd("set 0 1 6 " + ("On" if how == "scan-dual" else "Off"))
                 time.sleep(0.5)
                 who = Caller(caller, [e for e in ev if e["mhz"] < 300])
                 if scan:
@@ -132,6 +136,7 @@ def both(port, caller, note, match=""):
                      missed={"vhf": [a for o, a in got[V2M] if not o], "uhf": [a for o, a in got[wt.A] if not o]})
         finally:
             blade.close()
+            radio.cmd(f"set 0 1 6 {dual}")
 
 
 def main():

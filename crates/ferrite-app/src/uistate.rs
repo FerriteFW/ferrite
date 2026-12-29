@@ -100,6 +100,9 @@ pub fn line<S: ChannelStore>(_app: &App, _st: &S, _dev: &Device, _live: &LiveAll
 }
 
 #[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
+pub fn each_line<S: ChannelStore>(_app: &mut App, _st: &S, _dev: &Device, _live: &LiveAll, _texts: bool, _buf: &mut Line, _f: &mut dyn FnMut(&[u8])) {}
+
+#[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
 pub fn line_all<S: ChannelStore>(_app: &mut App, _st: &S, _dev: &Device, _live: &LiveAll, _texts: bool, _i: u16, out: &mut Line) -> bool {
     out.clear();
     false

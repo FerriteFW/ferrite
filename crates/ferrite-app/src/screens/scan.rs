@@ -171,6 +171,19 @@ pub(crate) fn digit_of_zone(z: u8) -> u8 {
     (z + 1) % 10
 }
 
+/// SCAN-27: a range's ends in the Position row, `to` between them: whole MHz as such, else to the kHz. A half row
+/// that holds no kHz (`RANGE_KHZ`): the whole MHz round the range.
+pub(crate) fn range_text(lo: u32, hi: u32, to: &str, out: &mut Buf<28>) {
+    const MHZ: u32 = 100_000;
+    if (lo | hi) != 0 && (!layout::RANGE_KHZ || lo.is_multiple_of(MHZ) && hi.is_multiple_of(MHZ)) {
+        let _ = uwrite!(out, "{}{}{} MHz", lo / MHZ, to, hi.div_ceil(MHZ));
+    } else {
+        out.push(w::freq3(lo).as_bytes());
+        out.push(to.as_bytes());
+        out.push(w::freq3(hi).as_bytes());
+    }
+}
+
 /// The scan screen's first row's label.
 const TARGET: &[u8] = b"Target";
 
@@ -340,13 +353,7 @@ impl Now {
                     (b.lo, b.hi)
                 }
             };
-            if (lo | hi) != 0 && lo % 100_000 == 0 && hi % 100_000 == 0 {
-                let _ = uwrite!(pos, "{}{}{} MHz", lo / 100_000, to, hi / 100_000);
-            } else {
-                pos.push(w::freq3(lo).as_bytes());
-                pos.push(to.as_bytes());
-                pos.push(w::freq3(hi).as_bytes());
-            }
+            range_text(lo, hi, to, &mut pos);
             crate::chanscan::preset_resume(app, p.map_or(0, |p| p.resume))
         };
         super::groups::resume_text(&mut resume, code);

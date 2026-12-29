@@ -356,3 +356,22 @@ fn vfo_band_scan_at_the_slots_step() {
     let step25 = crate::slot::STEPS.iter().position(|s| s.0 == 2_500).unwrap() as u8;
     assert!(!sent(step25).iter().any(|c| matches!(c, RadioCmd::ScanRangeSet { .. })), "25 kHz: the band's own scan");
 }
+
+/// SCAN-27: the longest range a preset can have is whole in the scan screen's Range row, on every model (XL's row
+/// was 2 px short: "156.000-162.0").
+#[test]
+fn a_presets_range_is_whole() {
+    use ferrite_ui::fonts::{BODY, LARGE};
+    // (the RM-08's half row: its label only as wide as it is, 8 px after it)
+    let room = if ferrite_ui::widgets::SHORT {
+        crate::screens::scan::target_room() + 88 - ferrite_ui::gfx::text4_width(b"Range", &BODY) - 8
+    } else {
+        ferrite_ui::widgets::kv_value_w(&ferrite_ui::widgets::KV_STATUS, b"Range")
+    };
+    for (lo, hi) in [(15_602_500, 16_202_500), (10_800_000, 13_700_000), (43_000_000, 44_998_750)] {
+        let mut b = Buf::<28>::new();
+        crate::screens::scan::range_text(lo, hi, if LARGE { "-" } else { " to " }, &mut b);
+        let v = std::str::from_utf8(b.as_bytes()).unwrap();
+        assert_eq!(std::str::from_utf8(ferrite_ui::widgets::fit(v.as_bytes(), &BODY, room)), Ok(v), "{room} px");
+    }
+}

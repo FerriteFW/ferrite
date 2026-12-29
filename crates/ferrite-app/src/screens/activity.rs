@@ -173,6 +173,8 @@ pub struct RadioUi {
     /// SIDE1 is held (XB-15; one byte: the App's RAM budget); the start or stop not yet in the cable log (a stop
     /// with who and why is put here before the reconciler's stop).
     pub xb_by: u8,
+    /// The transmit frequency planned at the repeater's start (`xb::still_ok`).
+    pub xb_tx: Freq10,
     pub xb_log: Option<super::xb::XbLog>,
     /// MODE-4: the active slot's frequency as last seen, and when it last changed (home's strip waits for the
     /// knob to rest). None until first seen, which isn't a change.
@@ -234,6 +236,7 @@ impl RadioUi {
             dtmf_seen: 0,
             xb_on: false,
             xb_by: 0,
+            xb_tx: 0,
             xb_log: None,
             seen_freq: None,
             freq_at: 0,
@@ -344,14 +347,14 @@ impl App {
         self.radio.batt_cut = dev.battery_cutoff;
         self.radio.ssb_patch = dev.selftest.ssb_patch;
         if self.radio.minute.0 != dev.clock_min {
-            self.radio.minute = (dev.clock_min, self.now);
+            self.radio.minute = (dev.clock_min, self.up_s());
         }
     }
 
     /// How old something heard at `at_s` was as the clock's minute came: with that minute, the same clock time in
     /// every redraw. (By its age now, "14:25" was "14:24" in a row redrawn later in the same minute.)
     pub(crate) fn clock_age(&self, at_s: u32) -> u32 {
-        ((self.radio.minute.1 / 1000).wrapping_sub(at_s) as i32).max(0) as u32
+        (self.radio.minute.1.wrapping_sub(at_s) as i32).max(0) as u32
     }
 
     /// MODE-1: the nearest mode screen's mode, up or under the screen up, keyed or not (PWR-24.4: none of
@@ -419,6 +422,10 @@ impl App {
     pub(crate) fn wanted_mode(&self) -> Mode {
         let keyed = self.radio.keyed.is_some() || self.radio.data_keyed; // TX-24.1: a data key-up too
         if let Some(m) = self.screen_mode() {
+            // HF-2, SAT-1: none starts under a data transmission; it does once that has ended
+            if self.radio.data_keyed && self.radio.mode != m {
+                return Mode::Off;
+            }
             return if keyed && !matches!(m, Mode::Hf | Mode::Xb | Mode::Sat) { Mode::Off } else { m };
         }
         if keyed || self.low_power() {
@@ -561,8 +568,8 @@ impl App {
         })
     }
 
-    /// The running mode's stop (MODE-2; only [`App::reconcile_mode`] calls it).
-    fn stop_mode(&mut self) {
+    /// The running mode's stop (MODE-2; only [`App::reconcile_mode`] calls it, and [`App::resend`]).
+    pub(crate) fn stop_mode(&mut self) {
         let a = self.active;
         match core::mem::replace(&mut self.radio.mode, Mode::Off) {
             Mode::Off => {}
@@ -631,6 +638,9 @@ impl App {
                 // the reason alone, as the page's own refusals (`xb::try_start`): after "Can't start:" it was cut
                 self.show_toast(b"", why.text().as_bytes(), false);
             }
+        }
+        if self.radio.mode == Mode::Xb {
+            super::xb::still_ok(self);
         }
         // MODE-3: the Radio task stopped the mode itself (the lease ran out): nothing runs; the reconciler starts
         // again whatever is still wanted.

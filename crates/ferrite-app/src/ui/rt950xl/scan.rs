@@ -94,7 +94,7 @@ pub(super) fn render(this: Scan, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
     let rows: [(&[u8], &[u8]); 5] = [
         (TARGET, now.target.as_bytes()),
         (b"Resume", now.resume.as_bytes()),
-        (b"Position", now.pos.as_bytes()),
+        (if now.range { b"Range" } else { b"Position" }, now.pos.as_bytes()),
         (b"Hits", hits.as_bytes()),
         (b"Skips", skips.as_bytes()),
     ];
@@ -233,6 +233,8 @@ fn half_hit(lcd: &mut impl Panel, y: i32, a: &[u8], what: &[u8], len: &[u8], sig
 /// The value's width in a short-screen left-half row ([`half_kv`]).
 const HALF_VW: i32 = HX - 12 - HALF_LW;
 
+/// The Position row holds a range's ends to the kHz ([`super::range_text`]).
+pub(crate) const RANGE_KHZ: bool = true;
 /// The hit list's help box (top, height): under its seven rows, down to the hint bar (two lines of the 16 px text).
 pub(crate) const HIT_HELP: (i32, i32) = (
     crate::screens::lists::LIST_Y + crate::screens::lists::ROWS1 as i32 * crate::screens::geometry::lists::ROW1_H + 4,

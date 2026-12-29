@@ -86,6 +86,7 @@ jobs:
           $t fw-clippy-tx cargo fw-clippy -q --features tx -- -D warnings
           $t fw-clippy-tx-bench cargo fw-clippy -q --features tx-bench -- -D warnings
           $t fw-clippy-bench cargo fw-clippy -q --features bench -- -D warnings
+          $t fw-clippy-rm08 cargo fw-clippy -q --no-default-features --features tx,radio-rm08,sat-predict,line-cmds -- -D warnings # no release has it: it must still build
           python3 tools/thirdparty.py --check # the release's licence notices match what the image links
       - name: Sim UI tests
         run: |

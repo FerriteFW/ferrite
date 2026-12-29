@@ -215,7 +215,12 @@ fn ram_is_small() {
     // time, and whose dual scan has the watch paused, each slot's added zones, the watch mask sent, a preset scan's range and when
     // the list went last: 88 with padding. A scan's list read a part a tick, what it came to so far: 48. Scans started and not
     // reported yet, and each slot's hit count: 8 with padding.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The zones page on a full radio: Nearby's four channels and where they were found (20 more), a zone's preview (16)
+    // and where the Nearby view was found (8), kept so that a readback doesn't read every channel again: 48 with padding.
+    // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
+    // The item of a list a page acts on (screens/held.rs: its list, row, length, hash and version, 16 bytes): 8, the rest
+    // in what padding there was.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -1175,6 +1180,7 @@ mod radio_activity;
 mod scan_op_a;
 mod scan_op_b;
 mod scan_op_c;
+mod max_d;
 mod bcast;
 mod lights;
 /// The settings wired in decision 243.
@@ -1198,6 +1204,9 @@ mod tonehint;
 /// Quick mute (HOME-15).
 mod mute;
 mod slot_off;
+/// Fishing for bugs, Dec 29, 2026: crossband on a held or off slot, PTT on a satellite refusal, the GPS bars.
+mod fish_5;
+mod fish_1;
 /// The quick menu on hold \* (HOME-17).
 mod qmenu;
 /// The UI readback (LINK-19).
@@ -1212,12 +1221,17 @@ mod app_api;
 mod remote_edges;
 /// The APRS card's text lines.
 mod aprs_text;
+/// The APRS task's bugs found reading at random (rod 6).
+mod fish_6;
 /// Satellite mode's radio commands, alarm and mark (chapter 28a).
 mod sat;
+mod fish_8;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
 /// PTT during an SSTV picture going out (SSTV-5.6, TX-24.2).
 mod sstv_ptt;
+/// Bugs found reading files drawn at random (Dec 29, 2026).
+mod fish_2;
 /// Power on reopens the tool open at power off (BOOT-19).
 mod resume;
 /// The talk permit's editor and settings (TONE-21).
@@ -1233,6 +1247,12 @@ mod audio_filters;
 mod props_modes;
 /// A random operator at a scanning radio, the App and the real scan engines together (chapter 14).
 mod scan_op_d;
+
+mod max_c;
+/// Bugs found by reading (rod 4): satellites, the address book, a station's options.
+mod fish_4;
+/// Every way to transmit against every rule for it, Dec 29, 2026.
+mod theme_2;
 
 /// Group D's screens: setup, PIN, key test, link, FM broadcast, HF mode, alert, the menu's groups.
 #[path = "tests_d.rs"]

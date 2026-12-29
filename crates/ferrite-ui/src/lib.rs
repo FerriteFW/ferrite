@@ -41,6 +41,7 @@ pub mod font4;
 pub mod fonts;
 pub mod gfx;
 pub mod home;
+pub mod lang;
 pub mod logo;
 pub mod names;
 #[cfg(feature = "clipcheck")]

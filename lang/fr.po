@@ -1,0 +1,903 @@
+# Français: drafts, not checked by a native speaker while an entry says fuzzy (lang/README.md).
+msgid ""
+msgstr ""
+"Project-Id-Version: Ferrite\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: fr\n"
+
+#. in screens/acars:ChannelStore, screens/shared:str, ui/rm08/home/land:CW, ui/rm08/home/land:ChannelStore
+#: crates/ferrite-app/src/screens/acars.rs crates/ferrite-app/src/screens/shared.rs crates/ferrite-app/src/ui/rm08/home/land.rs crates/ferrite-app/src/ui/rm08/scan.rs
+#, fuzzy
+msgid "scanning"
+msgstr "balaie"
+
+#. in screens/acars:hints, screens/advanced:hints, screens/aprs:hints, screens/browse:hints
+#: crates/ferrite-app/src/screens/acars.rs crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/aprs.rs crates/ferrite-app/src/screens/browse.rs
+#, fuzzy
+msgid "Open"
+msgstr "Ouvert"
+
+#. in screens/acars:hints, screens/advanced:hints, screens/aprs:hints, screens/browse:hints
+#. at most 9 characters
+#: crates/ferrite-app/src/screens/acars.rs crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/aprs.rs crates/ferrite-app/src/screens/browse.rs
+#, fuzzy
+msgctxt "hint"
+msgid "Open"
+msgstr "Ouvrir"
+
+#. in chfield:str, screens/acars:hints, screens/groups:SHORT, screens/nav:str
+#: crates/ferrite-app/src/chfield.rs crates/ferrite-app/src/screens/acars.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/nav.rs
+#, fuzzy
+msgid "Scan"
+msgstr "Balayage"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Watch and scan"
+msgstr "Veille et balayage"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Watch, resume, priority, ranges, skips."
+msgstr "Veille, reprise, priorité, plages, fréquences sautées."
+
+#. in screens/advanced:GROUPS, screens/browse:title, screens/groups:SHORT, screens/help:MENU_NOS
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/help.rs
+#, fuzzy
+msgid "Channels"
+msgstr "Canaux"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Browse channels and zones, add a repeater."
+msgstr "Parcourir canaux et zones, ajouter un répéteur."
+
+#. in screens/advanced:GROUPS, screens/groups:SHORT
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Tools"
+msgstr "Outils"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "FM, scope, counter, HF, crossband, tones, ACARS."
+msgstr "FM, spectre, compteur, HF, crossband, tonalités, ACARS."
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Decoders and alerts"
+msgstr "Décodeurs et alertes"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Event log, pagers, DTMF, weather alerts."
+msgstr "Journal, téléavertisseurs, DTMF, alertes météo."
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Heard, messages, beacons, your station."
+msgstr "Stations entendues, messages, balises, votre station."
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "GPS and time"
+msgstr "GPS et heure"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "GPS, position, units, time zone, clock."
+msgstr "GPS, position, unités, fuseau horaire, horloge."
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Display, sound, power"
+msgstr "Écran, son, énergie"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Theme, layout, backlight, sounds, power."
+msgstr "Thème, disposition, éclairage, sons, énergie."
+
+#. in screens/advanced:GROUPS, screens/entry:ChannelStore, screens/groups:SHORT, screens/info:ABOUT
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/info.rs
+#, fuzzy
+msgid "Transmit"
+msgstr "Émission"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Timeout, VOX, mic gain, DTMF, callsign, ID."
+msgstr "Délai max, VOX, gain du micro, DTMF, indicatif, ID."
+
+#. in screens/advanced:GROUPS, screens/groups:SHORT, screens/info:hints, ui/rm08/info:def
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/info.rs crates/ferrite-app/src/ui/rm08/info.rs
+#, fuzzy
+msgid "System"
+msgstr "Système"
+
+#. in screens/advanced:GROUPS
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "Keys, links, PIN, region, receiver, reset."
+msgstr "Touches, liens, NIP, région, récepteur, remise à zéro."
+
+#. in screens/advanced:str, screens/aprs:hints, screens/contacts:hints, screens/gps:hints
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/aprs.rs crates/ferrite-app/src/screens/contacts.rs crates/ferrite-app/src/screens/gps.rs
+#, fuzzy
+msgid "More"
+msgstr "Menu"
+
+#. in screens/advanced:hints, screens/aprs:hints, screens/browse:ACTIONS, screens/browse:hints
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/aprs.rs crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/quick.rs
+#, fuzzy
+msgid "Move"
+msgstr "Aller"
+
+#. in screens/advanced:hints, screens/alert:hints, screens/aprs:hints, screens/autoreply:hints
+#. at most 6 characters
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/alert.rs crates/ferrite-app/src/screens/aprs.rs crates/ferrite-app/src/screens/autoreply.rs
+#, fuzzy
+msgid "Back"
+msgstr "Retour"
+
+#. in screens/advanced:group_value, screens/map:Panel, screens/scan:ChannelStore
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/map.rs crates/ferrite-app/src/screens/scan.rs
+#, fuzzy
+msgid "Scanning"
+msgstr "Balaie"
+
+#. in screens/advanced:group_value
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "{} used"
+msgstr "{} utilisés"
+
+#. in screens/advanced:group_value, screens/contacts:hints, screens/msgs:hints, screens/scanlists:hints
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/contacts.rs crates/ferrite-app/src/screens/msgs.rs crates/ferrite-app/src/screens/scanlists.rs
+#, fuzzy
+msgid "New"
+msgstr "Neuf"
+
+#. in aprs:FX25_NAMES, aprs:MIC_E_NAMES, aprs:N, aprs:beacon_choice
+#: crates/ferrite-app/src/aprs.rs crates/ferrite-app/src/chfield.rs crates/ferrite-app/src/lib.rs crates/ferrite-app/src/local.rs
+#, fuzzy
+msgid "Off"
+msgstr "Non"
+
+#. in screens/advanced:group_value, screens/groups:str, screens/groups:wired, screens/msgs:Panel
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/msgs.rs
+#, fuzzy
+msgid "{} new"
+msgstr "{} nouv."
+
+#. in screens/advanced:group_value
+#: crates/ferrite-app/src/screens/advanced.rs
+#, fuzzy
+msgid "{} sats"
+msgstr "{} sat."
+
+#. in screens/advanced:group_value, screens/info:ABOUT, screens/status:ALL
+#: crates/ferrite-app/src/screens/advanced.rs crates/ferrite-app/src/screens/info.rs crates/ferrite-app/src/screens/status.rs
+#, fuzzy
+msgid "Ready"
+msgstr "Prêt"
+
+#. in chfield:text, screens/autoreply:ChannelStore, screens/groups:G4, screens/groups:SUBS
+#: crates/ferrite-app/src/chfield.rs crates/ferrite-app/src/screens/autoreply.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/hintplan.rs
+#, fuzzy
+msgid "On"
+msgstr "Oui"
+
+#. in screens/autoreply:hints, screens/chedit:hints, screens/edit:hints, screens/groups:hints
+#: crates/ferrite-app/src/screens/autoreply.rs crates/ferrite-app/src/screens/chedit.rs crates/ferrite-app/src/screens/edit.rs crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Change"
+msgstr "Régler"
+
+#. in screens/browse:VIEWS, screens/contacts:GROUPS, screens/hf:KEY_GRID, screens/mod:short_title
+#: crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/contacts.rs crates/ferrite-app/src/screens/hf.rs crates/ferrite-app/src/screens/mod.rs
+#, fuzzy
+msgid "Recent"
+msgstr "Récent"
+
+#. in lib:item_text, screens/browse:ACTIONS, screens/browse:hints, screens/edit:str
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/edit.rs crates/ferrite-app/src/screens/home/mod.rs
+#, fuzzy
+msgid "Edit"
+msgstr "Modifier"
+
+#. in lib:item_text, screens/browse:ACTIONS, screens/browse:hints, screens/edit:str
+#. at most 9 characters
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/edit.rs crates/ferrite-app/src/screens/home/mod.rs
+#, fuzzy
+msgctxt "hint"
+msgid "Edit"
+msgstr "Modif."
+
+#. in screens/browse:hints, screens/confirm:hints, screens/hf:hints, screens/link:hints
+#: crates/ferrite-app/src/screens/browse.rs crates/ferrite-app/src/screens/confirm.rs crates/ferrite-app/src/screens/hf.rs crates/ferrite-app/src/screens/link.rs
+#, fuzzy
+msgid "Cancel"
+msgstr "Annuler"
+
+#. in screens/chedit:hints, screens/edit:hints, screens/groups:hints, screens/qgrid:hints
+#: crates/ferrite-app/src/screens/chedit.rs crates/ferrite-app/src/screens/edit.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/qgrid.rs
+#, fuzzy
+msgid "Undo"
+msgstr "Annuler"
+
+#. in screens/confirm:str
+#: crates/ferrite-app/src/screens/confirm.rs
+#, fuzzy
+msgid "Reset the radio?"
+msgstr "Réinitialiser la radio?"
+
+#. in screens/confirm:str
+#: crates/ferrite-app/src/screens/confirm.rs
+#, fuzzy
+msgid "Every setting and the PIN, channels, zones, range presets, the home channel, messages, the event log, waypoints. Setup runs again."
+msgstr "Tous les réglages et le NIP, canaux, zones, plages, le canal d'accueil, messages, journal, repères. La configuration recommence."
+
+#. in screens/confirm:str
+#: crates/ferrite-app/src/screens/confirm.rs
+#, fuzzy
+msgid "Calibration, the SSB patch, the bootloader."
+msgstr "L'étalonnage, le correctif SSB, le chargeur."
+
+#. in screens/confirm:str, screens/nav:str, screens/opts:hints, ui/widgets:SHORT_NAMES_HERE
+#: crates/ferrite-app/src/screens/confirm.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/opts.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Confirm"
+msgstr "Confirmer"
+
+#. in screens/confirm:str, screens/nav:str, screens/opts:hints, ui/widgets:SHORT_NAMES_HERE
+#. at most 8 characters
+#: crates/ferrite-app/src/screens/confirm.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/opts.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgctxt "screen:Confirm"
+msgid "Confirm"
+msgstr "Sûr?"
+
+#. in screens/confirm:hints, screens/gps:hints, screens/hintplan:SHORT, screens/home/mod:hint_list
+#: crates/ferrite-app/src/screens/confirm.rs crates/ferrite-app/src/screens/gps.rs crates/ferrite-app/src/screens/hintplan.rs crates/ferrite-app/src/screens/home/mod.rs
+#, fuzzy
+msgid "Next"
+msgstr "Suite"
+
+#. in screens/contacts:GROUPS, ui/rm08/msgs:Panel, ui/rt950/msgs:Panel, ui/rt950xl/msgs:Panel
+#: crates/ferrite-app/src/screens/contacts.rs crates/ferrite-app/src/ui/rm08/msgs.rs crates/ferrite-app/src/ui/rt950/msgs.rs crates/ferrite-app/src/ui/rt950xl/msgs.rs
+#, fuzzy
+msgid "Saved"
+msgstr "Enregistré"
+
+#. in screens/entry:str, screens/groups:SUBS, screens/mod:short_title, screens/setup:ChannelStore
+#: crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/mod.rs crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "Extend TX"
+msgstr "TX étendu"
+
+#. in screens/entry:ChannelStore, screens/entry:title, screens/scan:ChannelStore, slot:str
+#: crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/scan.rs crates/ferrite-app/src/slot.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Channel"
+msgstr "Canal"
+
+#. in screens/entry:ChannelStore, screens/layouts:LABELS, screens/shortcut:SHORTCUTS, screens/transmit:str
+#: crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/shortcut.rs crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "Offset"
+msgstr "Décalage"
+
+#. in screens/entry:ChannelStore, screens/hf:KEY_GRID, screens/home/mod:hint_list
+#: crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/hf.rs crates/ferrite-app/src/screens/home/mod.rs
+#, fuzzy
+msgid "Band"
+msgstr "Bande"
+
+#. in screens/entry:ChannelStore, screens/fm:OPTIONS, screens/groups:SUBS, screens/hf:OPTIONS
+#: crates/ferrite-app/src/screens/entry.rs crates/ferrite-app/src/screens/fm.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/hf.rs
+#, fuzzy
+msgid "Step"
+msgstr "Pas"
+
+#. in aprs:POWERS, aprs:TX_LEVELS, lib:item_text, screens/groups:BEEP_VOLS
+#: crates/ferrite-app/src/aprs.rs crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/sat.rs
+#, fuzzy
+msgid "Low"
+msgstr "Faible"
+
+#. in aprs:POWERS, aprs:TX_LEVELS, lib:item_text, screens/groups:BEEP_VOLS
+#: crates/ferrite-app/src/aprs.rs crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/sat.rs
+#, fuzzy
+msgid "Mid"
+msgstr "Moyen"
+
+#. in aprs:POWERS, aprs:TX_LEVELS, lib:item_text, screens/groups:BEEP_VOLS
+#: crates/ferrite-app/src/aprs.rs crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/sat.rs
+#, fuzzy
+msgid "High"
+msgstr "Fort"
+
+#. in screens/groups:G1, screens/groups:G7, screens/nav:ChannelStore, screens/status:ALL
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/status.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Watch"
+msgstr "Veille"
+
+#. in screens/groups:G6, screens/groups:SUBS, screens/groups:agc_text, settings:CABLE_PORTS
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs crates/ferrite-app/src/ui/rm08/z_drive.rs
+#, fuzzy
+msgid "Auto"
+msgstr "Auto"
+
+#. in screens/groups:G6, screens/groups:SUBS, screens/groups:backlight_text, screens/groups:dim_off_text
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Never"
+msgstr "Jamais"
+
+#. in screens/groups:G7, screens/groups:SUBS, screens/setup:str, ui/rm08/setup:DY
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/setup.rs crates/ferrite-app/src/ui/rm08/setup.rs crates/ferrite-app/src/ui/rt950/setup.rs
+#, fuzzy
+msgid "Theme"
+msgstr "Thème"
+
+#. in screens/groups:G7, screens/groups:SUBS, settings:THEMES
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Dark"
+msgstr "Sombre"
+
+#. in screens/groups:G7, screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Dark, daylight, night red, cyberpunk or colour."
+msgstr "Sombre, plein jour, rouge nuit, cyberpunk ou couleur."
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Layout"
+msgstr "Disposition"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "What home shows."
+msgstr "Ce que montre l'accueil."
+
+#. in screens/groups:G7, screens/groups:SHORT, ui/widgets:SHORT_NAMES
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Display"
+msgstr "Écran"
+
+#. in screens/groups:G7, screens/groups:SETTINGS, screens/groups:SUBS, screens/scope:next_setting
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/scope.rs
+#, fuzzy
+msgid "Bars"
+msgstr "Barres"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "S-meter, power-on message, boot screen, airband 8.33 kHz names."
+msgstr "S-mètre, message et écran de démarrage, noms aéro 8,33 kHz."
+
+#. in screens/groups:G7, ui/widgets:SHORT_NAMES
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Backlight"
+msgstr "Éclairage"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Timeout, brightness, wake, dim."
+msgstr "Délai, luminosité, réveil, atténuation."
+
+#. in screens/groups:G7, ui/widgets:SHORT_NAMES_HERE
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Sounds"
+msgstr "Sons"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Beep on"
+msgstr "Bip activé"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Key beep, volume, alert tones."
+msgstr "Bip des touches, volume, tonalités d'alerte."
+
+#. in screens/groups:G7, ui/rm08/info:def, ui/rt950/info:def, ui/rt950xl/info:def
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/ui/rm08/info.rs crates/ferrite-app/src/ui/rt950/info.rs crates/ferrite-app/src/ui/rt950xl/info.rs
+#, fuzzy
+msgid "LEDs"
+msgstr "Voyants"
+
+#. in screens/groups:G7, settings:LED_MODES
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "RX, TX, heartbeat"
+msgstr "RX, TX, pouls"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "And a flash while the screen is dark."
+msgstr "Et un éclair quand l'écran est éteint."
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Power saving"
+msgstr "Économie"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Battery Save, Low Power Mode."
+msgstr "Économie de pile, mode basse consommation."
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Auto power off"
+msgstr "Arrêt auto"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Off after a time without key or signal."
+msgstr "S'éteint après un temps sans touche ni signal."
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Menu timeout"
+msgstr "Délai du menu"
+
+#. in screens/groups:G7
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "An idle menu returns home."
+msgstr "Un menu inactif revient à l'accueil."
+
+#. in screens/groups:G8, screens/groups:SUBS, screens/xb:GRID, ui/rm08/xb:LY
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/xb.rs crates/ferrite-app/src/ui/rm08/xb.rs crates/ferrite-app/src/ui/rt950/xb.rs
+#, fuzzy
+msgid "Timeout"
+msgstr "Délai"
+
+#. in screens/groups:G8, screens/groups:SUBS, screens/xb:GRID, ui/rm08/xb:LY
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/xb.rs crates/ferrite-app/src/ui/rm08/xb.rs crates/ferrite-app/src/ui/rt950/xb.rs
+#, fuzzy
+msgctxt "screen:Crossband repeater"
+msgid "Timeout"
+msgstr "Durée"
+
+#. in lib:monitor_key, screens/groups:G9, screens/help:RM08_SIDE_KEYS, screens/help:SIDE_KEYS
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/help.rs crates/ferrite-app/src/screens/layouts.rs
+#, fuzzy
+msgid "Squelch"
+msgstr "Squelch"
+
+#. in lib:monitor_key, screens/groups:G9, screens/help:RM08_SIDE_KEYS, screens/help:SIDE_KEYS
+#. at most 8 characters
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/help.rs crates/ferrite-app/src/screens/layouts.rs
+#, fuzzy
+msgctxt "screen:Squelch"
+msgid "Squelch"
+msgstr "Squelch"
+
+#. in screens/groups:SUBS, screens/hf:KEY_GRID, screens/layouts:LABELS, screens/sat:hints
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/hf.rs crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/sat.rs
+#, fuzzy
+msgid "Mode"
+msgstr "Mode"
+
+#. in screens/groups:SUBS, screens/layouts:LABELS, screens/qgrid:APRS, screens/xb:GRID
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/qgrid.rs crates/ferrite-app/src/screens/xb.rs
+#, fuzzy
+msgid "Power"
+msgstr "Énergie"
+
+#. in screens/groups:SUBS, screens/layouts:LABELS, screens/qgrid:APRS, screens/xb:GRID
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/qgrid.rs crates/ferrite-app/src/screens/xb.rs
+#, fuzzy
+msgctxt "screen:Crossband repeater"
+msgid "Power"
+msgstr "Puiss."
+
+#. in screens/groups:SUBS, settings:THEMES
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Colour"
+msgstr "Couleur"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Backlight off after this."
+msgstr "Éclairage éteint après ce délai."
+
+#. in screens/groups:SUBS, screens/qmenu:lines
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/qmenu.rs
+#, fuzzy
+msgid "Brightness"
+msgstr "Luminosité"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "On transmit"
+msgstr "En émission"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Wake on"
+msgstr "Réveil par"
+
+#. in screens/groups:SUBS, settings:WAKE_ON
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Keys and RX"
+msgstr "Touches et RX"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Key light"
+msgstr "Lampe touches"
+
+#. in screens/groups:SUBS, settings:KEYPAD_LIGHTS
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "With screen"
+msgstr "Avec écran"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Dim"
+msgstr "Atténuer"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Dark after"
+msgstr "Éteint après"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Key beep"
+msgstr "Bip des touches"
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Beep on key presses."
+msgstr "Bip à chaque touche."
+
+#. in screens/groups:SUBS
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Beep volume"
+msgstr "Volume du bip"
+
+#. in screens/groups:SUBS, screens/setup:PAGES, screens/setup:SUMMARY, screens/status:ALL
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/setup.rs crates/ferrite-app/src/screens/status.rs crates/ferrite-app/src/slot.rs
+#, fuzzy
+msgid "Battery Save"
+msgstr "Éco. pile"
+
+#. in screens/groups:str
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Dim is off"
+msgstr "Sans attén."
+
+#. in screens/groups:str
+#: crates/ferrite-app/src/screens/groups.rs
+#, fuzzy
+msgid "Colour theme only"
+msgstr "Thème couleur"
+
+#. in lib:item_text, screens/groups:choice, screens/value:text_of
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/screens/value.rs
+#, fuzzy
+msgid "Level {}"
+msgstr "Niveau {}"
+
+#. in screens/groups:str, ui/rm08/browse:ChannelStore, ui/rm08/zones:ChannelStore, ui/rt950/browse:ChannelStore
+#: crates/ferrite-app/src/screens/groups.rs crates/ferrite-app/src/ui/rm08/browse.rs crates/ferrite-app/src/ui/rm08/zones.rs crates/ferrite-app/src/ui/rt950/browse.rs
+#, fuzzy
+msgid "{} channels"
+msgstr "{} canaux"
+
+#. in screens/home/mod:ferrite_ui, screens/home/mod:head_right_w, screens/layouts:ChannelStore, screens/shared:str
+#: crates/ferrite-app/src/screens/home/mod.rs crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/shared.rs crates/ferrite-app/src/ui/rm08/home/drive.rs
+#, fuzzy
+msgid "idle"
+msgstr "inactif"
+
+#. in screens/layouts:LABELS, screens/shared:str, ui/rm08/home/land:CW, ui/rm08/transmit:Panel
+#: crates/ferrite-app/src/screens/layouts.rs crates/ferrite-app/src/screens/shared.rs crates/ferrite-app/src/ui/rm08/home/land.rs crates/ferrite-app/src/ui/rm08/transmit.rs
+#, fuzzy
+msgid "paused"
+msgstr "pause"
+
+#. in screens/mod:short_title, ui/widgets:SHORT_NAMES_HERE
+#: crates/ferrite-app/src/screens/mod.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Extend"
+msgstr "Étendu"
+
+#. in screens/mod:short_title, settings:WAKE_ON, ui/widgets:SHORT_NAMES
+#: crates/ferrite-app/src/screens/mod.rs crates/ferrite-app/src/settings.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Keys"
+msgstr "Touches"
+
+#. in screens/msgs:title, screens/nav:str, screens/quick:str, ui/rm08/home:OK_QUICK
+#: crates/ferrite-app/src/screens/msgs.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/quick.rs crates/ferrite-app/src/ui/rm08/home.rs
+#, fuzzy
+msgid "Quick"
+msgstr "Rapide"
+
+#. in screens/msgs:title, screens/nav:str, screens/quick:str, ui/rm08/home:OK_QUICK
+#. at most 9 characters
+#: crates/ferrite-app/src/screens/msgs.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/quick.rs crates/ferrite-app/src/ui/rm08/home.rs
+#, fuzzy
+msgctxt "hint"
+msgid "Quick"
+msgstr "Rapide"
+
+#. in screens/msgs:hint_list, screens/opts:hints, screens/samecodes:hints, screens/shared:HINT_COMMON
+#: crates/ferrite-app/src/screens/msgs.rs crates/ferrite-app/src/screens/opts.rs crates/ferrite-app/src/screens/samecodes.rs crates/ferrite-app/src/screens/shared.rs
+#, fuzzy
+msgid "Keep"
+msgstr "Garder"
+
+#. in firmware/tasks/ui:BK_LAST, lib:monitor_key, lib:step_clarifier, lpm:lpm_leave
+#. at most 28 characters
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/lpm.rs crates/ferrite-app/src/screens/nav.rs crates/ferrite-app/src/screens/opts.rs
+#, fuzzy
+msgid "off"
+msgstr "désactivé"
+
+#. in lib:ChannelStore, screens/pin:submit
+#. at most 20 characters
+#: crates/ferrite-app/src/lib.rs crates/ferrite-app/src/screens/pin.rs
+#, fuzzy
+msgid "Keys unlocked"
+msgstr "Touches libres"
+
+#. in screens/qmenu:lines, screens/setup:ChannelStore
+#. at most 28 characters
+#: crates/ferrite-app/src/screens/qmenu.rs crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "on"
+msgstr "activé"
+
+#. in screens/scan:ChannelStore, screens/scan:skip
+#: crates/ferrite-app/src/screens/scan.rs
+#, fuzzy
+msgid "Nothing to skip"
+msgstr "Rien à sauter"
+
+#. in screens/setup:WARNING
+#: crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "Transmit wherever the radio can, not only on your region's amateur bands."
+msgstr "Émettre partout où la radio le peut, pas seulement sur vos bandes amateurs."
+
+#. in screens/setup:WARNING
+#: crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "This may be illegal where you are, and it can interfere with services people rely on."
+msgstr "Peut être illégal chez vous et brouiller des services essentiels."
+
+#. in screens/setup:WARNING
+#: crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "You are responsible for every transmission."
+msgstr "Vous êtes responsable de chaque émission."
+
+#. in screens/setup:WARNING, ui/rt950xl/setup:XL_WARNING
+#: crates/ferrite-app/src/screens/setup.rs crates/ferrite-app/src/ui/rt950xl/setup.rs
+#, fuzzy
+msgid "Emergency frequencies still ask for a second PTT."
+msgstr "Les fréquences d'urgence demandent un second PTT."
+
+#. in screens/setup:hints
+#: crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "Turn on"
+msgstr "Activer"
+
+#. in screens/setup:hints
+#: crates/ferrite-app/src/screens/setup.rs
+#, fuzzy
+msgid "Keep off"
+msgstr "Non"
+
+#. in screens/shortcut:SHORTCUTS, slot:str
+#: crates/ferrite-app/src/screens/shortcut.rs crates/ferrite-app/src/slot.rs
+#, fuzzy
+msgid "TX power"
+msgstr "Puissance TX"
+
+#. in screens/shortcut:SHORTCUTS, screens/tones:title, slot:str, ui/widgets:SHORT_NAMES
+#: crates/ferrite-app/src/screens/shortcut.rs crates/ferrite-app/src/screens/tones.rs crates/ferrite-app/src/slot.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Tones"
+msgstr "Tonalités"
+
+#. in screens/transmit:hints
+#: crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "Release to stop"
+msgstr "Relâchez pour finir"
+
+#. in screens/transmit:title, ui/widgets:SHORT_NAMES
+#: crates/ferrite-app/src/screens/transmit.rs crates/ferrite-ui/src/widgets.rs
+#, fuzzy
+msgid "Refused"
+msgstr "Refusé"
+
+#. in screens/transmit:hints
+#: crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "Go there"
+msgstr "Y aller"
+
+#. in screens/transmit:hints
+#: crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "Close"
+msgstr "Fermer"
+
+#. in screens/transmit:ChannelStore
+#: crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "To allow any band the radio is calibrated for:"
+msgstr "Pour permettre toutes les bandes étalonnées:"
+
+#. in screens/transmit:ChannelStore
+#: crates/ferrite-app/src/screens/transmit.rs
+#, fuzzy
+msgid "{} MHz is outside the {} band in {} ({}-{})."
+msgstr "{} MHz est hors de la bande {} pour {} ({}-{})."
+
+#. in screens/home/mod:ChannelStore
+#: crates/ferrite-app/src/screens/home/mod.rs
+#, fuzzy
+msgid "Watch paused"
+msgstr "Veille en pause"
+
+#. in ui/rm08/advanced:ChannelStore, ui/rm08/advanced:RW, ui/rt950/advanced:ChannelStore, ui/rt950xl/advanced:ChannelStore
+#: crates/ferrite-app/src/ui/rm08/advanced.rs crates/ferrite-app/src/ui/rt950/advanced.rs crates/ferrite-app/src/ui/rt950xl/advanced.rs
+#, fuzzy
+msgid "nothing yet"
+msgstr "rien encore"
+
+#. in ui/rm08/confirm:ChannelStore, ui/rt950/confirm:ChannelStore, ui/rt950xl/confirm:STEP
+#: crates/ferrite-app/src/ui/rm08/confirm.rs crates/ferrite-app/src/ui/rt950/confirm.rs crates/ferrite-app/src/ui/rt950xl/confirm.rs
+#, fuzzy
+msgid "Goes"
+msgstr "Effacé"
+
+#. in ui/rm08/confirm:ChannelStore, ui/rt950/confirm:ChannelStore, ui/rt950xl/confirm:STEP
+#: crates/ferrite-app/src/ui/rm08/confirm.rs crates/ferrite-app/src/ui/rt950/confirm.rs crates/ferrite-app/src/ui/rt950xl/confirm.rs
+#, fuzzy
+msgid "Kept"
+msgstr "Conservé"
+
+#. in ui/rm08/transmit:ChannelStore, ui/rt950/transmit:ChannelStore, ui/rt950xl/transmit:ChannelStore
+#: crates/ferrite-app/src/ui/rm08/transmit.rs crates/ferrite-app/src/ui/rt950/transmit.rs crates/ferrite-app/src/ui/rt950xl/transmit.rs
+#, fuzzy
+msgid "Can't transmit"
+msgstr "Émission impossible"
+
+#. in ui/rt950/info:def, ui/rt950xl/info:def
+#: crates/ferrite-app/src/ui/rt950/info.rs crates/ferrite-app/src/ui/rt950xl/info.rs
+#, fuzzy
+msgid "Import it from your own stock firmware with the flasher (--ssb-from) or Ferrite Console. Without it HF mode has AM only."
+msgstr "Importez-le de votre propre micrologiciel d'origine avec l'outil de flashage (--ssb-from) ou Ferrite Console. Sans lui, le mode HF n'a que l'AM."
+
+#. in lib:lock_toast
+#. at most 20 characters
+#: crates/ferrite-app/src/lib.rs
+#, fuzzy
+msgid "Keypad locked"
+msgstr "Clavier verrouillé"
+
+#. in lib:lock_toast
+#. at most 28 characters
+#: crates/ferrite-app/src/lib.rs
+#, fuzzy
+msgid "All keys locked"
+msgstr "Tout verrouillé"
+
+#. in lib:locked_toast
+#. at most 20 characters
+#: crates/ferrite-app/src/lib.rs
+#, fuzzy
+msgid "Locked:"
+msgstr "Verrou:"
+
+#. in lib:locked_toast
+#. at most 28 characters
+#: crates/ferrite-app/src/lib.rs
+#, fuzzy
+msgid "hold # to unlock"
+msgstr "tenir # pour ouvrir"
+
+#. in lib:do_undo, lib:undo_slot
+#: crates/ferrite-app/src/lib.rs
+#, fuzzy
+msgid "Undone"
+msgstr "Annulé"
+
+#. in settings:LAYOUTS
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Single + scope"
+msgstr "Seul+spectre"
+
+#. in settings:LAYOUTS
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Watch + activity"
+msgstr "Veille+act."
+
+#. in settings:THEMES
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Daylight"
+msgstr "Plein jour"
+
+#. in settings:THEMES
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Night red"
+msgstr "Rouge nuit"
+
+#. in settings:THEMES
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Cyberpunk"
+msgstr "Cyberpunk"
+
+#. in settings:END_TONE_NAMES
+#: crates/ferrite-app/src/settings.rs
+#, fuzzy
+msgid "Beep"
+msgstr "Bip"
+
+#. in ui/boot:Panel
+#: crates/ferrite-ui/src/boot.rs
+#, fuzzy
+msgid "Press # for help"
+msgstr "# pour l'aide"

@@ -22,6 +22,8 @@ super::layout!("forms");
 pub(crate) fn para(lcd: &mut impl Panel, x: i32, y: i32, w_: i32, lines: i32, lh: i32, text: &[u8], f: &'static Font4, fg: u16, bg: u16) -> i32 {
     // in bands, so the old text never blanks before the new (DISP-25)
     let mut drawn = 0;
+    let mut tr = ferrite_ui::lang::Tr::new();
+    let text = tr.of(text, f);
     ferrite_ui::canvas::banded(lcd, x, y, w_, lines * lh, bg, |lcd| {
         let (mut line, mut rest) = (0, text);
         while !rest.is_empty() && line < lines {

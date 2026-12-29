@@ -582,10 +582,10 @@ fn replay(rec: &[u8], p: &mut dyn Panel, bands: bool, at: &mut RleCache) {
             }
             Op::Text(x, baseline, s, f, fg, bg, y0, y1) => match at.get(f, s) {
                 Some(at) => {
-                    p.text4_rows_at(x, baseline, s, f, fg, bg, y0, y1, at);
+                    p.text4_rows_raw(x, baseline, s, f, fg, bg, y0, y1, at);
                 }
                 None => {
-                    p.text4_rows(x, baseline, s, f, fg, bg, y0, y1);
+                    p.text4_rows_raw(x, baseline, s, f, fg, bg, y0, y1, &mut crate::gfx::RleAt::default());
                 }
             },
             Op::Mask(x, y, m1, c1, m2, bg) => p.mask4(x, y, m1, c1, m2, bg),

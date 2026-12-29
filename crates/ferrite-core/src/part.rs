@@ -119,6 +119,11 @@ fn read(addr: u32, buf: &mut [u8]) -> bool {
     f(addr, buf)
 }
 
+/// The SPI flash's bytes at `addr` through the reader (a language pack's: not one of [`KINDS`]).
+pub fn raw(addr: u32, buf: &mut [u8]) -> bool {
+    read(addr, buf)
+}
+
 /// Checks one part through `read`: its body length when the header is good for `build` and the body's CRC holds.
 /// Reads the body in 256-byte pieces (a stack buffer: no RAM kept).
 #[inline(never)]

@@ -156,7 +156,7 @@ impl Help {
     pub(crate) fn load(self) -> crate::text::Text {
         match self {
             Help::Note(t) => t.map_or(crate::text::Text::EMPTY, crate::text::load),
-            Help::Why(w) => crate::text::Text::from_bytes(w.as_bytes()),
+            Help::Why(w) => crate::text::Text::own(w),
         }
     }
 }

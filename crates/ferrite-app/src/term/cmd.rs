@@ -152,7 +152,7 @@ pub(crate) fn fmt_into(m: &mut dyn Out, t: &str, args: &[Arg]) {
                     m.put(super::digits(*n, &mut [0; 10]));
                 }
                 Some(Arg::S(s)) => m.put(s.as_bytes()),
-                Some(Arg::T(x)) => m.put(crate::text::load(*x).as_bytes()),
+                Some(Arg::T(x)) => m.put(crate::text::load_en(*x).as_bytes()),
                 Some(Arg::B(b)) => {
                     for &c in *b {
                         m.put(&[if (0x20..0x7F).contains(&c) { c } else { b'?' }]);
@@ -240,7 +240,7 @@ impl<'a> Toks<'a> {
     /// The refusal from a template in the text pack ([`no!`]).
     #[inline(never)]
     fn no(&mut self, f: Txt, args: &[Arg]) -> No {
-        let t = crate::text::load(f);
+        let t = crate::text::load_en(f);
         self.e.clear();
         if t.is_empty() {
             self.e.set(NO_PACK);
@@ -253,7 +253,7 @@ impl<'a> Toks<'a> {
     /// A usage line or refusal in the text pack, as written.
     #[inline(never)]
     fn say_t(&mut self, m: Txt) -> No {
-        let t = crate::text::load(m);
+        let t = crate::text::load_en(m);
         self.e.set(t.or(NO_PACK));
         No
     }
@@ -1746,6 +1746,8 @@ enum C {
     Acars,
     #[cfg(feature = "bench")]
     Draws,
+    #[cfg(feature = "bench")]
+    Lang,
 }
 
 /// The commands by name (TERM-12): one table, looked up once; the arguments are each command's.
@@ -1808,6 +1810,8 @@ const CMDS: &[(&str, C)] = &[
     ("acars", C::Acars),
     #[cfg(feature = "bench")]
     ("draws", C::Draws),
+    #[cfg(feature = "bench")]
+    ("lang", C::Lang),
     ("load", C::Load),
     ("sat", C::Sat),
     ("clear", C::Clear),
@@ -1885,6 +1889,8 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         C::Acars => acars(app, st, t),
         #[cfg(feature = "bench")]
         C::Draws => draws(t),
+        #[cfg(feature = "bench")]
+        C::Lang => lang(app, t),
         C::Load => Ok(Done::Load),
         C::Sat => sat(st, t, loading),
         C::Clear => clear(app, st, t),
@@ -1908,6 +1914,22 @@ fn draws(t: &mut Toks) -> Result<Done, No> {
     let Some((name, [n, l])) = ferrite_ui::prof::draw_row(i) else { return Ok(Done::Said(msg!("end"))) };
     let avg = |r: [u32; 3]| r[2].checked_div(r[0]).map_or(0, |v| v / 100);
     Ok(Done::Said(msg!("{} new {} {} {} live {} {} {}", name, n[0], n[1] / 100, avg(n), l[0], l[1] / 100, avg(l))))
+}
+
+/// Bench builds: `lang off` draws in English, `lang on` in the language pack's language, each with the whole screen
+/// drawn once more, nothing looked up before (tools/bench-lang.py times that redraw with `draws`). RAM only.
+#[cfg(feature = "bench")]
+fn lang(app: &mut App, t: &mut Toks) -> Result<Done, No> {
+    let on = match t.next()? {
+        Some(Tok::Word(w)) if same(w, b"on") => true,
+        Some(Tok::Word(w)) if same(w, b"off") => false,
+        _ => return Err(t.say("lang on, or lang off")),
+    };
+    if !ferrite_ui::lang::bench(on) {
+        return Err(t.say("lang: no language pack"));
+    }
+    app.redraw_all();
+    Ok(Done::Said(if on { msg!("the pack's language") } else { msg!("English") }))
 }
 
 /// `home N`, `home none`: the home channel.
@@ -2991,7 +3013,7 @@ pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrit
                     i == 0
                 }
                 Some(&t) => {
-                    out.push(crate::text::load(t).as_bytes());
+                    out.push(crate::text::load_en(t).as_bytes());
                     true
                 }
                 None => false,

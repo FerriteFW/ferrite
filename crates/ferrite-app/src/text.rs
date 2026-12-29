@@ -47,6 +47,13 @@ impl Text {
         t
     }
 
+    /// One of the firmware's own texts from its flash, in the UI's language (cut at 255).
+    pub fn own(b: &'static str) -> Text {
+        let mut t = Text::from_bytes(b.as_bytes());
+        t.n = ferrite_ui::lang::long(&mut t.b, t.n as usize) as u8;
+        t
+    }
+
     /// The text, or `or` when the pack didn't have it.
     pub fn or<'a>(&'a self, or: &'a [u8]) -> &'a [u8] {
         if self.n == 0 { or } else { self.as_bytes() }
@@ -86,9 +93,17 @@ pub fn present() -> bool {
     (cfg!(not(target_os = "none")) && !part::has_reader()) || part::ok(&part::TEXT)
 }
 
-/// Reads a text (empty when the pack is missing).
+/// Reads a text for the screen: in the UI's language when a pack translates it ([`ferrite_ui::lang`]).
 #[inline(never)]
 pub fn load(t: Txt) -> Text {
+    let mut out = load_en(t);
+    out.n = ferrite_ui::lang::long(&mut out.b, out.n as usize) as u8;
+    out
+}
+
+/// Reads a text in English, for the terminal, the link and the readback (empty when the pack is missing).
+#[inline(never)]
+pub fn load_en(t: Txt) -> Text {
     let mut out = Text::EMPTY;
     let mut e = [0u8; 4];
     if read(4 + 4 * t.0 as u32, &mut e) {

@@ -130,6 +130,7 @@ pub(super) fn render(this: Value, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
             num: Some(((i + 1) % 10) as u8),
             name: it.name().as_bytes(),
             value: val.as_bytes(),
+            ours: val.ours(),
             dot: !app.is_default(it),
             selected: false,
             grey: app.greyed(it).is_some(),

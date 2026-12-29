@@ -36,7 +36,7 @@ pub(super) fn render(this: Zones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
             let mut dv = Buf::<24>::new();
             value(store, z, &DEFAULT, i, &mut dv);
             // the eight rows 22 px apart (the menus' pitch), so three lines of help fit under them
-            let r = w::Row { num: None, name: label.as_bytes(), value: v.as_bytes(), dot: i > 0 && v != dv, selected: i as u8 == row, grey: false };
+            let r = w::Row { num: None, name: label.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: i > 0 && v != dv, selected: i as u8 == row, grey: false };
             app.list_row(lcd, i, crate::screens::lists::LIST_Y + ED_ROW * i as i32, ED_ROW, &r);
         }
         let mut p = Buf::<16>::new();

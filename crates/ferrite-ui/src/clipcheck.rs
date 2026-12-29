@@ -120,6 +120,11 @@ pub fn context(s: &str) {
     });
 }
 
+/// What is being drawn, as [`context`] said, for the list of texts drawn (`crate::lang`).
+pub(crate) fn where_now() -> String {
+    CONTEXT.with(|c| c.borrow().clone())
+}
+
 /// The cuts noted since [`start`] or the last take, each once. A screen's drawing in the hint bar's rows counts only
 /// when the hint bar (or a toast in its place) was drawn too: a screen without one may use those rows.
 pub fn take() -> Vec<Clip> {

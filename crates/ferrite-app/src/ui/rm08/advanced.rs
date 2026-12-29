@@ -42,7 +42,7 @@ pub(super) fn render(this: Advanced, app: &mut App, lcd: &mut impl Panel, cx: &C
     } else {
         for (i, (name, _)) in GROUPS.iter().enumerate() {
             let v = group_value(app, cx.store.count(), dev, i);
-            let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == row, grey: false };
+            let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i as u8 == row, grey: false };
             app.menu_row(lcd, i, 41 + 24 * i as i32, 24, &r);
         }
     }

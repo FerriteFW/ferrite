@@ -32,7 +32,7 @@ pub(super) fn render(this: Shortcut, app: &mut App, lcd: &mut impl Panel) {
     for (d, name) in SHORTCUTS.iter().enumerate() {
         let (v, grey) = value(app, d);
         let name = if d == 9 { "Copy" } else { name };
-        let r = Row { num: Some(d as u8), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: d == this.sel as usize, grey };
+        let r = Row { num: Some(d as u8), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: d == this.sel as usize, grey };
         app.menu_row(lcd, d, 44 + 22 * d as i32, 22, &r); // ten rows: 22 px, the menus' text
     }
     app.help_box(lcd, 268, 28, b"OK runs it. On home:", path.as_bytes());

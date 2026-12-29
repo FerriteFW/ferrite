@@ -87,6 +87,7 @@ fn all_lines<S: ChannelStore>(app: &mut App, cx: &Cx<S>, texts: bool, d: &mut De
     describe(app, cx, d);
     if d.bare && (!d.got || d.all.is_some()) {
         let mut l = Listener { d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: ferrite_ui::theme::map_bg(ferrite_ui::gfx::BG) };
+        let _en = ferrite_ui::lang::english();
         app.render_texts(&mut l, cx.live, cx.dev, cx.store);
     }
 }
@@ -462,6 +463,7 @@ pub fn status_line(app: &App, live: &LiveAll, l: &mut Line) {
 }
 
 fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
+    let _en = ferrite_ui::lang::english(); // the readback is English whatever the screen shows
     let sc = app.screen;
     if let Some(l) = d.ln() {
         l.push(b"screen ");

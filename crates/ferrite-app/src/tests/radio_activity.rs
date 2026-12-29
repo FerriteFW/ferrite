@@ -2248,6 +2248,7 @@ fn random_use_keeps_modes_in_step() {
                     let d = DESTS[next(DESTS.len() as u64) as usize];
                     t.open(d);
                     if d == Dest::Crossband && next(2) == 0 {
+                        t.app.set_vfo(1, mhz(446)); // the walk leaves A and B both on VHF, which the start refuses
                         t.tap(Key::Hash); // # Start, often enough that the repeater runs in the walk
                     }
                     "open"

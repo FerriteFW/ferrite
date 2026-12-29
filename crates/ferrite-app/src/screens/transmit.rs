@@ -79,6 +79,11 @@ pub fn ptt_refusal(app: &App, slot: u8) -> Option<Refusal> {
 /// refusal was answered with an unkey, which cut the picture and left the SSTV screen stuck on "Sending". The
 /// automatic transmissions wait for it instead (`App::tx_busy`).
 fn key_refusal(app: &App, slot: u8) -> Option<Refusal> {
+    person_refusal(app).or_else(|| ptt_refusal(app, slot))
+}
+
+/// [`key_refusal`]'s part that isn't the slot's: a satellite's uplink meets it too (`App::sat_ptt`).
+pub(crate) fn person_refusal(app: &App) -> Option<Refusal> {
     if app.radio.data_keyed {
         return Some(Refusal::InProgress);
     }
@@ -88,7 +93,7 @@ fn key_refusal(app: &App, slot: u8) -> Option<Refusal> {
     if !ferrite_core::model::CABLE_KEYS && app.cable_link && app.remote.is_none() && !app.dry_tx() {
         return Some(Refusal::Cable);
     }
-    ptt_refusal(app, slot)
+    None
 }
 
 /// PTT down for a slot (KEY-7): home first, then refuse, prompt (emergency) or key.
@@ -259,10 +264,17 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
 }
 
 /// SSTV-5.2: a picture's data transmission on `slot`, any slot (no APRS gate): the automatic transmission's checks
-/// (TX-35), then the plan and the data key-up at `power`. Never on a slot turned off (HOME-15.4). Unkey with
-/// [`data_unkey`].
+/// (TX-35), then the plan and the data key-up at `power`. Never on a slot turned off (HOME-15.4), nor while
+/// a frame goes out (the Radio task would refuse it, and the unkey after that cut the frame). Unkey with [`data_unkey`].
 pub fn sstv_key(app: &mut App, slot: u8, power: u8) -> bool {
-    if app.remote_tx_refused() || app.off_refuse(slot) || !auto_tx(app, slot, b"SSTV") {
+    if app.remote_tx_refused() || app.off_refuse(slot) {
+        return false;
+    }
+    if app.radio.data_keyed {
+        not_sent(app, b"SSTV", short(Refusal::InProgress).as_bytes());
+        return false;
+    }
+    if !auto_tx(app, slot, b"SSTV") {
         return false;
     }
     data_begin(app); // TX-24.1: the broadcast stops first
@@ -371,6 +383,28 @@ pub(crate) fn fix(app: &App, r: Refusal) -> Option<(&'static str, &'static str, 
         | Refusal::Hot
         | Refusal::Broadcast
         | Refusal::Cable => None,
+    }
+}
+
+/// The Radio task refused or ended the key-up on `slot` (its own checks: calibration, read-back, battery under load),
+/// after it was asked for (TX-50: an earlier refusal still in its status isn't this one's): why; unkeyed all the
+/// same, in case it keyed.
+fn radio_stopped(app: &mut App, live: &LiveAll, slot: u8) -> Option<Refusal> {
+    let r = live.tx.refused.filter(|_| live.tx.slot == slot && app.radio.keyed == Some(slot) && live.tx.refusals != app.radio.refusals_at_key)?;
+    app.out.push(RadioCmd::Transmit { slot, on: false });
+    app.radio.keyed = None;
+    Some(r)
+}
+
+/// Every tick: a transmission whose own screen was left (hold BACK goes home with PTT held, TX-22) still ends by the
+/// Radio task's stop (its timeout: [`timeout`]).
+pub(crate) fn left_tick(app: &mut App, live: &LiveAll) {
+    let Some(slot) = app.radio.keyed else { return };
+    if matches!(app.screen, Screen::Transmit(_)) || slot == crate::sat::SAT_SLOT && matches!(app.screen, Screen::Sat(_)) {
+        return; // the screen's own tick did
+    }
+    if let Some(r) = radio_stopped(app, live, slot) {
+        refuse(app, slot, r);
     }
 }
 
@@ -485,11 +519,7 @@ impl View for Transmit {
             app.back();
             return;
         }
-        // The Radio task refused (its own checks: calibration, read-back, battery under load), after this key-up
-        // (TX-50: an earlier refusal still in its status isn't this one's); unkeyed all the same, in case it keyed.
-        if let Some(r) = live.tx.refused.filter(|_| live.tx.slot == self.slot && app.radio.keyed.is_some() && live.tx.refusals != app.radio.refusals_at_key) {
-            app.out.push(RadioCmd::Transmit { slot: self.slot, on: false });
-            app.radio.keyed = None;
+        if let Some(r) = radio_stopped(app, live, self.slot) {
             app.beep_refused(); // SND-4: the Radio task's refusals beep as the UI's do
             app.screen = Screen::TxRefused(TxRefused { why: r, slot: self.slot });
         }
@@ -550,7 +580,7 @@ impl View for TxRefused {
         }
     }
 
-    /// PTT again tries again (home first).
+    /// PTT again tries again (home first), on the slot this PTT keys (KEY-7): PTT B on slot A's refusal is B's.
     fn ptt(self, app: &mut App, down: bool) {
         if down {
             if self.slot == HF_SLOT {
@@ -564,7 +594,7 @@ impl View for TxRefused {
                 }
                 return;
             }
-            ptt(app, self.slot);
+            super::nav::transmit(app);
         }
     }
 
@@ -703,11 +733,15 @@ impl View for Emergency {
     }
 
     /// TX-3: the second PTT within 5 s transmits; the first one's release does nothing. VOX and remote PTT never
-    /// confirm it (TX-35, LINK-20): neither is a person pressing PTT.
+    /// confirm it (TX-35, LINK-20): neither is a person pressing PTT. Another slot's PTT is that slot's own (KEY-7),
+    /// and the APRS frequency's prompt never confirms an emergency frequency tuned meanwhile (the link).
     fn ptt(self, app: &mut App, down: bool) {
         if down && !app.vox_on && !app.virtual_ptt {
+            if app.ptt_slot != self.slot {
+                return super::nav::transmit(app);
+            }
             app.screen = Screen::Home;
-            key_as(app, self.slot, true);
+            key_as(app, self.slot, !self.aprs);
         }
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does opening both bands' receive paths cost sensitivity (SAFE-24, decision 114)? Slot A parked on each band, the same chip
-read with one path open and with both, turn about: the empty channel, then a steady carrier (70 cm: the bladeRF at three levels;
+read with one path open and with both, turn about: the empty channel, then a steady carrier (70 cm: the bladeRF at five levels;
 2 m: a second Ferrite radio with Dry TX on, drycall.py).
 
     bothrx.py PORT [--caller usb:]        # FERRITE_XEON(_PY) as scantest.py; a bench build"""
@@ -35,7 +35,7 @@ def main():
     def compare(what, chip, rounds=3, n=8):
         got = {"one": [], "both": []}
         for _ in range(rounds):
-            for how in got:
+            for how in (got if len(got['one']) % 2 == 0 else reversed(got)):  # each first in turn
                 r.cmd(f"rx {how}")
                 time.sleep(0.15)
                 got[how].append(read(chip, n))
@@ -61,10 +61,11 @@ def main():
         blade = st.Blade(-10, {"c": ([st.sig("PLAIN")], None)})
         try:
             blade.play("c")
-            for level in (-10, -22, -35):
+            time.sleep(2)  # the transmitter settled, or the first path read looks better than the second
+            for level in (-4, -7, -10, -13, -16):
                 blade.say(f"set txvga1 {level}")
-                time.sleep(0.4)
-                compare(f"70 cm, a carrier at {level}", 1)
+                time.sleep(1.5)
+                compare(f"70 cm, a carrier at {level}", 1, 6)
         finally:
             blade.close()
     finally:

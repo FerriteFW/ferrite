@@ -198,7 +198,7 @@ pub fn owner_card(s: &mut Settings) {
     s.owner[0].set(b"Sam Fernandez");
     s.owner[1].set(b"+1 604 555 0142");
     s.owner[2].set(b"va7fer@example.org");
-    s.boot_card = true;
+    s.boot_card = crate::settings::BOOT_CARD;
 }
 
 /// The sample radio's records. Cells hold what requests change.

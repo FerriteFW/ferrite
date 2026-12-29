@@ -185,6 +185,10 @@ const ROWS: [(&str, Val<()>); 20] = [
         TEXT
     }),
     ("Bluetooth", |c, b| {
+        if c.app.set.kiss_waits_bt() {
+            b.set(b"Off: KISS needs it"); // KISS-6.3: OK opens 0 9 2, where it is turned on
+            return AMBER;
+        }
         b.set(if c.dev.bt { b"Connected".as_slice() } else if c.app.bt_on() { b"On" } else { b"Off" });
         TEXT
     }),
@@ -400,6 +404,26 @@ mod tests {
             let (mut b, live, dev) = (Buf::<40>::new(), LiveAll::default(), Device { bt: dev_bt, ..Device::default() });
             (ROWS[i].1)(&Ctx { app: &app, live: &live, dev: &dev, x: &() }, &mut b);
             assert_eq!(b.as_bytes(), want.as_bytes());
+        }
+    }
+
+    /// KISS-6.3 (ferrite#885): KISS on Bluetooth with Bluetooth off waits, and the Bluetooth row says so in amber
+    /// (OK opens 0 9 2, where it is turned on); with KISS off or on the cable, or Bluetooth on, the row is as before.
+    #[test]
+    fn bluetooth_row_says_kiss_waits_for_it() {
+        let mut app = App::new(crate::tests::set(), crate::tests::alert());
+        let i = ROWS.iter().position(|r| r.0 == "Bluetooth").unwrap();
+        assert!(matches!(GO[i], Go::Open(Dest::Sub(9, 2))), "OK opens Bluetooth's settings");
+        for (bt, port, want, colour) in [
+            (false, 2, "Off: KISS needs it", AMBER),
+            (false, 0, "Off", TEXT),
+            (false, 1, "Off", TEXT),
+            (true, 2, "On", TEXT),
+        ] {
+            (app.settings_mut().bt, app.settings_mut().kiss_port) = (bt, port);
+            let (mut b, live, dev) = (Buf::<40>::new(), LiveAll::default(), Device::default());
+            let c = (ROWS[i].1)(&Ctx { app: &app, live: &live, dev: &dev, x: &() }, &mut b);
+            assert_eq!((b.as_bytes(), c), (want.as_bytes(), colour), "Bluetooth {bt}, KISS port {port}");
         }
     }
 

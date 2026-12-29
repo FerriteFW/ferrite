@@ -57,6 +57,7 @@ pub mod mic;
 pub mod model;
 pub mod msg;
 pub mod name;
+pub mod bootpic;
 pub mod part;
 pub mod pagerrx;
 pub mod path;

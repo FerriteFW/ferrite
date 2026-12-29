@@ -832,9 +832,9 @@ fn states_match_their_goldens() {
 
     #[cfg(feature = "radio-rm08")]
     {
-        // MENU 0 7 3 5: the drive view, on
+        // MENU 0 7 3 6: the drive view, on
         let mut r = Radio::new();
-        r.menu("0 7 3 5").knob(1).wait(300);
+        r.menu("0 7 3 6").knob(1).wait(300);
         r.expect_text("Always").home().wait(1000);
         shot("drive-view", &r);
         // SBAR-9.4: the supply very low, in red (the RT-950's battery is in Low Power Mode by then)

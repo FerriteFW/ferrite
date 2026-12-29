@@ -614,6 +614,9 @@ impl App {
         } else if self.tx_still {
             return;
         }
+        if self.picture_render(lcd, store) {
+            return; // BOOT-20: the picture is up
+        }
         let before = (self.drawn.screen, self.drawn.sbar, self.drawn.hash, self.drawn.meter, self.toast.is_some());
         self.render_all(lcd, live, dev, store);
         self.tx_still = spk;

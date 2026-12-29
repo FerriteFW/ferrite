@@ -154,7 +154,8 @@ impl App {
         }
         // LINK-20.16: never on the satellite screens: their PTT keys the satellite's uplink (SAT_SLOT), not the slot's,
         // so a remote key-up there went out for a moment and was then let go (black, Nov 30, 2026); PTT on the radio
-        if matches!(self.screen, Screen::Sat(_)) {
+        // (nor over a refusal of the uplink, where a PTT tries it again)
+        if matches!(self.screen, Screen::Sat(_)) || matches!(self.screen, Screen::TxRefused(r) if r.slot == crate::sat::SAT_SLOT) {
             self.show_toast(b"No remote TX", b"satellites", false);
             return Err("satellites: PTT on the radio");
         }

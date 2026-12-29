@@ -26,6 +26,9 @@ mod ui {
 }
 mod edit;
 mod entry;
+mod fish_3;
+/// Bugs found reading at random (rod 6): text entry when full, the satellite bars, the zone bands.
+mod fish_6;
 mod fm;
 mod fox;
 mod gps;
@@ -36,6 +39,7 @@ mod info;
 mod home;
 mod keytest;
 mod layouts;
+mod fish_7;
 mod log;
 mod misc;
 mod lowpower;

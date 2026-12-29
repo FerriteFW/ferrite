@@ -38,6 +38,9 @@ pub fn tx_freq(app: &App, slot: u8) -> Freq10 {
     if slot == HF_SLOT {
         return app.set.hf.freq;
     }
+    if slot == crate::sat::SAT_SLOT {
+        return app.sat.sent.1; // the uplink as last sent (SAT-8)
+    }
     app.tuned_cfg(slot).tx_of(app.tuned_freq(slot)) // the APRS frequency on the APRS slot (APRS-20)
 }
 
@@ -243,9 +246,10 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
 }
 
 /// SSTV-5.2: a picture's data transmission on `slot`, any slot (no APRS gate): the automatic transmission's checks
-/// (TX-35), then the plan and the data key-up at `power`. Unkey with [`data_unkey`].
+/// (TX-35), then the plan and the data key-up at `power`. Never on a slot turned off (HOME-15.4). Unkey with
+/// [`data_unkey`].
 pub fn sstv_key(app: &mut App, slot: u8, power: u8) -> bool {
-    if app.remote_tx_refused() || !auto_tx(app, slot, b"SSTV") {
+    if app.remote_tx_refused() || app.off_refuse(slot) || !auto_tx(app, slot, b"SSTV") {
         return false;
     }
     data_begin(app); // TX-24.1: the broadcast stops first
@@ -548,6 +552,13 @@ impl View for TxRefused {
                 app.back();
                 return super::hf::transmit(app);
             }
+            if self.slot == crate::sat::SAT_SLOT {
+                app.back(); // SAT-10.1: the pass it came over, its uplink again
+                if let Screen::Sat(s) = app.screen {
+                    s.ptt(app, true);
+                }
+                return;
+            }
             ptt(app, self.slot);
         }
     }
@@ -589,6 +600,8 @@ fn refused_text(app: &App, cx: &Cx<impl ChannelStore>, why: Refusal, f: Freq10) 
         }
         Refusal::NotCalibrated => (txt!("{} MHz is outside every band the radio is calibrated for."), Some(txt!("The calibration, read only:"))),
         Refusal::RxOnlyChannel => (txt!("This channel is receive only."), None),
+        // SAT-13: a satellite's transponder without an uplink, not the SI4732's bands
+        Refusal::ReceiveOnlyHere if app.sat_on_pass() => (txt!("This channel is receive only."), None),
         Refusal::Busy => (txt!("Busy lockout: the channel is in use."), None),
         Refusal::Battery => (txt!("The battery is below the transmit cut-off."), Some(txt!("Charge it or fit a fresh one. Its level:"))),
         // CAL-20 (issue #40): which check, so the owner isn't told "Ready" on About and "locked" here

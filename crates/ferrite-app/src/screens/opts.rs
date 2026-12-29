@@ -305,6 +305,9 @@ impl View for Options {
                     }
                     app.back();
                     if store.data().request(op) {
+                        if matches!(op, Op::MarkHere) {
+                            app.waypoint_on_top();
+                        }
                         if matches!(op, Op::MessagesReadAll | Op::ClearMessages) {
                             app.card_done(b"", None);
                         }

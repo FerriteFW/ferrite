@@ -1470,7 +1470,10 @@ impl App {
         if codes.iter().any(|&c| c != 0) {
             match h.kept().iter().find(|a| codes.contains(a)) {
                 Some(&m) => shown = m,
-                None => return false,
+                None => {
+                    self.log_unread = self.log_unread.saturating_add(1); // INBOX-7: logged all the same, unread
+                    return false;
+                }
             }
         }
         let mut a = AlertInfo::NONE;
@@ -2387,6 +2390,16 @@ impl App {
     /// SQL-14.1 (ferrite#129): the active slot changed from `old`: a monitor latched on `old` goes off. It held the
     /// receiver for that slot (the watch kept it open), so the new active slot heard nothing.
     pub(crate) fn monitor_off_leaving(&mut self, old: u8) {
+        if old != self.active && self.sstv.open {
+            self.out.push(RadioCmd::Watch(self.watch_mask())); // SSTV-1: the active slot alone, the new one now
+        }
+        // SAT-25: on the satellite screen the latch is the downlink's open squelch: it goes with the active slot (the
+        // link changed it), or the downlink would fall silent
+        if old != self.active && self.radio.mode == screens::activity::Mode::Sat && self.monitor & 1 << old != 0 {
+            self.monitor = self.monitor & !(1 << old) | 1 << self.active;
+            self.out.push(RadioCmd::Monitor { slot: old, on: false });
+            return self.out.push(RadioCmd::Monitor { slot: self.active, on: true });
+        }
         if old != self.active && self.monitor & 1 << old != 0 {
             self.monitor &= !(1 << old);
             self.out.push(RadioCmd::Monitor { slot: old, on: false });

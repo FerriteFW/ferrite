@@ -137,7 +137,18 @@ fn checks(app: &App, batt: u8, out: &mut [(Check, Buf<40>); 4]) -> Option<usize>
     };
     let hf = f1 < mhz(64) || f2 < mhz(64) || one_way.is_some_and(|(_, tx)| tx < mhz(64));
     let mut b = Buf::<40>::new();
-    if hf {
+    // XB-13: on the slot APRS, KISS or Pager holds the radio has their frequency, not the one shown here: never a
+    // side. HOME-15.4: nor is an off slot.
+    let away = slots.into_iter().find(|&s| app.aprs_slot(s) || app.slot_off(s));
+    if let Some(s) = away {
+        b.clear();
+        if app.aprs_slot(s) {
+            b.push(app.aprs_holds().as_bytes());
+        } else {
+            let _ = uwrite!(b, "Slot {} is off", (b'A' + s) as char);
+        }
+        put(0, Check::Fail, b.as_bytes(), &mut fail);
+    } else if hf {
         // the stop's own wording (XB-14's checks), without the bands: "6 m and UHF, HF needs the relay" ran past
         // the line's 206 px (ferrite#144); the longest band pair with "one chip" or "two chips" fits
         put(0, Check::Fail, ferrite_core::xb::Stop::Hf.text().as_bytes(), &mut fail);
@@ -263,6 +274,8 @@ pub fn by_word(by: u8) -> &'static str {
 pub const XB_KEY: u8 = 0;
 pub const XB_CMD: u8 = 1;
 pub const XB_SCREEN: u8 = 2;
+/// APRS, KISS or Pager took a side's slot (XB-13).
+pub const XB_HELD: u8 = 3;
 pub const XB_REFUSED: u8 = 0x80;
 
 /// A start or a stop for the cable log (XB-20.6): the firmware takes it with [`App::take_xb_log`] and prints it.
@@ -288,6 +301,7 @@ impl XbLog {
                 XB_KEY => b"a key".as_slice(),
                 XB_CMD => b"xb stop",
                 XB_SCREEN => b"its screen closed",
+                XB_HELD => b"APRS took slot C",
                 w => ferrite_core::xb::Stop::from_code(w & !XB_REFUSED).map_or(b"refused".as_slice(), |s| s.text().as_bytes()),
             });
         }
@@ -318,6 +332,15 @@ pub(crate) fn stop(app: &mut App, by: u8, why: u8) {
     app.radio.xb_log = Some(XbLog { on: false, by, why }); // the reconciler's stop keeps it
     app.show_toast(b"Repeater stopped", if by & BY_REMOTE != 0 || by & BY_CMD != 0 { b"from the link" } else { b"" }, false);
     app.reconcile_mode();
+}
+
+/// XB-13: APRS, KISS or Pager is taking slot C (the link can turn them on): a repeater with C as a side stops before C
+/// is retuned, or its next pass would go out on their frequency.
+pub(crate) fn held(app: &mut App) {
+    let c = app.set.xb;
+    if running(app) && (app.aprs_slot(c.side1) || app.aprs_slot(c.side2)) {
+        stop(app, BY_KEYS, XB_HELD);
+    }
 }
 
 impl View for Crossband {

@@ -264,6 +264,9 @@ impl App {
     /// The satellite screen's pass, kept current: the selected pass from the list, refreshed from the source
     /// (its rise refined), and the same satellite's next pass once it has set.
     fn sat_follow(&mut self, s: SatScr) {
+        if self.sat.on.is_some_and(|o| !o.held) {
+            return; // the list hasn't its satellite now: its place may be another's
+        }
         let now = self.sat_now().unwrap_or(0);
         let d = self.sat_data();
         let mut best = (0..d.passes()).filter_map(|i| d.pass(i)).find(|p| same(p, s.sat, s.aos));
@@ -423,7 +426,9 @@ impl View for SatScr {
             Key::Exit if tx == 0 => s.page = LIST,
             _ => {}
         }
-        set_prefs(app, s.sat, pr);
+        if app.sat_cur().is_some() {
+            set_prefs(app, s.sat, pr); // (no longer held: not the choices of the one now at its place)
+        }
         app.screen = Screen::Sat(s);
     }
 
@@ -440,8 +445,8 @@ impl View for SatScr {
     }
 
     fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
-        // the list and the options: a row; the pages: the trim (as ◀▶)
-        let key = match (self.page() == LIST || self.opt != 0, d > 0) {
+        // the list, the options and the alarm picker: a row; the pages: the trim (as ◀▶)
+        let key = match (self.page() == LIST || self.opt != 0 || self.picker != 0, d > 0) {
             (true, true) => Key::Down,
             (true, false) => Key::Up,
             (false, true) => Key::Right,
@@ -488,6 +493,7 @@ impl View for SatScr {
             if let Some(r) = live.tx.refused.filter(|_| live.tx.slot == SAT_SLOT && live.tx.refusals != app.radio.refusals_at_key) {
                 app.out.push(ferrite_core::msg::RadioCmd::Transmit { slot: SAT_SLOT, on: false });
                 app.radio.keyed = None;
+                app.sat.armed = 0; // SAT-10: nothing went out: the next key-up is still the pass's first
                 super::transmit::refuse(app, SAT_SLOT, r);
                 return;
             }
@@ -613,7 +619,8 @@ fn set_prefs(app: &mut App, sat: u8, pr: ferrite_core::sat::data::Prefs) {
     if let Some(d) = app.sat_data_mut() {
         d.set_prefs(sat, pr);
     }
-    if let Some(now) = app.sat_now() {
+    // SAT-1: from the list's options nothing is tuned (the pass open last was, for a moment)
+    if let Some(now) = app.sat_now().filter(|_| app.sat_on_pass()) {
         app.sat_retune(now, true);
     }
 }

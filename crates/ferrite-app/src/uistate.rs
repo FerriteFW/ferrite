@@ -1286,7 +1286,7 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
             State::NoClock => b"no-clock",
         };
         kq(l, "state", st);
-        kns(l, "done all passes alarm picker", &[sh.done as u32, sh.all as u32, sh.rows as u32, app.sat.alarm_lead as u32, s.picker as u32]);
+        kns(l, "done all passes alarm picker", &[sh.done as u32, sh.all as u32, sh.rows as u32, app.sat_data().alarm().map_or(0, |_| app.sat.alarm_lead as u32), s.picker as u32]);
     }
     // SAT-22: the satellite's options, as the options pages give theirs
     if s.opt != 0 {
@@ -1513,6 +1513,8 @@ fn ask(d: &mut Desc, what: &[u8], tail: &[u8], text: &[u8]) {
 fn slot_word(l: &mut Line, s: u8) {
     if (s as usize) < SLOTS {
         let _ = uwrite!(l, " slot={}", letter(s) as char);
+    } else if s == crate::sat::SAT_SLOT {
+        l.push(b" slot=SAT");
     } else {
         l.push(b" slot=HF");
     }

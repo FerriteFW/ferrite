@@ -498,17 +498,14 @@ impl GpsUi {
         // GPS-12: the waypoint being gone to is the one the Go to page shows; the alarm keeps it after.
         if let ferrite_app::Screen::Gps(s) = app.screen() {
             if s.page == ferrite_app::screens::gps::Page::Go {
-                let wp = store.data().waypoint(s.cur.sel).map(|w| (s.cur.sel, w.pos));
-                self.arrival.target(wp);
+                self.arrival.target(store.data().waypoint(s.cur.sel));
             }
         }
         let radius = ferrite_app::gpsdata::arrival_radius_m(set);
         // Only a fresh fix moves the alarm (GPS-2): the last one, kept while the module sleeps, already counted.
         if let Some(here) = g.fix().filter(|f| f.age_s != ferrite_app::gpsdata::FIXED_AGE && (f.age_s as u32) * 1000 < ferrite_app::gpsdata::STALE_MS).map(|f| f.pos) {
-            if let Some((i, m)) = self.arrival.check(here, radius) {
-                if let Some(w) = store.data().waypoint(i) {
-                    arrived(app, store, &w, m);
-                }
+            if let Some((w, m)) = self.arrival.check(here, radius) {
+                arrived(app, store, &w, m);
             }
         }
     }

@@ -560,8 +560,9 @@ pub struct Log<const N: usize, const POOL: usize> {
     pool: [u8; POOL],
     wr: u16,
     parts: [Part; PARTS],
-    /// The last [`RECENT`] CRCs and when they came ([`DUP_S`]).
-    recent: [(u16, u32); RECENT],
+    /// The last [`RECENT`] CRCs and when they came ([`DUP_S`]; apart, as together they'd pad to 8 bytes each).
+    recent: [u16; RECENT],
+    recent_s: [u32; RECENT],
     recent_at: u8,
     /// Moves on with every change (the screens draw again).
     pub version: u32,
@@ -589,7 +590,8 @@ impl<const N: usize, const POOL: usize> Log<N, POOL> {
             pool: [0; POOL],
             wr: 0,
             parts: [Self::PART0; PARTS],
-            recent: [(0, 0); RECENT],
+            recent: [0; RECENT],
+            recent_s: [0; RECENT],
             recent_at: 0,
             version: 0,
             frames: 0,
@@ -627,13 +629,14 @@ impl<const N: usize, const POOL: usize> Log<N, POOL> {
         self.frames = self.frames.saturating_add(1);
         if !f.crc_ok {
             self.bad = self.bad.saturating_add(1);
-        } else if self.recent.iter().any(|&(c, t)| c == f.crc && t != 0 && now_s.wrapping_sub(t).wrapping_add(1) <= DUP_S) {
+        } else if self.recent.iter().zip(&self.recent_s).any(|(&c, &t)| c == f.crc && t != 0 && now_s.wrapping_sub(t).wrapping_add(1) <= DUP_S) {
             // (`t` is the second it came with its low bit set, so up to 1 s late: a copy in the same even second
             // read as 2^32 - 1 seconds old, and was kept twice)
             self.dups = self.dups.saturating_add(1);
             return;
         } else {
-            self.recent[self.recent_at as usize % RECENT] = (f.crc, now_s | 1);
+            let i = self.recent_at as usize % RECENT;
+            (self.recent[i], self.recent_s[i]) = (f.crc, now_s | 1);
             self.recent_at = self.recent_at.wrapping_add(1);
         }
         let m = Msg::of(f, freq, now_s);

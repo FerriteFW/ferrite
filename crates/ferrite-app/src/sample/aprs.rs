@@ -272,7 +272,7 @@ impl AprsSim {
         // APRS-53.1: the last beacon heard back through the iGate
         if self.echo_s.get().is_some_and(|t| now_s >= t) {
             self.echo_s.set(None);
-            news.changed |= self.sent.heard_by(b"VE3OTW-10");
+            news.changed |= self.sent.heard_by(&Buf::from(b"VE3OTW-10"));
         }
         if !on {
             self.on_since.set(None);
@@ -371,7 +371,7 @@ fn sample_sent() -> SentLog {
     for (ago, by) in [(31 * 60, &[&b"VE3RSB-1"[..], b"VE3OTW-10"][..]), (21 * 60, &[]), (11 * 60, &[&b"VE3RSB-1"[..]])] {
         l.push(0u32.wrapping_sub(ago));
         for b in by {
-            l.heard_by(b);
+            l.heard_by(&Buf::from(b));
         }
     }
     l

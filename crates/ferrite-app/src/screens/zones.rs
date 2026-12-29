@@ -373,7 +373,8 @@ crate::screens::shared::mix_fields!(PvRow { name, place, freq });
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Preview {
     pub head: crate::chan::Name,
-    pub state: Buf<24>,
+    /// (28: three bands of the longest names and "+N", CHAN-27)
+    pub state: Buf<28>,
     pub rows: [Option<PvRow>; PV_ROWS],
     pub foot: Buf<40>,
 }
@@ -403,7 +404,7 @@ fn band_bit(f: Freq10) -> u16 {
 }
 
 /// "2m · 70cm": at most three, then "+N".
-fn bands_text(bits: u16, b: &mut Buf<24>) {
+fn bands_text(bits: u16, b: &mut Buf<28>) {
     // frequency order: HF, 6m, VHF (54-300 outside the named bands sorts by its low edge), ...
     const ORDER: [usize; 9] = [0, 1, 7, 2, 3, 4, 5, 6, 8];
     let total = bits.count_ones();

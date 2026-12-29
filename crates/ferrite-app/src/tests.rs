@@ -1205,6 +1205,8 @@ mod app_api;
 mod remote_edges;
 /// The APRS card's text lines.
 mod aprs_text;
+/// The APRS task's bugs found reading at random (rod 6).
+mod fish_6;
 /// Satellite mode's radio commands, alarm and mark (chapter 28a).
 mod sat;
 /// ACARS's screen (chapter 27b, on trial).

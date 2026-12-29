@@ -88,7 +88,7 @@ fn crossband_refuses_an_off_slot() {
 }
 
 /// A satellite's pass page: the sample's `sat` overhead, its transponder `tp`.
-fn pass(sat: u8, tp: u8) -> T {
+pub(super) fn pass(sat: u8, tp: u8) -> T {
     let here = (454_000_000, -757_000_000, 70);
     let sats = || crate::sat::SimSats::new(crate::sat::sample());
     let mut d = Live::new(sats());

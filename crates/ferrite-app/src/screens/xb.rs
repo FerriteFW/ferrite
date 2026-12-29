@@ -343,6 +343,31 @@ pub(crate) fn held(app: &mut App) {
     }
 }
 
+/// XB-2: the start's checks hold while it runs too (every tick): the link can turn a side off (HOME-15.4) or retune
+/// it to the other side's band, a one-way side to another transmit frequency than the one it was started on.
+pub(crate) fn still_ok(app: &mut App) {
+    if app.radio.keyed.is_some() {
+        return; // XB-14: held through local PTT
+    }
+    let mut out = [(Check::Ok, Buf::new()); 4];
+    let why = match checks(app, 100, &mut out) {
+        Some(i) => out[i].1,
+        None if start_tx(app) != app.radio.xb_tx && app.set.xb.one_way() => Buf::from(b"side retuned"),
+        None => return,
+    };
+    stop(app, BY_KEYS, XB_REFUSED);
+    app.show_toast(b"", why.as_bytes(), false);
+}
+
+/// The frequency the start plans: one way, its output side's transmit frequency, kept by the Radio task until it stops.
+fn start_tx(app: &App) -> crate::Freq10 {
+    let c = app.set.xb;
+    match c.rx_only_side() {
+        Some(side) => super::transmit::tx_freq(app, [c.side1, c.side2][side as usize]),
+        None => app.slot(c.side1).freq(),
+    }
+}
+
 impl View for Crossband {
     fn own_side1(self) -> bool {
         true
@@ -467,6 +492,12 @@ pub(crate) fn try_start(app: &mut App, by: u8) -> Result<(), Buf<40>> {
         app.show_toast(b"", out[i].1.as_bytes(), false);
         return Err(out[i].1);
     }
+    // a beacon, a frame or a picture going out: not over it
+    if app.tx_busy() {
+        let why = Buf::from(b"not while transmitting");
+        app.show_toast(b"Repeater", why.as_bytes(), false);
+        return Err(why);
+    }
     app.radio.xb_on = true; // MODE-2: the reconciler starts it
     app.radio.xb_by = by;
     app.reconcile_mode();
@@ -477,12 +508,8 @@ pub(crate) fn try_start(app: &mut App, by: u8) -> Result<(), Buf<40>> {
 /// then the start.
 pub(crate) fn send_start(app: &mut App) {
     let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
-    let c = app.set.xb;
-    let tx = if let Some(side) = c.rx_only_side() {
-        super::transmit::tx_freq(app, [c.side1, c.side2][side as usize])
-    } else {
-        app.slot(c.side1).freq()
-    };
+    let tx = start_tx(app);
+    app.radio.xb_tx = tx;
     app.out.push(RadioCmd::TxPlan { tx, region, extend: app.set.extend_tx, confirmed: false });
     app.out.push(RadioCmd::Crossband(Some(app.set.xb)));
 }

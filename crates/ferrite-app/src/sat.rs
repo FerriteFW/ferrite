@@ -417,7 +417,9 @@ impl App {
             return;
         }
         let up = self.sat.sent.1.max(t.up);
-        let refusal = if self.radio.keyed.is_some() {
+        let refusal = if let Some(r) = transmit::person_refusal(self) {
+            Some(r) // TX-24.2, TX-52
+        } else if self.radio.keyed.is_some() {
             Some(Refusal::InProgress)
         } else if !self.radio.tx_built {
             Some(Refusal::RxOnlyBuild)

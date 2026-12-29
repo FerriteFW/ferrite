@@ -1790,14 +1790,18 @@ impl App {
             return;
         }
         self.screen.raw(self, Some(key), None, false);
+        // TX-25: a person's other PTT still held (or any, as VOX ends) keeps the transmitter; its own release unkeys
+        let held = self.radio.keyed.is_some() && self.local_ptt & !self.ptt_cut & !self.ptt_block != 0;
         if let Key::Ptt(k) = key {
             // HOME-17: a PTT the quick menu took comes up: it never went down for the screen, so nor does it come up
             let bit = screens::qmenu::ptt_bit(k);
-            if self.ptt_block & bit == 0 {
+            if self.ptt_block & bit == 0 && !held {
                 self.screen.ptt(self, false);
             }
             self.ptt_block &= !bit;
-            self.ptt_released(); // TX-25: whatever the screen did, PTT up unkeys
+            if !held {
+                self.ptt_released(); // TX-25: whatever the screen did, PTT up unkeys
+            }
         }
         match self.keys.release(key, now) {
             Some(e) if e.press == Press::Short => self.on_key(e, store),
@@ -1990,6 +1994,7 @@ impl App {
         self.radio_tick(live);
         self.sat_tick(); // SAT-6, SAT-8, SAT-12
         self.screen.tick(self, live);
+        screens::transmit::left_tick(self, live);
         self.remote_tick(now, store); // LINK-20: after the screen's own unkeys (TX-30, the Radio task's stops)
         self.remote_keys_tick(now, store); // LINK-19: a remote long press let go on time
         if core::mem::take(&mut self.want_reset) {
@@ -2064,7 +2069,14 @@ impl App {
         // One BACK rule (KEY-5): short BACK is the screen's, and goes back one level ([`App::back`]); hold BACK
         // goes home from anywhere but the modal screens. Hold # toggles the lock (KEY-13).
         match (e.key, e.press) {
-            (Key::Exit, Long) => return self.go_home(),
+            (Key::Exit, Long) => {
+                // DTMF-7, DTMF-11: the held BACK is a D on air, and its release goes to the next screen: the tone ends
+                // here, the microphone back
+                if matches!(self.screen, Screen::Transmit(_)) && self.radio.keyed.is_some() {
+                    self.out.push(RadioCmd::Dtmf { key: b'D', on: false });
+                }
+                return self.go_home();
+            }
             // BOOT-14: the armed reset's hold # is the reset's, not the key lock
             (Key::Hash, Long) if matches!(self.screen, Screen::Confirm(c) if c.ask == screens::confirm::Ask::Reset { armed: true }) => return,
             (Key::Hash, Long) if self.set.chan_only => return self.leave_chan_only(), // PIN-5
@@ -2145,6 +2157,11 @@ impl App {
             self.screen = pin;
             self.back = [None; BACK_DEPTH];
             return;
+        }
+        // TX-22: PTT up unkeys a transmission left with hold BACK; a dialled one has no PTT to let go, and HF mode's
+        // and a satellite's mode ends with its screen: unkeyed first
+        if matches!(self.screen, Screen::Transmit(t) if t.dial) || self.radio.keyed.is_some_and(|s| s as usize >= SLOTS) {
+            self.ptt_released();
         }
         self.screen = Screen::Home;
         self.back = [None; BACK_DEPTH];

@@ -242,6 +242,9 @@ impl App {
         self.sstv.open = false;
         self.sstv.prep = false;
         self.sstv.rx = None;
+        // SSTV-5.4: a picture still waiting to key isn't sent once its screen has gone (from home, on the slot active
+        // by then); one going out carries on (SSTV-5.6)
+        self.sstv.stop |= self.sstv.send.is_some();
         self.sstv_release();
         self.out.push(RadioCmd::Watch(self.watch_mask()));
     }

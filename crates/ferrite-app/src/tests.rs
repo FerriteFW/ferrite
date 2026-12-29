@@ -1248,6 +1248,8 @@ mod scan_op_d;
 mod max_c;
 /// Bugs found by reading (rod 4): satellites, the address book, a station's options.
 mod fish_4;
+/// Every way to transmit against every rule for it, Dec 29, 2026.
+mod theme_2;
 
 /// Group D's screens: setup, PIN, key test, link, FM broadcast, HF mode, alert, the menu's groups.
 #[path = "tests_d.rs"]

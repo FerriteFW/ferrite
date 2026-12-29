@@ -173,6 +173,8 @@ pub struct RadioUi {
     /// SIDE1 is held (XB-15; one byte: the App's RAM budget); the start or stop not yet in the cable log (a stop
     /// with who and why is put here before the reconciler's stop).
     pub xb_by: u8,
+    /// The transmit frequency planned at the repeater's start (`xb::still_ok`).
+    pub xb_tx: Freq10,
     pub xb_log: Option<super::xb::XbLog>,
     /// MODE-4: the active slot's frequency as last seen, and when it last changed (home's strip waits for the
     /// knob to rest). None until first seen, which isn't a change.
@@ -234,6 +236,7 @@ impl RadioUi {
             dtmf_seen: 0,
             xb_on: false,
             xb_by: 0,
+            xb_tx: 0,
             xb_log: None,
             seen_freq: None,
             freq_at: 0,
@@ -419,6 +422,10 @@ impl App {
     pub(crate) fn wanted_mode(&self) -> Mode {
         let keyed = self.radio.keyed.is_some() || self.radio.data_keyed; // TX-24.1: a data key-up too
         if let Some(m) = self.screen_mode() {
+            // HF-2, SAT-1: none starts under a data transmission; it does once that has ended
+            if self.radio.data_keyed && self.radio.mode != m {
+                return Mode::Off;
+            }
             return if keyed && !matches!(m, Mode::Hf | Mode::Xb | Mode::Sat) { Mode::Off } else { m };
         }
         if keyed || self.low_power() {
@@ -631,6 +638,9 @@ impl App {
                 // the reason alone, as the page's own refusals (`xb::try_start`): after "Can't start:" it was cut
                 self.show_toast(b"", why.text().as_bytes(), false);
             }
+        }
+        if self.radio.mode == Mode::Xb {
+            super::xb::still_ok(self);
         }
         // MODE-3: the Radio task stopped the mode itself (the lease ran out): nothing runs; the reconciler starts
         // again whatever is still wanted.

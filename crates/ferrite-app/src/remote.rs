@@ -159,6 +159,11 @@ impl App {
             self.show_toast(b"No remote TX", b"satellites", false);
             return Err("satellites: PTT on the radio");
         }
+        // LINK-20.16: likewise HF mode's, on any screen over it (HF-23.2): its PTT keys the HF frequency
+        if crate::screens::hf::in_hf(self) {
+            self.show_toast(b"No remote TX", b"HF mode", false);
+            return Err("HF mode: PTT on the radio");
+        }
         // APRS-18: a PTT there sends or opens a message; remote PTT is voice only.
         if matches!(self.screen, Screen::Compose(_)) || self.aprs_slot(s) {
             return Err(if self.pager_on() { "Pager: no voice there" } else { "APRS: no voice there" });

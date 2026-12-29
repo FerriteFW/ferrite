@@ -1,6 +1,6 @@
 //! RM-08 board: every pin the firmware uses, the safe state and start-up. Source: stock V0.14's GPIO init
-//! (0x08016EE8) and every use of its pins, `~/Code/rm08/analysis/pinmap.md`. (L) = role is likely, not yet
-//! confirmed on a radio; nothing here has run on one yet.
+//! (0x08016EE8) and every use of its pins, `~/Code/rm08/analysis/pinmap.md`. (L) = role read from the code,
+//! not confirmed by itself on a radio.
 //!
 //! The same names as the RT-950's board (`rt950.rs`), so the HAL, `bus.rs` and the tasks don't know which radio they
 //! run on. Differences that matter for safety:
@@ -35,7 +35,7 @@ pub static RF_PINS: [Pin; 9] = [
     pin(GPIOE, 13), // HF / CB RX
     pin(GPIOE, 14), // HF / CB TX
     pin(GPIOA, 5),  // PA drive (L)
-    pin(GPIOB, 2),  // the third receive path (stock's band 2)
+    pin(GPIOB, 2),  // 200-300 MHz RX (stock's band 2, `Sel::MidRx`)
     TX_EN,
 ];
 /// PE6: high from the start of a transmission to its end (stock 0x0802595E / 0x08025B44). Low in the safe state and

@@ -688,8 +688,8 @@ pub fn usb_off() {
 /// A reset clears the GPIO ports, and with them the power hold (PC15): the RM-08 switches itself off and waits for its
 /// power key. Here the ports keep their state (the hold stays up; the start drives it high again, never low first),
 /// everything else is stopped as [`boot`]'s jump stops it (the USB block off the bus first, so the host sees the radio
-/// go and come back), and the start runs from this image's own vector table. The independent watchdog, when the build
-/// runs it (SAFE-8), keeps counting: the start feeds it as after a power-on.
+/// go and come back), and the start runs from this image's own vector table. The watchdog (SAFE-8.8) is a timer:
+/// stopped with the rest, and started again as after a power-on.
 pub fn restart() -> ! {
     const CRM: u32 = 0x4002_1000;
     const APB2RST: u32 = CRM + 0x0C;

@@ -312,7 +312,7 @@ impl ChanScans {
         let chip = self.dual.lead ^ 1;
         path.filter(|&p| p != chip)?;
         let at = self.half(i, chip).at(w.pos).filter(|&f| f != PENDING);
-        let look = self.cache.get(i as u8, w.pos / (1 + self.tx as u16)).and_then(|e| e.look());
+        let look = self.cache.get(i as u8, w.pos / (1 + self.tx as u16)).and_then(|e| e.look_at(self.tx && !w.pos.is_multiple_of(2)));
         Some(Lend { chip, tune: at.map(|f| (f, look)) })
     }
 

@@ -499,6 +499,9 @@ impl Radio {
     pub(super) fn scan(&mut self, slot: u8, on: bool) {
         let i = slot as usize % SLOTS;
         let sl = &mut self.live.slots[i];
+        if !on && sl.scanning && !sl.held {
+            sl.carrier = false; // a step passed, not the slot's: a PTT that ends the scan took it for busy (TX-21)
+        }
         (sl.scanning, sl.held) = (on, false);
         if on {
             (sl.hits, sl.skips) = (0, 0);
@@ -519,6 +522,7 @@ impl Radio {
             log(b"scan start slot ", i as u32);
         } else {
             self.scans[i].stop();
+            self.preset_arm &= !(1 << i); // a preset given up before its start isn't the next band scan's
         }
         self.chans_off(i); // a band scan, or none
     }

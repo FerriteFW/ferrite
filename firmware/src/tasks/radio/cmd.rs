@@ -186,7 +186,8 @@ impl Radio {
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }
             | RadioCmd::ScanEntryLook { .. }
-            | RadioCmd::ScanEntryTx { .. } => {}
+            | RadioCmd::ScanEntryTx { .. }
+            | RadioCmd::ScanEntryTxTone { .. } => {}
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
             RadioCmd::Awake(m) => self.keep = m,

@@ -76,6 +76,10 @@ pub trait List {
     fn walks(&self, _i: u16) -> bool {
         true
     }
+    /// The stop position `i` belongs to: a skip (SCAN-11) is of it all, a channel's input with its output (SCAN-22).
+    fn stop_of(&self, i: u16) -> u16 {
+        i
+    }
 }
 
 /// SCAN-22: a list with each channel's transmit frequency after its receive one, for channels with a shift or
@@ -101,6 +105,10 @@ impl<L: List> List for WithTx<L> {
 
     fn priority(&self, k: u8) -> Option<u16> {
         self.0.priority(k).map(|p| p * 2)
+    }
+
+    fn stop_of(&self, i: u16) -> u16 {
+        i / 2
     }
 }
 
@@ -380,9 +388,10 @@ impl Scan {
         }
     }
 
-    /// Start at position `from` (the slot's channel or frequency, already tuned): it listens there a step first.
+    /// Start at position `from` (the slot's channel or frequency, already tuned), upwards ([`Scan::dir`]
+    /// after it for down, SCAN-26: an arrow in the scan before isn't this one's): it listens there a step first.
     pub fn start(&mut self, from: u16, now: u32) {
-        *self = Scan { resume: self.resume, prio_ms: self.prio_ms, up: self.up, fast: self.fast, ..Scan::new() };
+        *self = Scan { resume: self.resume, prio_ms: self.prio_ms, fast: self.fast, ..Scan::new() };
         (self.pos, self.start, self.st, self.prio_at) = (from, from, St::Step(now), now);
     }
 
@@ -459,14 +468,14 @@ impl Scan {
         self.wrong.iter_mut().filter(|w| w.0 & !ONCE == pos).for_each(|w| w.0 = u16::MAX);
     }
 
-    fn skipped(&self, i: u16) -> bool {
-        self.nuisance[..self.nn as usize].contains(&i)
+    fn skipped(&self, l: &impl List, i: u16) -> bool {
+        self.nuisance[..self.nn as usize].iter().any(|&x| l.stop_of(x) == l.stop_of(i))
     }
 
     /// A position stopped on: it has a frequency (not a channel's Skip flag, an empty channel or a preset's skipped
     /// frequency, SCAN-9, SCAN-10) and isn't skipped for this scan (SCAN-11).
     fn stops_at(&self, l: &impl List, i: u16) -> bool {
-        l.at(i).is_some() && !self.skipped(i)
+        l.at(i).is_some() && !self.skipped(l, i)
     }
 
     /// The first priority channel from the `k`th on to look at (SCAN-12): a stop (a priority channel with its
@@ -482,7 +491,7 @@ impl Scan {
     fn next(&self, l: &impl List, but: Option<u16>) -> Option<u16> {
         let n = l.len();
         (1..=n).map(|k| if self.up { (self.pos as u32 + k as u32) % n as u32 } else { (self.pos as u32 + n as u32 * 2 - k as u32) % n as u32 } as u16)
-            .find(|&i| Some(i) != but && l.walks(i) && l.at(i).is_some() && !self.skipped(i))
+            .find(|&i| Some(i) != but && l.walks(i) && l.at(i).is_some() && !self.skipped(l, i))
     }
 
     /// Off the hit and on to the next position (counted as no skip).
@@ -824,6 +833,8 @@ pub struct Entry {
     pub rx: Freq10,
     pub tx: Freq10,
     look_tone: u16,
+    /// The tone sent on `tx` (SCAN-22).
+    tx_tone: u16,
 }
 
 /// SCAN-28: how a channel receives: its mode (as [`crate::msg::Param::Mode`]), bandwidth and receive tone.
@@ -918,11 +929,16 @@ impl ScanOwn {
 }
 
 impl Entry {
-    const NONE: Entry = Entry { slot: 0, look_mode: 0, pos: 0, rx: 0, tx: 0, look_tone: 0 };
+    const NONE: Entry = Entry { slot: 0, look_mode: 0, pos: 0, rx: 0, tx: 0, look_tone: 0, tx_tone: 0 };
 
     /// How it receives, when its look came (SCAN-28).
     pub fn look(&self) -> Option<Look> {
         Look::of(self.look_mode, self.look_tone)
+    }
+
+    /// The same for its input (SCAN-22): a station there sends the channel's transmit tone, not the repeater's.
+    fn look_at(&self, input: bool) -> Option<Look> {
+        Look::of(self.look_mode, if input { self.tx_tone } else { self.look_tone })
     }
 
     /// The slot it is for.
@@ -975,16 +991,16 @@ impl FreqCache {
             self.next = ((i + 1) % CACHE) as u8;
             let x = self.e[i];
             if x.slot == 0 || !keep.contains(&(x.slot(), x.pos)) {
-                self.e[i] = Entry { slot: slot.wrapping_add(1), look_mode, pos, rx, tx: 0, look_tone };
+                self.e[i] = Entry { slot: slot.wrapping_add(1), look_mode, pos, rx, tx: 0, look_tone, tx_tone: 0 };
                 return;
             }
         }
     }
 
     /// The position's transmit frequency (SCAN-22), after its receive one.
-    pub fn put_tx(&mut self, slot: u8, pos: u16, tx: Freq10) {
+    pub fn put_tx(&mut self, slot: u8, pos: u16, tx: Freq10, tone: u16) {
         if let Some(e) = self.e.iter_mut().find(|e| e.is(slot, pos)) {
-            e.tx = tx;
+            (e.tx, e.tx_tone) = (tx, tone);
         }
     }
 
@@ -1131,6 +1147,13 @@ impl List for Walk<'_> {
             _ => true,
         }
     }
+    fn stop_of(&self, i: u16) -> u16 {
+        match self {
+            Walk::Plain(_) | Walk::Range(_) => i,
+            Walk::Tx(l) => l.stop_of(i),
+            Walk::Half(l) => l.stop_of(i),
+        }
+    }
 }
 
 /// The Radio task's channel scans, for the three slots (the firmware's and the simulators' fake radio's): the
@@ -1152,8 +1175,8 @@ pub struct ChanScans {
     /// SCAN-28: the look that came just before its [`crate::msg::RadioCmd::ScanEntry`]: (slot + 1, position,
     /// [`Look::byte`], receive tone); slot 0 none.
     staged: (u8, u16, u8, u16),
-    /// And its transmit frequency (SCAN-22), likewise: (slot + 1, position, frequency).
-    staged_tx: (u8, u16, Freq10),
+    /// And its transmit frequency (SCAN-22), likewise: (slot + 1, position, frequency, tone).
+    staged_tx: (u8, u16, Freq10, u16),
     /// SCAN-30: the scan on both chips (0 1 6).
     dual: dual::Dual,
 }
@@ -1166,7 +1189,7 @@ impl Default for ChanScans {
 
 impl ChanScans {
     pub const fn new() -> Self {
-        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], dry: [0; 3], tx: false, staged: (0, 0, 0, 0), staged_tx: (0, 0, 0), dual: dual::Dual::new() }
+        ChanScans { spans: [ChanSpan::new(); 3], cache: FreqCache::new(), on: [false; 3], pending: [false; 3], dry: [0; 3], tx: false, staged: (0, 0, 0, 0), staged_tx: (0, 0, 0, 0), dual: dual::Dual::new() }
     }
 
     /// The slot runs a channel scan.
@@ -1240,9 +1263,10 @@ impl ChanScans {
                 self.cache.clear_slot(i as u8); // the list may have changed since the last scan
             }
             C::ScanEntryTx { slot, pos, tx } => {
-                self.cache.put_tx(slot % 3, pos, tx);
-                self.staged_tx = (slot % 3 + 1, pos, tx);
+                self.staged_tx = (slot % 3 + 1, pos, tx, 0);
             }
+            C::ScanEntryTxTone { slot, pos, tone } if (slot % 3 + 1, pos) == (self.staged_tx.0, self.staged_tx.1) => self.staged_tx.3 = tone,
+            C::ScanEntryTxTone { .. } => {}
             C::ScanEntryLook { slot, pos, mode, rx_tone } => self.staged = ((slot % 3).wrapping_add(1), pos, mode, rx_tone),
             C::ScanEntry { slot, pos, rx } => {
                 let i = slot as usize % 3;
@@ -1251,9 +1275,9 @@ impl ChanScans {
                 let look = if st.0 == (i as u8).wrapping_add(1) && st.1 == pos && rx != 0 { (st.2, st.3) } else { (0, 0) };
                 self.cache.put_rx_look(i as u8, pos, rx, look, &keep);
                 // its transmit frequency, there before the scan steps on it: with a slow UI an input was passed by
-                let (s, p, tx) = core::mem::take(&mut self.staged_tx);
+                let (s, p, tx, tone) = core::mem::take(&mut self.staged_tx);
                 if s == i as u8 + 1 && p == pos && rx != 0 {
-                    self.cache.put_tx(i as u8, pos, tx);
+                    self.cache.put_tx(i as u8, pos, tx, tone);
                     self.dual_cmd(&C::ScanEntryTx { slot: i as u8, pos, tx });
                 }
                 let sc = &mut scans[i];
@@ -1340,7 +1364,8 @@ impl ChanScans {
             Some((k, _)) => self.spans[slot % 3].prio(k)?,
             None => self.chan(scan),
         };
-        self.cache.get((slot % 3) as u8, at).and_then(|e| e.look())
+        let input = self.tx && scan.look.is_none() && !scan.pos().is_multiple_of(2);
+        self.cache.get((slot % 3) as u8, at).and_then(|e| e.look_at(input))
     }
 
     /// The (slot, position) to ask the UI for next ([`crate::msg::LiveAll::want`]), over the slots' channel scans.
@@ -2056,7 +2081,7 @@ mod tests {
         for p in 0..CACHE as u16 {
             c.put_rx(1, p, 1_000 + p as u32, &[]);
         }
-        c.put_tx(1, 2, 77);
+        c.put_tx(1, 2, 77, 0);
         for p in 100..100 + CACHE as u16 {
             c.put_rx(1, p, 2_000, &[(1, 2), (1, 5)]);
         }
@@ -2300,10 +2325,10 @@ mod tests {
     fn cache_updates_and_full_of_kept() {
         let mut c = FreqCache::new();
         c.put_rx(0, 4, 100, &[]);
-        c.put_tx(0, 4, 7);
+        c.put_tx(0, 4, 7, 0);
         c.put_rx(0, 4, 200, &[]);
         assert_eq!(c.get(0, 4).map(|e| (e.rx, e.tx)), Some((200, 0)));
-        c.put_tx(0, 9, 5);
+        c.put_tx(0, 9, 5, 0);
         assert_eq!(c.get(0, 9), None, "a transmit side for a position not cached is dropped");
         let keep: std::vec::Vec<(u8, u16)> = (0..CACHE as u16).map(|p| (2, p)).collect();
         let mut c = FreqCache::new();
@@ -2369,8 +2394,8 @@ mod tests {
         assert_eq!((scans[0].pos(), cs.chan(&scans[0])), (0, 0));
         let f = |p: u16| mhz(446) + p as u32 * 1_250;
         assert_eq!(cs.want(&scans), Some((0, 1)));
-        cs.cmd(&C::ScanEntry { slot: 0, pos: 1, rx: f(1) }, &mut scans, 0);
         cs.cmd(&C::ScanEntryTx { slot: 0, pos: 1, tx: f(1) + 60_000 }, &mut scans, 0);
+        cs.cmd(&C::ScanEntry { slot: 0, pos: 1, rx: f(1) }, &mut scans, 0);
         assert_eq!(cs.want(&scans), Some((0, 0)));
         assert_eq!(cs.cmd(&C::ScanEntry { slot: 0, pos: 0, rx: f(0) }, &mut scans, 0), None, "not waited for");
         assert_eq!(cs.want(&scans), None);

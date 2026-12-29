@@ -21,8 +21,8 @@ use ferrite_core::scan::{Resume, NO_WANT, NUISANCE, POS_MAX, PRIO_MAX};
 /// change (one at a time; starting another replaces it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feed {
-    slot: u8,
-    full: bool,
+    pub(crate) slot: u8,
+    pub(crate) full: bool,
 }
 
 /// Starts (or restarts, after the zone set changed) a channel scan on `slot` from its channel. Its list goes out
@@ -40,7 +40,7 @@ pub fn again(app: &mut App, slot: u8) {
 /// The zones a slot's channel scan walks, in order: its own, then those added with digits (SCAN-3, 0-9 here).
 fn zones(app: &App, slot: u8) -> impl Iterator<Item = ZoneId> + '_ {
     let own = app.slot(slot).zone;
-    core::iter::once(own).chain((0..10 as ZoneId).filter(move |&z| z != own && app.radio.zones & 1 << z != 0))
+    core::iter::once(own).chain((0..10 as ZoneId).filter(move |&z| z != own && app.radio.zones[slot as usize % 3] & 1 << z != 0))
 }
 
 /// How many positions the slot's scan list has.
@@ -260,6 +260,9 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
         let sl = app.slot(f.slot);
         let from = if sl.ch.is_some() { sl.pos.min(n.saturating_sub(1)) } else { 0 };
         app.out.push(RadioCmd::ScanChans { slot: f.slot, from, prio_s: app.set.scan_prio });
+        if app.set.scan_down {
+            app.out.push(RadioCmd::ScanDir { slot: f.slot, up: false, resume: false }); // SCAN-26: 0 1 7 2, after the start
+        }
     }
     app.radio.feed = None;
 }
@@ -295,6 +298,9 @@ fn answer_one(app: &mut App, slot: u8, pos: u16, store: &impl ChannelStore) {
         let tx = c.cfg.tx_of(c.rx);
         if tx != c.rx {
             app.out.push(RadioCmd::ScanEntryTx { slot, pos, tx });
+            if c.cfg.tx_tone != 0 {
+                app.out.push(RadioCmd::ScanEntryTxTone { slot, pos, tone: c.cfg.tx_tone });
+            }
         }
     }
     app.out.push(RadioCmd::ScanEntry { slot, pos, rx: c.map_or(0, |c| c.rx) });
@@ -358,7 +364,7 @@ mod tests {
         let mut app = app();
         app.set_channel(0, 1, 0, &store);
         let other = (0..10).find(|&z| z != 1 && store.zone_len(z) > 0).unwrap();
-        app.radio.zones = 1 << other | 1 << 1; // 1 is the slot's own: not twice
+        app.radio.zones[0] = 1 << other | 1 << 1; // 1 is the slot's own: not twice
         let own: std::vec::Vec<u16> = (0..store.zone_len(1)).filter_map(|i| store.zone_at(1, i)).map(|c| c.num).collect();
         let more: std::vec::Vec<u16> = (0..store.zone_len(other)).filter_map(|i| store.zone_at(other, i)).map(|c| c.num).collect();
         assert_eq!(walk(&app, 0, &store), [own, more].concat());

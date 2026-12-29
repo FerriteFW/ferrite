@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""PTT on a scan stop keys on that stop's channel with its own tone (SCAN-19), Dry TX on, read back from the chip.
+
+    ptthit.py PORT [--n 6]        # FERRITE_XEON: the ssh host with the bladeRF; a bench build with Dry TX on
+
+The scan starts on 145.495 (tone 88.5) and stops on a call on 446.475 (tone 123.0, or 100.0 in turn). Both are approved frequencies,
+at Low; before every key-up the radio itself must say Dry TX is on, or the run ends. Each press is about a second, 4 s apart."""
+import argparse
+import re
+import time
+
+import scantest as st
+
+fl = st.ferrite_link
+ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+ap.add_argument("port")
+ap.add_argument("--n", type=int, default=6)
+a = ap.parse_args()
+st.CENTRE = 446_200_000
+st.AT["HOT"] = 446_475_000 - st.CENTRE
+CH = [(901, "START", 145.495, "mode=NFM txtone=88.5"), (902, "HOT", 446.475, "mode=NFM txtone=123.0"), (903, "E1", 443.8, "mode=NFM"), (904, "E2", 146.415, "mode=NFM")]
+bad = 0
+
+
+def reg(r, n):
+    return int(re.search(r"= 0x([0-9A-Fa-f]{4})", r.cmd(f"bk 1 {n}")).group(1), 16)
+
+
+with st.bench(a.port, base=CH) as r:
+    link, z = r.r.link, r.zone_number(st.ZONE)
+    blade = st.Blade(-8, {"hot": ([st.sig("HOT")], "HOT")})
+    try:
+        r.cmd("set 0 1 1 Off")
+        r.cmd("set 0 1 2 5 s")
+        blade.play("hot")
+        for i in range(a.n):
+            tone = (123.0, 100.0)[i % 2]
+            r.cmd(f'ch 901 "START" 145.495 offset=simplex mode=NFM txtone=88.5 power=low rxonly=off zone={z}')
+            r.cmd(f'ch 902 "HOT" 446.475 offset=simplex mode=NFM txtone={tone} power=low rxonly=off zone={z}')
+            assert r.pick_zone(st.ZONE)
+            r.r.keys("OK")
+            time.sleep(0.8)
+            for _ in range(len(CH)):
+                if r.card().get("freq") == "145.49500":
+                    break
+                r.r.keys("UP")
+                time.sleep(0.4)
+            start = r.card().get("freq")
+            r.scan(True)
+            t0, since = time.time(), None
+            while time.time() - t0 < 8 and not (since and time.time() - since > 0.4):
+                c = r.card()
+                since = (since or time.time()) if c.get("freq") == "446.47500" and c.get("rx") == "1" else None
+            if not (fl.build_dry(fl.text(link.hello()[3:])[1]) and "On" in r.get("0 8 8 5")):
+                raise SystemExit("Dry TX isn't on: nothing keyed")
+            try:
+                link.send(fl.KEY, bytes([fl.PTT, fl.PTT_ON, 0]))
+                t1, seen = time.time(), []
+                while time.time() - t1 < 0.8:
+                    seen.append((round(time.time() - t1, 2), reg(r, "30"), reg(r, "51"), reg(r, "07")))
+                ui = r.ui()
+                _, _, sub, ctc = max(seen, key=lambda x: x[2] & 0x8000)
+                slot = r.cmd("slot").splitlines()[0]
+            finally:
+                link.send(fl.KEY, bytes([fl.PTT, fl.PTT_OFF]))
+            time.sleep(0.8)
+            why = [fl.why(s, rest) for t, _, s, rest in link.answers() if t == fl.KEY | 0x80 and s != 0]
+            if i == 0 or why:
+                print([(t, *(f"{x:04X}" for x in v)) for t, *v in seen], flush=True)
+                print("\n".join(x[:170] for x in ui.splitlines() if not re.match("audio|decode|bar", x))[:900], "\n", slot, "\n", why, flush=True)
+            keyed = re.search(r"^state .*keyed=(\S+)", ui, re.M).group(1)
+            want = round(tone * 10 * 2.064888)
+            ok = start == "145.49500" and since and keyed == "A" and "446.47500" in slot and abs((ctc & 0x1FFF) - want) <= 1 and bool(sub & 0x8000) and not r.scanning()
+            bad += not ok
+            print(f"{i + 1}: from {start}, stop {bool(since)}, keyed={keyed} {slot[:70]}, "
+                  f"chip tone word {ctc & 0x1FFF} (want {want}), 0x51 {sub:04X}, {'ok' if ok else 'BAD'}", flush=True)
+            time.sleep(2)
+    finally:
+        link.send(fl.KEY, bytes([fl.PTT, fl.PTT_OFF]))
+        blade.close()
+print("bad:", bad)

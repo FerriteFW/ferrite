@@ -3216,16 +3216,16 @@ fn scan_digits_add_zones_as_numbered() {
     t.tap(Key::Side(2));
     assert!(matches!(t.app.screen(), Screen::Scan(_)));
     t.tap(Key::Digit(3));
-    assert_eq!(t.app.radio.zones, 1 << 2, "3: zone 3, the third (index 2)");
+    assert_eq!(t.app.radio.zones[0], 1 << 2, "3: zone 3, the third (index 2)");
     assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Zone 3 added"), "{:?}", t.app.toast.map(|x| x.head));
     t.tap(Key::Digit(0));
-    assert_eq!(t.app.radio.zones, 1 << 2 | 1 << 9, "0: zone 10");
+    assert_eq!(t.app.radio.zones[0], 1 << 2 | 1 << 9, "0: zone 10");
     assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Zone 10 added"));
     let mut b = ferrite_ui::text::Buf::<32>::new();
-    crate::screens::scan::target_text(t.app.radio.zones, b"Simplex", false, &mut b);
+    crate::screens::scan::target_text(t.app.radio.zones[0], b"Simplex", false, &mut b);
     assert!(b.as_bytes().ends_with(b" +30"), "the keys pressed, in zone order: {:?}", core::str::from_utf8(b.as_bytes()));
     t.tap(Key::Digit(3));
-    assert_eq!(t.app.radio.zones, 1 << 9, "3 again: zone 3 removed");
+    assert_eq!(t.app.radio.zones[0], 1 << 9, "3 again: zone 3 removed");
     assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Zone 3 removed"));
 }
 
@@ -3451,7 +3451,7 @@ mod scan_review {
         assert_eq!(t.app.toast.unwrap().head.as_bytes(), b"Nothing to scan");
         scan(&mut t);
         press(&mut t, Key::Digit(1));
-        assert_eq!((t.app.toast.unwrap().head.as_bytes(), t.app.radio.zones), (&b"Zone 1"[..], 0));
+        assert_eq!((t.app.toast.unwrap().head.as_bytes(), t.app.radio.zones[0]), (&b"Zone 1"[..], 0));
     }
 
     /// SCAN-6.1: ended by itself on a stop (Resume "Stop"), the screen says so and SIDE2 scans again; ended from home by a

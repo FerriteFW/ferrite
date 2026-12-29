@@ -123,8 +123,8 @@ pub struct RadioUi {
     pub scan_stopping: u8,
     /// SCAN-30.5: the slot whose dual scan has the watch paused, and since when.
     pub dual_pause: Option<(u8, u32)>,
-    /// Scan: zones 0-15 added with digits (SCAN-3).
-    pub zones: u16,
+    /// Each slot's scan: zones 0-15 added with digits (SCAN-3).
+    pub zones: [u16; 3],
     /// Bit i of act[s]: slot s heard something in bucket (now / ACT_MS - i).
     pub act: [u32; SLOTS],
     pub act_bucket: u16,
@@ -240,7 +240,7 @@ impl RadioUi {
             acars_own_f: 0,
             lease_drops: 0,
             relay_held: 0,
-            zones: 0,
+            zones: [0; 3],
             act: [0; SLOTS],
             act_bucket: 0,
             hf_tuned_at: 0,

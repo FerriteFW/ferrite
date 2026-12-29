@@ -142,6 +142,9 @@ pub enum RadioCmd {
     /// Its transmit frequency when it has a shift or split, just before its [`RadioCmd::ScanEntry`] (SCAN-22, only while
     /// 0 1 7 3 is on).
     ScanEntryTx { slot: u8, pos: u16, tx: Freq10 },
+    /// The tone it is sent with, after its [`RadioCmd::ScanEntryTx`]: what a station on the repeater's input sends, and so what
+    /// the scan waits for there (SCAN-22, SCAN-20.4). Not sent when there is none.
+    ScanEntryTxTone { slot: u8, pos: u16, tone: u16 },
     /// While keyed: the tone burst (PTT + SIDE2) at 1750 Hz for as long as SIDE2 is held (TONE-13, TONE-13.1).
     ToneBurst { on: bool },
     /// While keyed: a DTMF digit ('0'-'9', '*', '#', 'A'-'D') sent live for as long as its key is held (DTMF-7,

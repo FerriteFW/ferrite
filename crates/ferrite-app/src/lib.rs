@@ -1092,12 +1092,18 @@ impl App {
     }
 
     pub(crate) fn scan_ptt(&mut self, slot: u8, store: &impl ChannelStore) {
-        if self.scan_mask & 1 << slot == 0 {
+        // one only being sent to the Radio task ends too: it started during the transmission
+        let coming = self.range_feed.is_some_and(|f| f.0 == slot) || self.radio.feed.is_some_and(|f| f.slot == slot && f.full);
+        if self.scan_mask & 1 << slot == 0 && !coming {
             return;
         }
+        self.radio.feed = self.radio.feed.filter(|f| f.slot != slot);
         self.scan_off(slot);
         self.scan_mask &= !(1 << slot);
         let h = core::mem::take(&mut self.scan_hit[slot as usize]);
+        if h.f == 0 {
+            self.rx_mask &= !(1 << slot); // a step passed isn't the channel keyed: no busy lockout on it (TX-21)
+        }
         self.scan_move(slot, h, store);
         self.send_slot(slot); // SCAN-6 (ferrite#213): the receiver back from the scan's last step
         self.sync_now(slot); // before the key-up: it went out with the tone, power and bandwidth of where the scan began
@@ -1107,6 +1113,28 @@ impl App {
     pub(crate) fn scan_off(&mut self, slot: u8) {
         self.out.push(RadioCmd::Scan { slot, on: false });
         self.radio.scan_stopping |= 1 << slot;
+        self.range_forget(slot);
+    }
+
+    /// No range preset scans on `slot` now, nor is one about to (SCAN-27): a later scan's skips aren't its (SCAN-17).
+    pub(crate) fn range_forget(&mut self, slot: u8) {
+        self.range_feed = self.range_feed.filter(|f| f.0 != slot);
+        self.range_scan = self.range_scan.filter(|r| r.0 != slot);
+    }
+
+    /// What a key-up on `slot` transmits on, its scan ended by it (SCAN-19): the hit it is stopped on, else the slot's own.
+    fn keyed_freq(&self, slot: u8, store: &impl ChannelStore) -> Freq10 {
+        let h = self.scan_hit[slot as usize % SLOTS];
+        if self.scan_mask & 1 << slot != 0 && h.f != 0 {
+            let s = &self.slots[slot as usize % SLOTS];
+            if !s.on_channel() {
+                return SlotCfg { reverse: false, ..s.cfg }.tx_of(h.f);
+            }
+            if let Some(c) = h.ch.checked_sub(1).and_then(|n| store.get(n)) {
+                return c.cfg.tx_of(c.rx);
+            }
+        }
+        screens::transmit::tx_freq(self, slot)
     }
 
     /// SCAN-6: SIDE2 stops a scan; with Return to "Last hit" (0 1 7 4) the slot moves to the scan's last hit,
@@ -1114,8 +1142,6 @@ impl App {
     /// the Radio task's receiver is still on the scan's last step, which the slot doesn't show (ferrite#213).
     pub(crate) fn stop_scan(&mut self, slot: u8, store: &impl ChannelStore) {
         self.scan_off(slot);
-        self.range_feed = self.range_feed.filter(|f| f.0 != slot); // SCAN-27: a preset scan not started yet
-        self.range_scan = self.range_scan.filter(|r| r.0 != slot); // SCAN-17: its skips go to no preset now
         let h = core::mem::take(&mut self.last_hit[slot as usize % SLOTS]);
         if self.set.scan_return_hit {
             self.scan_move(slot, h, store);
@@ -1131,13 +1157,14 @@ impl App {
             return;
         }
         if s.on_channel() {
-            if s.ch.is_none_or(|c| c.num + 1 != h.ch) {
+            if s.ch.is_none_or(|c| c.num + 1 != h.ch) || s.cfg().reverse {
                 if let Some((z, pos)) = self.scan_chan(slot, h.ch, store) {
                     self.set_channel(slot, z, pos, store);
                 }
             }
             return;
         }
+        self.slots[slot as usize].cfg.reverse = false; // the call was heard on `h.f`: reversed, the receiver went a shift away
         let from = core::mem::replace(&mut self.slots[slot as usize].vfo, h.f);
         self.hf_starts_low(slot, from); // TX-36
         self.send_slot(slot);
@@ -2774,7 +2801,7 @@ impl App {
         let voice = live.tx.voice && self.set.vox && !self.aprs_slot(self.active) && (screen_ok || self.vox_on);
         // TX-35 (TX audit F11): VOX is automatic, so never on an emergency frequency: a toast, not the prompt.
         // APRS-21.3: nor on the APRS frequency while C is the APRS slot (data only).
-        let emergency = ferrite_core::txplan::emergency(screens::transmit::tx_freq(self, self.active));
+        let emergency = ferrite_core::txplan::emergency(self.keyed_freq(self.active, store));
         if voice && !self.vox_on && self.radio.keyed.is_none() && (emergency || self.aprs_voice_gate(self.active)) {
             if self.vox_bits & VOX_REFUSED == 0 {
                 self.vox_bits |= VOX_REFUSED;

@@ -94,7 +94,7 @@ pub(super) fn render(this: Scan, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
     let rows: [(&[u8], &[u8]); 5] = [
         (TARGET, now.target.as_bytes()),
         (b"Resume", now.resume.as_bytes()),
-        (b"Position", now.pos.as_bytes()),
+        (if now.range { b"Range" } else { b"Position" }, now.pos.as_bytes()),
         (b"Hits", hits.as_bytes()),
         (b"Skips", skips.as_bytes()),
     ];

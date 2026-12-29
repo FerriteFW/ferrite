@@ -118,9 +118,15 @@ def rate(r, letters, secs=6):
 
 def freqs(r, letters, secs):
     """Each slot's frequencies on its home card, and the count of its scan's steps a second."""
-    seen, t0 = {k: set() for k in letters}, time.time()
+    seen, t0, still = {k: set() for k in letters}, time.time(), 0
     while time.time() - t0 < secs:
         ui = r.ui()
+        # a signal that never ends holds the scan (SCAN-5.1): skipped after 2 s, as a person would
+        still = still or time.time() if re.search(r"^card A .*\brx=1\b", ui, re.M) else 0
+        if still and time.time() - still > 2:
+            print(f"     held by {re.search(r'^card A .*?freq=([0-9.]+)', ui, re.M)[1]}: skipped", flush=True)
+            r.r.keys("STAR")
+            t0, still = t0 + 2, 0
         for k in letters:
             m = re.search(rf'^card {k} .*?freq=([\d.]+)', ui, re.M)
             if m:
@@ -197,8 +203,9 @@ def part_max(r, template, mine, blade, loose=False):
     nums = [n for n in range(MOST) if n not in have][: LONG - (len(have) if loose else 0)]
     half = len(nums) // 2
     # (not the weather stations, 162.400 to 162.550: always on the air, a scan that waits for the carrier to drop stays there)
+    # (nor 160.000, a carrier of the radio's own: green, Dec 29, 2026)
     # (nor 444.4375 and 444.72: the bladeRF's own images, 1 MHz above its call and its centre)
-    mhz = lambda k: 150.0 + 0.0125 * k + 0.5 * (k >= 980) if k < half else 442.0 + 0.0125 * (k - half) + 0.5 * (190 <= k - half < 1800)  # noqa: E731
+    mhz = lambda k: 150.0 + 0.0125 * k + 0.5 * (k >= 780) + 0.5 * (k >= 940) if k < half else 442.0 + 0.0125 * (k - half) + 0.5 * (190 <= k - half < 1800)  # noqa: E731
     r.cmd("set 0 1 2 5 s")
     mine.update(nums)
     if loose:

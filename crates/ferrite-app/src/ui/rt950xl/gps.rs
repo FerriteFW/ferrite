@@ -195,6 +195,11 @@ pub(crate) fn satellites(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, f
     // The signal bars (dB-Hz; 50 fills them).
     let (top, base) = (180, 226);
     let bw = (W - 16) / n as i32;
+    if app.dirty(R_LINE, bw as u32) {
+        // another number of bars: they fill a little less of the row, what is left of it cleared
+        let end = 8 + n as i32 * bw;
+        lcd.fill(end, top, W - 8 - end, base - top + 21, BG);
+    }
     for i in 0..n {
         let Some(s) = data.sat(i) else { continue };
         if !app.dirty(R_ROW + 1 + i as usize, Mix::new().h(&s.prn).h(&s.snr).h(&s.used).h(&s.beidou).h(&bw).get()) {

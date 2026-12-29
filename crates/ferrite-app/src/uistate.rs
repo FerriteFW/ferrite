@@ -1513,6 +1513,8 @@ fn ask(d: &mut Desc, what: &[u8], tail: &[u8], text: &[u8]) {
 fn slot_word(l: &mut Line, s: u8) {
     if (s as usize) < SLOTS {
         let _ = uwrite!(l, " slot={}", letter(s) as char);
+    } else if s == crate::sat::SAT_SLOT {
+        l.push(b" slot=SAT");
     } else {
         l.push(b" slot=HF");
     }

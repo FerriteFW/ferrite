@@ -15,7 +15,10 @@ import scantest as st
 
 PERIOD = 6.0  # a call every 6 s: up to 3 s of it, then a carrier-drop resume waits 2 s (SCAN-20.2)
 SECS = 60
-BIG = [(910 + i, f"FILL{i:02}", round(444.1 + 0.0125 * i, 4), "mode=NFM") for i in range(80)]
+# (not within 20 kHz of what the bladeRF sends as well, a sample rate, 1 MHz, above each call and its own centre)
+GHOSTS = [st.CENTRE / 1e6 + 1.0] + [mhz + 1.0 for _, _, mhz, _ in st.CHANS]
+FREE = [f for f in (round(444.1 + 0.0125 * i, 4) for i in range(120)) if all(abs(f - g) > 0.02 for g in GHOSTS)]
+BIG = [(910 + i, f"FILL{i:02}", f, "mode=NFM") for i, f in enumerate(FREE[:80])]
 
 
 def calls(on, db=0.0, tone=None, crowd=False):

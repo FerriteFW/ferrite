@@ -937,7 +937,8 @@ fn a_full_radio_without_zones_is_not_read_over_and_over() {
     let p = crate::screens::zones::preview_zone(&r.t.app, &r.st, NO_ZONE);
     let n = reads(&r);
     assert!(n <= 300, "the Zones page's preview: {n}");
-    assert_eq!(p.foot.as_bytes(), b"+3996 more", "and still says how many");
+    let shown = p.rows.iter().flatten().count();
+    assert_eq!(p.foot.as_bytes(), std::format!("+{} more", max as usize - shown).as_bytes(), "and still says how many");
     r.t.app.set_channel(0, NO_ZONE, 0, &r.st);
     r.run(50);
     reads(&r);

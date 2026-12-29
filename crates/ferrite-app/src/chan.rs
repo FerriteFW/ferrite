@@ -234,6 +234,12 @@ pub trait ChannelStore {
         self.get(n).map(|c| c.zone)
     }
 
+    /// Which of the 8 numbers from `from` on hold a channel, bit 0 the first (`USED`, LINK-39). The firmware's store
+    /// reads several records at once.
+    fn held8(&self, from: u16) -> u8 {
+        (0..8).fold(0, |b, k| b | (self.zone_of(from.saturating_add(k)).is_some() as u8) << k)
+    }
+
     /// The channel with this number, if it exists: read by number (the terminal's `ch`, TERM-12; the link), so a
     /// store with records by number answers without the zone position.
     fn get(&self, num: u16) -> Option<Channel> {

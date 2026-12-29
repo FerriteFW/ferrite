@@ -2644,6 +2644,12 @@ impl<N: Nor, D: Data> ChannelStore for FlashStore<N, D> {
         Some(self.key_of(n)).filter(|&z| z != FREE)
     }
 
+    fn held8(&self, from: u16) -> u8 {
+        let mut bits = 0;
+        self.each_ch(from.min(MAX_CHANNELS), from.saturating_add(8).min(MAX_CHANNELS), &mut |n, b| bits |= (ch_valid(b) as u8) << (n - from));
+        bits
+    }
+
     fn get(&self, num: u16) -> Option<Channel> {
         if num >= MAX_CHANNELS || self.peek_empty(num) {
             return None;

@@ -556,14 +556,17 @@ impl Home {
 /// either turns it off and \* back on as it was (HOME-15.3, ferrite#691). RAM only; each stays with its slot until
 /// \* again.
 /// HOME-15.1: how quickly a second \* must follow the first to turn the slot off.
-const STAR_OFF_MS: u32 = 1000;
+pub(crate) const STAR_OFF_MS: u32 = 1000;
 
 fn quick_mute(app: &mut App) {
     let a = app.active;
     let bit = 1 << a;
     // HOME-15.1: \* \* within a second turns a slot off; a later \* only unmutes
-    let quick = app.star_at != 0 && ((app.now as u16).wrapping_sub(app.star_at & !1) as u32) < STAR_OFF_MS;
-    app.star_at = 0;
+    // (this slot's own first \*: `star_at` carries the slots in its low bits)
+    let recent = app.star_at != 0 && ((app.now as u16).wrapping_sub(app.star_at & !7) as u32) < STAR_OFF_MS;
+    let armed = if recent { app.star_at as u8 & 7 } else { 0 };
+    let quick = armed & bit != 0;
+    app.star_at = if armed & !bit != 0 { app.star_at & !(bit as u16) } else { 0 };
     let aprs = app.aprs_slot(a);
     let (word, then): (&[u8], &[u8]) = if app.off & bit != 0 {
         app.off &= !bit;
@@ -581,7 +584,7 @@ fn quick_mute(app: &mut App) {
     } else {
         app.mute ^= bit;
         if app.mute & bit != 0 || aprs {
-            app.star_at = app.now as u16 | 1;
+            app.star_at = app.now as u16 & !7 | (armed | bit) as u16;
         }
         if app.mute & bit != 0 {
             (b" muted", b"* unmutes, ** off")

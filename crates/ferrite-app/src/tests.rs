@@ -1203,6 +1203,7 @@ mod mute;
 mod slot_off;
 /// Fishing for bugs, Dec 29, 2026: crossband on a held or off slot, PTT on a satellite refusal, the GPS bars.
 mod fish_5;
+mod fish_1;
 /// The quick menu on hold \* (HOME-17).
 mod qmenu;
 /// The UI readback (LINK-19).

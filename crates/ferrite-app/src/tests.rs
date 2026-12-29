@@ -1213,6 +1213,8 @@ mod sat;
 mod acars;
 /// PTT during an SSTV picture going out (SSTV-5.6, TX-24.2).
 mod sstv_ptt;
+/// Bugs found reading files drawn at random (Dec 29, 2026).
+mod fish_2;
 /// Power on reopens the tool open at power off (BOOT-19).
 mod resume;
 /// The talk permit's editor and settings (TONE-21).

@@ -53,6 +53,12 @@ impl Sstv {
         app.sstv.view = v[(at + d).rem_euclid(n as i32) as usize];
     }
 
+    /// The picture shown can't be sent: an empty slot, or one still coming in.
+    fn nothing(app: &App, st: &impl ChannelStore) -> bool {
+        let v = app.sstv.view;
+        v != VIEW_CARD && header(st, v).is_none_or(|h| h.lines.is_none())
+    }
+
     /// The picture's lines that can be drawn now: a received one's so far (the last a row behind, for the store
     /// to write it), a stored one's, the test card's 256.
     fn avail(app: &App, st: &impl ChannelStore) -> (u16, u16) {
@@ -250,11 +256,21 @@ impl View for Sstv {
             match (e.key, e.press) {
                 (Key::Left | Key::Up, Short | Repeat) => return self.knob(app, -1, st),
                 (Key::Right | Key::Down, Short | Repeat) => return self.knob(app, 1, st),
+                // the picture picked was written over meanwhile (a received one, by the next: SSTV-4.1)
+                (Key::Menu, Short) if Self::nothing(app, st) => {
+                    app.screen = Screen::Sstv(Sstv { send: None });
+                    app.show_toast(b"Nothing to send", b"", false);
+                }
                 (Key::Menu, Short) => {
                     app.sstv_send(SEND_MODES[i as usize % SEND_MODES.len()], if app.sstv.view == VIEW_CARD { TEST_CARD } else { app.sstv.view });
                     app.screen = Screen::Sstv(Sstv { send: None });
                 }
-                (Key::Exit, Short) => app.screen = Screen::Sstv(Sstv { send: None }),
+                (Key::Exit, Short) => {
+                    app.screen = Screen::Sstv(Sstv { send: None });
+                    if let Some(rx) = app.sstv.rx {
+                        app.sstv.view = rx.slot; // one that came in meanwhile
+                    }
+                }
                 _ => {}
             }
             return;
@@ -264,8 +280,7 @@ impl View for Sstv {
             (Key::Left, Short | Repeat) => Self::step_view(app, st, -1),
             (Key::Right, Short | Repeat) => Self::step_view(app, st, 1),
             (Key::Menu, Short) => {
-                let v = app.sstv.view;
-                if v != VIEW_CARD && header(st, v).is_none_or(|h| h.lines.is_none()) {
+                if Self::nothing(app, st) {
                     return app.show_toast(b"Nothing to send", b"", false);
                 }
                 app.screen = Screen::Sstv(Sstv { send: Some(0) });

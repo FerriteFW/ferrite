@@ -134,9 +134,7 @@ pub(crate) fn ends_tick(app: &mut App, live: &LiveAll, scan: u8) {
     }
     let own = ended & !app.radio.scan_stopping;
     for i in (0..3u8).filter(|&i| own & 1 << i != 0 && !live.slots[i as usize].held) {
-        if app.slot(i).on_channel() {
-            app.send_slot(i); // its channel may have been changed during the scan
-        }
+        app.send_slot(i); // the receiver is on the scan's last step; and its channel may have been changed during the scan
     }
     app.radio.scan_stopping &= scan;
     app.radio.scan_over = (app.radio.scan_over | own) & !scan;
@@ -460,7 +458,7 @@ impl View for Scan {
                 if over {
                     crate::chanscan::start(app, s);
                 } else {
-                    crate::chanscan::again(app, s); // the new set, the scan going on from here with its hits and skips
+                    crate::chanscan::zones_changed(app, s); // the new set, the scan going on from here with its hits and skips
                 }
                 let mut b = Buf::<28>::new();
                 let _ = uwrite!(b, "Zone {} ", z + 1);
@@ -562,6 +560,9 @@ pub(crate) fn lasting_skip(app: &mut App, s: u8, store: &impl ChannelStore) {
     c.flags |= FLAG_SKIP;
     app.put_channel(c);
     app.out.push(RadioCmd::ScanSkip { slot: s });
+    if crate::chanscan::zone_priority(app, s, h.ch, store) {
+        crate::chanscan::skipped(app, s, h, store); // the flag alone doesn't keep its looks away
+    }
     crate::chanscan::skips_again(app, s); // with the list once the flag is stored
     let mut b = Buf::<32>::new();
     chan_label(c.num, &mut b);

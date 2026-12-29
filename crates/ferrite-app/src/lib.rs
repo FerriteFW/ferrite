@@ -307,12 +307,21 @@ struct Outbox {
     step: u8,
     /// The last watch mask sent.
     watch: u8,
+    /// A bit for each slot whose scan was started and isn't reported yet.
+    started: u8,
+    /// Since when (0: since the next tick).
+    started_at: u32,
 }
 
 impl Outbox {
     fn push(&mut self, c: RadioCmd) {
         if let RadioCmd::Watch(m) = c {
             self.watch = m;
+        }
+        match c {
+            RadioCmd::Scan { slot, on: true } | RadioCmd::ScanChans { slot, .. } => (self.started, self.started_at) = (self.started | 1 << slot, 0),
+            RadioCmd::Scan { slot, .. } => self.started &= !(1 << slot),
+            _ => {}
         }
         // Full only if the Radio task stopped taking commands for long: the least important waiting one goes.
         let _ = self.q.push(c);
@@ -559,6 +568,8 @@ pub struct App {
     update_told: bool,
     /// SCAN-6: each slot's scan's last hit (none: its f 0), for Return to "Last hit".
     pub(crate) last_hit: [ScanStop; SLOTS],
+    /// Each slot's scan's hit count as [`App::scan_hit`] was taken.
+    pub(crate) hit_no: [u8; SLOTS],
     /// SCAN-27: a range preset scan waiting for its skips to reach the Radio task, a few each tick (the command queue
     /// holds 32): the slot, the preset, the next skip to send, the resume code.
     pub(crate) range_feed: Option<(u8, u8, u8, u8)>,
@@ -748,6 +759,7 @@ impl App {
             scan_mask: 0,
             update_told: false,
             last_hit: [NO_STOP; SLOTS],
+            hit_no: [0; SLOTS],
             range_feed: None,
             range_scan: None,
             relay_mask: 0,
@@ -759,7 +771,7 @@ impl App {
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
             star_at: 0,
-            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0, watch: 0 },
+            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0, watch: 0, started: 0, started_at: 0 },
             write: None,
             write_sent: false,
             text: Buf::new(),
@@ -1208,9 +1220,17 @@ impl App {
             return was;
         }
         if let Some(p) = h.at.checked_sub(1).filter(|_| self.slots[slot as usize].on_channel()) {
-            h.ch = chanscan::at(self, slot, p, store).map_or(0, |c| c.num + 1);
+            let on = |c: &chan::Channel| c.rx == h.f || c.cfg.tx_of(c.rx) == h.f;
+            // a list sent again as it stopped has another channel there
+            let c = chanscan::at(self, slot, p, store).filter(on);
+            h.ch = c.or_else(|| (0..chanscan::len(self, slot, store) + 2).filter_map(|p| chanscan::at(self, slot, p, store)).find(on)).map_or(0, |c| c.num + 1);
         }
         h
+    }
+
+    /// Whether the list has the hit's channel at the place it was made, still a stop (a # just before set its Skip flag).
+    fn hit_there(&self, slot: u8, h: ScanStop, store: &impl ChannelStore) -> bool {
+        h.at.checked_sub(1).is_some_and(|p| chanscan::at(self, slot, p, store).is_some_and(|c| c.num + 1 == h.ch && !(c.skip() && p < chanscan::len(self, slot, store))))
     }
 
     /// Put a slot on a channel (setup, or the simulator's sample): channel mode at that zone position.
@@ -1823,14 +1843,30 @@ impl App {
         let mut scan = 0;
         let mut relay = 0;
         let mut fresh = 0;
+        if self.out.started_at == 0 {
+            self.out.started_at = now.max(1);
+        }
         for (i, s) in live.slots.iter().enumerate() {
             rx |= (s.squelch_open as u8) << i;
             scan |= (s.scanning as u8) << i;
+            if self.out.started & 1 << i != 0 {
+                // SCAN-28: with Resume "Stop" one may start and end between two passes (not an old report: half a second)
+                let over = s.held && s.freq != self.slots[i].freq() && after(now, self.out.started_at.wrapping_add(500));
+                if s.scanning || over {
+                    self.out.started &= !(1 << i);
+                    self.scan_mask |= (over as u8) << i;
+                }
+            }
             relay |= (s.relay as u8) << i;
             self.heard[i] = s.heard_tone;
             let was = self.scan_hit[i];
-            self.scan_hit[i] = if s.scanning && s.held { self.scan_stop(i as u8, s, was, store) } else { NO_STOP };
+            self.scan_hit[i] = if s.scanning && s.held && self.radio.scan_stopping & 1 << i == 0 { self.scan_stop(i as u8, s, was, store) } else { NO_STOP };
             if self.scan_hit[i].f != 0 {
+                let new = core::mem::replace(&mut self.hit_no[i], s.hits) != s.hits || self.scan_hit[i] != was; // (the same channel again, too)
+                if new && self.scan_hit[i].at != 0 && self.slots[i].on_channel() && !self.hit_there(i as u8, self.scan_hit[i], store) {
+                    chanscan::skips_again(self, i as u8); // the list went again just as it stopped: its place in this one
+                    chanscan::again(self, i as u8);
+                }
                 self.last_hit[i] = self.scan_hit[i]; // SCAN-6
                 fresh |= ((self.scan_hit[i] != was) as u8) << i;
             }

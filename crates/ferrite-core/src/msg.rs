@@ -126,7 +126,8 @@ pub enum RadioCmd {
     ScanSkipAt { slot: u8, pos: u16 },
     /// The list's order changed while the scan is stopped on a call: where its channel is now (SCAN-25), or
     /// [`crate::scan::NO_WANT`] when it is in the list no more: the scan goes on.
-    ScanHeldAt { slot: u8, pos: u16 },
+    /// `hits`: the scan's count at that call; it has stopped on another since when it differs, and this isn't that one's place.
+    ScanHeldAt { slot: u8, pos: u16, hits: u8 },
     /// A channel scan's priority channel `k` at position `pos` (SCAN-12; 0xFFFF none).
     ScanPrio { slot: u8, k: u8, pos: u16 },
     /// Start a channel scan on the slot at position `from` of its list; `prio_s`: the priority look's interval in

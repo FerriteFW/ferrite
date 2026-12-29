@@ -213,8 +213,9 @@ fn ram_is_small() {
     // The boot picture (BOOT-20: the screen under it and its end): 16, 8 of it in what padding there was.
     // Scans: where each slot's stopped by channel (24), the skips by channel and the lists' sums (22), a lost answer's
     // time, and whose dual scan has the watch paused, each slot's added zones, the watch mask sent, a preset scan's range and when
-    // the list went last: 88 with padding. A scan's list read a part a tick, what it came to so far: 48.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // the list went last: 88 with padding. A scan's list read a part a tick, what it came to so far: 48. Scans started and not
+    // reported yet, and each slot's hit count: 8 with padding.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -1230,6 +1231,8 @@ mod dim;
 mod audio_filters;
 /// Property tests: random streams over the exclusive modes, monitors and scans (MODE-1, PWR-24.4, SQL-14.1, SCAN-6).
 mod props_modes;
+/// A random operator at a scanning radio, the App and the real scan engines together (chapter 14).
+mod scan_op_d;
 
 /// Group D's screens: setup, PIN, key test, link, FM broadcast, HF mode, alert, the menu's groups.
 #[path = "tests_d.rs"]

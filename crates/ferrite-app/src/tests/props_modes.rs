@@ -33,7 +33,7 @@ fn scale() -> u32 {
 }
 
 /// Drop chunks of a failing sequence while it still fails.
-fn shrink<E: Clone>(mut evs: Vec<E>, fails: impl Fn(&[E]) -> bool) -> Vec<E> {
+pub(super) fn shrink<E: Clone>(mut evs: Vec<E>, fails: impl Fn(&[E]) -> bool) -> Vec<E> {
     let mut chunk = evs.len() / 2;
     while chunk > 0 {
         let mut i = 0;

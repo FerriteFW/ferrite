@@ -278,6 +278,7 @@ impl ChanScans {
         let l = self.half(i, self.dual.lead ^ 1);
         let mut o = match l.at(w.pos) {
             None => m.pass(&l, now),
+            Some(_) if m.skipped(&l, w.pos) => m.pass(&l, now), // skipped since, from a priority look's call
             Some(PENDING) => return None,
             Some(f) => {
                 let r = r.filter(|r| r.stop == f)?;

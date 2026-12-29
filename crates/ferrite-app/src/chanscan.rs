@@ -79,7 +79,7 @@ impl Feed {
                     *e = p | x & SKIP_INPUT;
                 }
             }
-            if num == self.hit && self.held == NO_WANT {
+            if num == self.hit && self.held == NO_WANT && !(c.skip() && p < n) {
                 self.held = p;
             }
             if p >= n {
@@ -145,6 +145,16 @@ pub fn start_told(app: &mut App, slot: u8) {
 /// The list of a channel scan running on `slot` changed: sent again, the scan going on ([`feed`]).
 pub fn again(app: &mut App, slot: u8) {
     app.radio.refresh |= 1 << slot;
+}
+
+/// A zone joined or left the set of the scan on `slot`, which runs or is just starting: the Radio task may not have reported it
+/// yet, and [`again`]'s list is only for one that it has.
+pub fn zones_changed(app: &mut App, slot: u8) {
+    match app.radio.feed {
+        None => app.radio.feed = Some(Feed::new(slot, false)),
+        Some(f) if f.slot == slot => app.radio.feed = Some(Feed { mix: f.mix, ..Feed::new(slot, f.full) }), // read from its start
+        Some(_) => again(app, slot),
+    }
 }
 
 /// The zones a slot's channel scan walks, in order: its own, then those added with digits (SCAN-3, 0-9 here).
@@ -231,6 +241,11 @@ pub fn skipped(app: &mut App, slot: u8, h: crate::screens::activity::ScanStop, s
     }
     // a pass under way may be past it
     app.radio.feed = app.radio.feed.map(|f| if f.slot == slot { Feed { mix: f.mix, ..Feed::new(slot, f.full) } } else { f });
+}
+
+/// Whether channel `ch` (its number + 1) is one of the zone's two priority channels, looked at whatever its Skip flag (SCAN-12).
+pub fn zone_priority(app: &App, slot: u8, ch: u16, store: &impl ChannelStore) -> bool {
+    zone_cfg(app, slot, store).pri.iter().flatten().any(|n| n + 1 == ch)
 }
 
 /// Whether slot `slot`'s scan has channel `ch` (its number + 1) skipped with \*.
@@ -325,10 +340,11 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
             app.out.push(RadioCmd::ScanSkipAt { slot: f.slot, pos });
         }
         // and the call it is stopped on is where its channel is
-        let ch = app.scan_hit[f.slot as usize % 3].ch;
-        if ch != 0 {
-            let pos = if ch == f.hit { f.held } else { NO_WANT };
-            app.out.push(RadioCmd::ScanHeldAt { slot: f.slot, pos });
+        let crate::ScanStop { f: hit, ch, .. } = app.scan_hit[f.slot as usize % 3];
+        if hit != 0 {
+            // (none: its zone went out of the scan as it stopped, so the scan goes on)
+            let pos = if ch != 0 && ch == f.hit { f.held } else { NO_WANT };
+            app.out.push(RadioCmd::ScanHeldAt { slot: f.slot, pos, hits: app.hit_no[f.slot as usize % 3] });
         }
     }
     for (k, pos) in f.priorities(app, n, store).enumerate() {

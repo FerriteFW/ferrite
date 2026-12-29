@@ -1237,6 +1237,8 @@ impl ChanScans {
             C::ScanSet { slot, len } => {
                 let i = slot as usize % 3;
                 self.spans[i] = ChanSpan { len: len.min(POS_MAX), ..ChanSpan::new() };
+                // waiting for a channel past the new end: a dual scan never asks for it
+                self.pending[i] &= chan_at(&scans[i], self.tx) < self.spans[i].len;
                 self.cache.clear_slot(i as u8);
             }
             C::ScanPrio { slot, k, pos } => self.spans[slot as usize % 3].set_prio(k, pos),
@@ -1249,9 +1251,9 @@ impl ChanScans {
                     self.cache.clear_slot(i as u8); // the transmit frequencies weren't asked for
                 }
             }
-            C::ScanHeldAt { slot, pos } => {
+            C::ScanHeldAt { slot, pos, hits } => {
                 let i = slot as usize % 3;
-                if scans[i].on_hit() {
+                if scans[i].on_hit() && scans[i].hits == hits {
                     let half = scans[i].pos % 2; // a repeater's input stays the input
                     scans[i].back = NO_WANT;
                     if pos != NO_WANT {

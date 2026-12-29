@@ -62,6 +62,10 @@ pub trait SatData {
     /// More of the prediction under way, after the tick (the radio predicts in time slices between keys and
     /// redraws, SAT-6): up to `budget` propagations.
     fn work(&mut self, _budget: u32) {}
+    /// Where the satellite with catalogue number `id` is now, looked for first at `near`.
+    fn place_of(&self, id: u32, near: u8) -> Option<u8> {
+        core::iter::once(near).chain(0..self.sats()).find(|&k| self.sat(k).is_some_and(|s| s.id == id))
+    }
     /// SAT-6: the last prediction's propagations (the speed line in the cable log).
     fn propagations(&self) -> u32 {
         0
@@ -135,6 +139,11 @@ pub struct Live<S: SatSource> {
     no_clock: bool,
     open: bool,
     alarm: Option<Pass>,
+    /// The alarm's satellite by catalogue number, the source's version it was looked up at, and whether it is held:
+    /// a list written again (SAT-21) moves its place, or empties for a moment.
+    alarm_id: u32,
+    alarm_ver: u32,
+    alarm_held: bool,
     /// The plan is finding the alarm's pass again, not the list.
     refining: bool,
     /// SAT-6: the minimum elevation the list was asked for (the plan's while it predicts the list).
@@ -147,7 +156,7 @@ const JUMP_S: u32 = 60;
 
 impl<S: SatSource> Live<S> {
     pub fn new(src: S) -> Self {
-        Live { src, plan: Plan::new(), track: Cell::new(None), obs: None, expect: None, version: 1, no_clock: true, open: false, alarm: None, refining: false, min_el: 0 }
+        Live { src, plan: Plan::new(), track: Cell::new(None), obs: None, expect: None, version: 1, no_clock: true, open: false, alarm: None, alarm_id: 0, alarm_ver: 0, alarm_held: true, refining: false, min_el: 0 }
     }
 
     /// The prediction's own counters (propagations, satellites done): for the speed check.
@@ -166,7 +175,7 @@ impl<S: SatSource> Live<S> {
 
     /// The alarm's pass from the passes found: the same satellite's nearest rise within half an hour.
     fn follow_alarm(&mut self) {
-        if let Some(a) = self.alarm {
+        if let Some(a) = self.alarm() {
             if let Some(p) = self.plan.list().iter().filter(|p| p.sat == a.sat && p.aos.abs_diff(a.aos) < 1_800).min_by_key(|p| p.aos.abs_diff(a.aos)) {
                 self.alarm = Some(*p);
             }
@@ -229,6 +238,14 @@ impl<S: SatSource> SatData for Live<S> {
         if self.alarm.is_some_and(|a| now >= a.los()) {
             self.alarm = None; // SAT-20: gone when the pass ends
         }
+        if self.src.version() != self.alarm_ver {
+            self.alarm_ver = self.src.version();
+            if let Some(a) = self.alarm.filter(|_| self.alarm_id != 0) {
+                let at = self.place_of(self.alarm_id, a.sat);
+                self.alarm_held = at.is_some();
+                self.alarm = Some(Pass { sat: at.unwrap_or(a.sat), ..a });
+            }
+        }
         let opened = open && !self.open;
         if !open && self.open {
             self.plan.n = 0; // closed: the list goes (SAT-6)
@@ -242,7 +259,7 @@ impl<S: SatSource> SatData for Live<S> {
             self.plan.min_el = self.min_el;
             self.version = self.version.wrapping_add(1);
         } else if !open && (moved || jumped || changed) {
-            if let Some(a) = self.alarm {
+            if let Some(a) = self.alarm() {
                 self.plan.restart(a.aos.saturating_sub(1_800).max(now), self.src.version(), self.obs);
                 (self.plan.span, self.plan.only, self.refining) = (3_600, Some(a.sat), true);
             }
@@ -267,10 +284,12 @@ impl<S: SatSource> SatData for Live<S> {
         }
     }
     fn alarm(&self) -> Option<Pass> {
-        self.alarm
+        self.alarm.filter(|_| self.alarm_held)
     }
     fn set_alarm(&mut self, p: Option<Pass>) {
         self.alarm = p;
+        self.alarm_id = p.and_then(|p| self.src.get(p.sat)).map_or(0, |s| s.id);
+        (self.alarm_ver, self.alarm_held) = (self.src.version(), true);
     }
     fn progress(&self) -> Option<(u8, u8)> {
         (self.state() == State::Busy && !self.refining).then(|| self.plan.progress())

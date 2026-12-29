@@ -59,7 +59,7 @@ pub const WATCHED_DWELL_MS: u32 = 70;
 pub const PRIO_DWELL_MS: u32 = 100;
 /// WATCH-17.3 (decision 295), APRS first: the priority slot's turn on a chip, or on the receive path, while the
 /// watch also has other slots. Long enough that a frame starting while another slot looks is caught early in its
-/// flags (a shared chip retunes for each look and settles some 40 ms, decision 166). 400 ms until decision 641: with
+/// flags (a shared chip retunes for each look and settles some 40 ms, decision 166). 400 ms until decision 640: with
 /// an empty look over in some 20 ms (WATCH-17.7) this still listens nine tenths of the time, and each other slot has
 /// its look about every 0.4 s, not every second.
 pub const APRS_FIRST_MS: u32 = 160;
@@ -269,7 +269,7 @@ impl Watch {
         self.rising = r;
     }
 
-    /// WATCH-17.7 (decision 641): the chips whose slot reads empty (its RSSI and noise, 13 ms after the chip was tuned
+    /// WATCH-17.7 (decision 640): the chips whose slot reads empty (its RSSI and noise, 13 ms after the chip was tuned
     /// or given the path, SCAN-29's test), a bit each. A watched slot's look ends there, and the active slot's too
     /// beside a priority slot. The Radio task sets it before each [`Watch::turn`], never for a scanning slot (its
     /// steps have a test of their own) and never for a priority slot.
@@ -1643,7 +1643,7 @@ mod sim {
         l[50..].split(|&s| s == slot).map(|g| g.len() as u32 * 10).max().unwrap_or(0)
     }
 
-    /// WATCH-17.7 (decision 641): an empty look ends as soon as it reads empty, so beside APRS mode's C the others are
+    /// WATCH-17.7 (decision 640): an empty look ends as soon as it reads empty, so beside APRS mode's C the others are
     /// looked at every 0.4 s, not every second, and C is deaf 20 ms at a time: on one chip and across the two.
     /// Without it a 0.6 s call on A or B was missed 10 times in 14 (black, Dec 27, 2026).
     #[test]

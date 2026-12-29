@@ -290,8 +290,11 @@ fn a_second_slots_scan_leaves_the_firsts_added_zones() {
     let again = core::iter::from_fn(|| t.app.pop_cmd()).any(|c| matches!(c, RadioCmd::ScanSet { slot: 0, .. }));
     assert_eq!((crate::chanscan::len(&t.app, 0, &st()), again), (5, false), "A's list, and the Radio task isn't told of another");
     tap(&mut t, &st(), Key::Exit);
-    tap(&mut t, &st(), Key::Slot);
-    tap(&mut t, &st(), Key::Slot);
+    for _ in 0..2 {
+        if t.app.active() != 0 {
+            tap(&mut t, &st(), Key::Slot); // twice on the RT-950 Pro, once on the RM-08
+        }
+    }
     assert_eq!(t.app.active(), 0);
     stops(&mut t.live.slots[0], 3, CH[3].rx, true);
     go(&mut t, &st(), 100);

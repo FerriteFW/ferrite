@@ -151,6 +151,8 @@ pub struct RadioUi {
     pub scan_ver: u32,
     /// When a running scan's list last went again for a changed channel.
     pub listed_at: u32,
+    /// ... and how many channels it had.
+    pub listed_len: u16,
     pub refresh: u8,
     /// The Radio task's last ask for a channel's frequencies, answered ([`ferrite_core::msg::LiveAll::want`]).
     pub want_seen: [u16; 2],
@@ -256,6 +258,7 @@ impl RadioUi {
             feed: None,
             scan_ver: 0,
             listed_at: 0,
+            listed_len: 0,
             refresh: 0,
             want_seen: [0; 2],
             want_at: 0,

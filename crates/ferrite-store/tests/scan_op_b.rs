@@ -75,3 +75,68 @@ fn a_channels_changes_reach_the_running_scan() {
     let c = sent(&mut a);
     assert!(c.contains(&RadioCmd::ScanSet { slot: 0, len: 3 }) && c.contains(&RadioCmd::ScanPrio { slot: 0, k: 0, pos: 2 }), "{c:?}");
 }
+
+/// SCAN-25, LINK-39, SAFE-8: Console deleting channels under a scan of the whole radio in no zone: no tick, draw or readback
+/// reads the list again and again, or the keys wait and the link says busy.
+#[test]
+fn channels_deleted_under_a_scan_of_4000() {
+    use ferrite_app::chan::NO_ZONE;
+    use ferrite_core::scan::ChanScans;
+    let s: Store = FlashStore::mount(SimFlash::new(), NoData);
+    for n in 0..4000u16 {
+        assert!(s.apply(ChanWrite::Put { ch: channel(n, NO_ZONE, 14_600_000 + n as u32 * 1_250, "C", DEFAULT_CFG), from: None }));
+    }
+    let set: &'static mut Settings = Box::leak(Box::new(Settings::DEFAULT));
+    let mut a = App::new(set, Box::leak(Box::new(AlertInfo::NONE)));
+    let mut live = LiveAll::default();
+    let mut scans = [ferrite_core::scan::Scan::new(); 3];
+    let mut cs = ChanScans::new();
+    let mut t = 1_000;
+    a.tick(t, &live, &s);
+    a.set_channel(0, NO_ZONE, 1_500, &s);
+    sent(&mut a);
+    a.key_down(Key::Side(2), t + 10, &s);
+    a.key_up(Key::Side(2), t + 60, &s);
+    t += 100;
+    let mut reads = s.nor().reads;
+    let mut took = |s: &Store| {
+        let r = s.nor().reads;
+        r - std::mem::replace(&mut reads, r)
+    };
+    let mut worst = std::collections::BTreeMap::new();
+    let mut total = 0;
+    let mut gone = 3_999;
+    for k in 0..3_000u32 {
+        t += 10;
+        if k > 500 && k % 5 == 0 {
+            took(&s);
+            assert!(s.apply(ChanWrite::Delete(gone)));
+            gone -= 1;
+            let e = worst.entry("delete").or_insert(0);
+            *e = took(&s).max(*e);
+        }
+        a.tick(t, &live, &s);
+        let n = took(&s);
+        if k > 500 {
+            let e = worst.entry("tick").or_insert(0);
+            *e = n.max(*e);
+            total += n;
+        }
+        for c in sent(&mut a) {
+            if let Some((i, f)) = cs.cmd(&c, &mut scans, t) {
+                live.slots[i].freq = f;
+            }
+            if matches!(c, RadioCmd::ScanChans { .. }) {
+                live.slots[0].scanning = true;
+            }
+        }
+        if let Some(f) = cs.tick(0, &mut scans[0], t, false, Default::default()).tune {
+            live.slots[0].freq = f;
+        }
+        live.set_wants(cs.wants(&scans));
+        live.slots[0].chan = cs.shown(0, &scans[0]) + 1;
+    }
+    println!("{worst:?}, {} a tick", total / 2_500);
+    assert!(worst["tick"] < 1_200 && worst["delete"] < 400, "{worst:?}");
+    assert!(total / 2_500 < 30, "{} reads a tick", total / 2_500); // about 0.2 ms each: half of a tick
+}

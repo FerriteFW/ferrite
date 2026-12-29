@@ -292,7 +292,8 @@ pub fn unskip(app: &mut App, i: Option<u16>) {
     again(app, a);
 }
 
-/// A running scan's list goes again for a changed channel at most this often.
+/// A running scan's list goes again for a changed channel at most this often, and 2 ms later for each channel in it: reading
+/// 4000 again every second as Console wrote them took all of the UI's time.
 const LIST_MS: u32 = 1_000;
 
 /// Sends a channel scan's list when there is room in the outbox: its length, priority positions and resume rule, then (for a
@@ -303,7 +304,7 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
     let ver = store.chan_version();
     if ver != app.radio.scan_ver && app.radio.feed.is_none() {
         // one list a second at most: Console writing a few hundred channels cost passes over the whole list for each
-        if app.now.wrapping_sub(app.radio.listed_at) >= LIST_MS {
+        if app.now.wrapping_sub(app.radio.listed_at) >= LIST_MS + 2 * app.radio.listed_len as u32 {
             app.radio.scan_ver = ver;
             app.radio.refresh = (0..3u8).filter(|&s| app.scan_mask & 1 << s != 0 && app.slot(s).on_channel()).fold(app.radio.refresh, |m, s| m | 1 << s);
         }
@@ -321,7 +322,9 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
     }
     let n = len(app, f.slot, store);
     let end = f.read(app, n, store);
-    let stale = end && !f.twice && (f.ver != store.chan_version() || f.hit != app.scan_hit[f.slot as usize % 3].ch);
+    // (a long running list whose channels changed meanwhile goes as it is: it is read again for them later)
+    let wrote = f.ver != store.chan_version() && (f.full || n <= READ);
+    let stale = end && !f.twice && (wrote || f.hit != app.scan_hit[f.slot as usize % 3].ch);
     if stale {
         f = Feed { mix: f.mix, twice: true, ..Feed::new(f.slot, f.full) };
     }
@@ -374,7 +377,7 @@ pub fn feed(app: &mut App, store: &impl ChannelStore) {
     }
     app.radio.feed = None;
     if !f.full {
-        app.radio.listed_at = app.now; // the next one a second from here: a long list takes one itself
+        (app.radio.listed_at, app.radio.listed_len) = (app.now, n); // counted from here: a long list takes a second itself
     }
 }
 
@@ -635,7 +638,7 @@ mod tests {
         app.now = LIST_MS;
         feed(&mut app, &store);
         while app.pop_cmd().is_some() {}
-        app.now += LIST_MS;
+        app.now += LIST_MS + 100; // (2 ms more for each channel in it)
         app.radio.scan_ver = app.radio.scan_ver.wrapping_add(1); // as if the store's version moved
         let cmds = drain(&mut app, &store);
         assert!(matches!(cmds.first(), Some(RadioCmd::ScanSet { slot: 0, .. })), "{cmds:?}");

@@ -95,7 +95,10 @@ impl App {
             _ => false,
         };
         if want && !on {
-            self.lpm_enter();
+            // not while transmitting: it goes home, and the Transmit screen was gone (TX-22)
+            if self.radio.keyed.is_none() {
+                self.lpm_enter();
+            }
         } else if !want && on {
             self.lpm_leave(false);
         }

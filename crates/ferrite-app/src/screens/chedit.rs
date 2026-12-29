@@ -145,7 +145,8 @@ pub(crate) fn edit(app: &mut App, f: &mut dyn FnMut(&mut Channel)) {
     }
     let s = &mut app.slots[a as usize];
     (s.ch, s.zone) = (Some(c), c.zone);
-    if c.rx != old.rx {
+    // CHAN-4: the Radio task refuses a receive-only channel itself too: RX only turned off here, it went on refusing PTT
+    if c.rx != old.rx || (c.flags ^ old.flags) & FLAG_RX_ONLY != 0 {
         app.send_slot(a);
     }
     app.save_channel(a, (c.num != old.num).then_some(old.num));

@@ -472,7 +472,8 @@ impl GpsUi {
                 self.clock = Some((u, now));
             }
         }
-        let utc = self.clock.map(|(u, at)| u.wrapping_add(now.wrapping_sub(at) / 1000));
+        self.clock = self.clock.map(|c| ferrite_app::gpsdata::clock_now(c, now));
+        let utc = self.clock.map(|c| c.0);
         // SAT-5: satellite mode's clock (GPS time, else by hand: "time ±1 min") and observer (the fix, else the
         // fixed position).
         let by_gps = set.clock_gps && g.utc_now().is_some();
@@ -488,7 +489,7 @@ impl GpsUi {
                     store.set_time(u);
                     if self.store_time == 0 {
                         // APRS-4: the restored stations' rows stamped in UTC have real ages now (INBOX-6.1).
-                        store.heard_rows(ferrite_app::aprs::HEARD_MAX as usize, &mut |s, seq| store.extra.aprs.restore(&s, seq, now / 1000));
+                        store.heard_rows(ferrite_app::aprs::HEARD_MAX as usize, &mut |s, seq| store.extra.aprs.restore(&s, seq, Instant::now().as_secs() as u32));
                     }
                     self.store_time = u;
                 }

@@ -430,7 +430,8 @@ pub(crate) fn listen(app: &mut App, on: bool) {
     app.radio.xb_by = app.radio.xb_by & !LISTEN | if on { LISTEN } else { 0 };
     let c = app.set.xb;
     for slot in [c.side1, c.side2] {
-        app.out.push(RadioCmd::Monitor { slot, on });
+        // (a monitor latched before the repeater started stays on: its card says MON)
+        app.out.push(RadioCmd::Monitor { slot, on: on || app.monitor & 1 << slot != 0 });
     }
 }
 

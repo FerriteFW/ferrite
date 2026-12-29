@@ -491,12 +491,6 @@ impl View for SatScr {
                 super::transmit::refuse(app, SAT_SLOT, r);
                 return;
             }
-            // TX-30: unkey at the timeout; PTT must come up before the next transmission
-            if app.now.wrapping_sub(app.radio.t0) >= app.settings().tx_timeout_s() * 1000 {
-                app.ptt_released();
-                app.show_toast(b"TX timeout", b"release PTT", false);
-                app.timeout_beep = app.now.wrapping_add(400).max(1);
-            }
         }
         if let Screen::Sat(s) = &mut app.screen {
             if (s.page & TX != 0) != keyed {

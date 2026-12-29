@@ -67,7 +67,9 @@ impl Feed {
         }
         let (r, pri) = (relay(app), zone_cfg(app, self.slot, store).pri);
         let chip = |f| ferrite_core::freq::band(f).1;
-        let to = (n + 2).min(self.p + READ + 2).max(self.p); // the list can get shorter meanwhile
+        // (a running scan's again in small parts: 256 channels are 0.2 s, and the keys wait for them)
+        let part = if self.full { READ + 2 } else { READ / 4 };
+        let to = (n + 2).min(self.p + part).max(self.p); // the list can get shorter meanwhile
         for p in self.p..to {
             let c = at(app, self.slot, p, store);
             let num = c.as_ref().map_or(0, |c| c.num + 1);

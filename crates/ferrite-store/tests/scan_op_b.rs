@@ -137,6 +137,6 @@ fn channels_deleted_under_a_scan_of_4000() {
         live.slots[0].chan = cs.shown(0, &scans[0]) + 1;
     }
     println!("{worst:?}, {} a tick", total / 2_500);
-    assert!(worst["tick"] < 1_200 && worst["delete"] < 400, "{worst:?}");
+    assert!(worst["tick"] < 800 && worst["delete"] < 400, "{worst:?}");
     assert!(total / 2_500 < 30, "{} reads a tick", total / 2_500); // about 0.2 ms each: half of a tick
 }

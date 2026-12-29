@@ -233,6 +233,18 @@ impl Limits {
     }
 }
 
+/// SCAN-29: how far the noise may read over its open threshold, and the RSSI under its own (REG_67's half dB), before
+/// a scan's stop counts as empty: an empty channel reads 10 or more over, a carrier under it (black, Dec 27, 2026).
+const QUIET_NOISE: u8 = 6;
+const QUIET_RSSI: u16 = 6;
+
+impl Limits {
+    /// SCAN-29: nothing here worth the chip's own, slower squelch decision.
+    pub fn quiet(&self, rssi: u16, noise: u8) -> bool {
+        noise > self.noise_open + QUIET_NOISE || rssi + QUIET_RSSI < self.rssi_open
+    }
+}
+
 /// One chip's squelch: open or closed, and the readings counted toward a change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SoftSq {
@@ -298,6 +310,21 @@ impl SoftSq {
 
 #[cfg(test)]
 mod tests {
+    /// SCAN-29: readings black gave on 443.475 and 443.675 MHz at 15 ms (level 4: open at -116 dBm and noise 39):
+    /// empty channels (noise 49 the least of 700) read quiet, a carrier at the squelch's edge doesn't.
+    #[test]
+    fn quiet_tells_an_empty_stop_from_a_carrier() {
+        let l = Limits { rssi_open: 88, rssi_close: 84, noise_open: 39, ceiling: 41 };
+        let dbm = |d: i16| ((d + 160) * 2) as u16;
+        for z in [49, 53, 57, 63] {
+            assert!(l.quiet(dbm(-99), z), "empty, noise {z}");
+        }
+        for z in [8, 15, 30, 39, 45] {
+            assert!(!l.quiet(dbm(-94), z), "a carrier, noise {z}");
+        }
+        assert!(l.quiet(dbm(-130), 20), "no signal at all");
+    }
+
     /// SQL-13.2, SQL-9.4: level 0 holds the strip on its slot, open, as monitor does; any other level sweeps on
     /// until a carrier; a muted or off slot never holds it.
     #[test]

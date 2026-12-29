@@ -194,7 +194,7 @@ pub struct FlashStore<N: Nor, D: Data> {
     pub(crate) counts_at: Cell<Option<u32>>,
     counts_queued: Cell<bool>,
     pub(crate) at_all: Cell<At>,
-    pub(crate) at_zone: Cell<At>,
+    pub(crate) at_zone: [Cell<At>; crate::members::CURSORS],
     /// Moves on with every channel record written ([`ChannelStore::chan_version`]: Local and a running channel
     /// scan look again), not with the logs' records.
     pub(crate) cver: Cell<u32>,
@@ -303,7 +303,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 counts_at: Cell::new(None),
                 counts_queued: Cell::new(false),
                 at_all: Cell::new(At::NONE),
-                at_zone: Cell::new(At::NONE),
+                at_zone: [const { Cell::new(At::NONE) }; crate::members::CURSORS],
                 cver: Cell::new(0),
                 recent: ferrite_app::chan::RecentList::new(),
                 ver: Cell::new(0),
@@ -1695,7 +1695,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.loose.set(0);
         self.counts.clear();
         self.at_all.set(At::NONE);
-        self.at_zone.set(At::NONE);
+        self.at_zone.iter().for_each(|c| c.set(At::NONE));
         for l in self.lists.borrow_mut().iter_mut() {
             *l = Members::empty(l.zone);
         }
@@ -1842,7 +1842,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A zone record written with its channel count as it is now (CHAN-36).
     fn write_zone(&self, z: ZoneId, name: &[u8], cfg: &ZoneCfg) -> Result {
-        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))
+        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))?;
+        self.cver.set(self.cver.get().wrapping_add(1)); // its priority channels and resume rule: a scan running takes them
+        Ok(())
     }
 
     fn new_zone(&self, name: &[u8], cfg: &ZoneCfg) -> Result {

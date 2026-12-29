@@ -210,6 +210,7 @@ fn settings() -> Settings {
     s.rx_gate = false;
     s.msg_card = false;
     s.picture_time = 1;
+    s.dual_scan = true;
     s
 }
 

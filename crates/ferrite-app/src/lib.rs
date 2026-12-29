@@ -89,6 +89,7 @@ use ferrite_core::msg::{LiveAll, Param, RadioCmd, SLOTS};
 use ferrite_core::rxsleep::Level;
 use ferrite_ui::text::Buf;
 use keys::{KeyEvent, KeyTracker, Press};
+use screens::activity::ScanStop;
 use screens::nav::Dest;
 use screens::shared::REGIONS;
 use slot::{band_near, Item, SlotCfg, BANDS, DEFAULT_CFG, SQ_GLOBAL};
@@ -137,7 +138,7 @@ pub const ALERT_MS: u16 = 500;
 /// Edit in place ends after 8 s idle (EDIT-6); menus go home after the menu timeout (MENU-28, 0 7 9: 30 s).
 pub const EDIT_IDLE_MS: u32 = 8000;
 pub const MENU_TIMEOUT_MS: u32 = 30_000;
-/// Watch pause (0 1 6 1, default 1 min).
+/// Watch pause (0 1 7 1, default 1 min).
 pub const PAUSE_S: u16 = 60;
 /// After a transmission, watch waits this long with the active slot quiet, or until a key (WATCH-16; nicFW's 30 s).
 pub const TX_PAUSE_S: u16 = 30;
@@ -304,10 +305,24 @@ struct Outbox {
     /// The slot being sent and its next item (0 the frequency, then [`slot::params`], then the end tone and tail).
     cur: u8,
     step: u8,
+    /// The last watch mask sent.
+    watch: u8,
+    /// A bit for each slot whose scan was started and isn't reported yet.
+    started: u8,
+    /// Since when (0: since the next tick).
+    started_at: u32,
 }
 
 impl Outbox {
     fn push(&mut self, c: RadioCmd) {
+        if let RadioCmd::Watch(m) = c {
+            self.watch = m;
+        }
+        match c {
+            RadioCmd::Scan { slot, on: true } | RadioCmd::ScanChans { slot, .. } => (self.started, self.started_at) = (self.started | 1 << slot, 0),
+            RadioCmd::Scan { slot, .. } => self.started &= !(1 << slot),
+            _ => {}
+        }
         // Full only if the Radio task stopped taking commands for long: the least important waiting one goes.
         let _ = self.q.push(c);
     }
@@ -551,13 +566,15 @@ pub struct App {
     scan_mask: u8,
     /// UPD-16: the finish-the-update page has been shown this power-on (BACK leaves it for good).
     update_told: bool,
-    /// SCAN-6: each slot's scan's last hit (0 none), for Return to "Last hit".
-    pub(crate) last_hit: [Freq10; SLOTS],
+    /// SCAN-6: each slot's scan's last hit (none: its f 0), for Return to "Last hit".
+    pub(crate) last_hit: [ScanStop; SLOTS],
+    /// Each slot's scan's hit count as [`App::scan_hit`] was taken.
+    pub(crate) hit_no: [u8; SLOTS],
     /// SCAN-27: a range preset scan waiting for its skips to reach the Radio task, a few each tick (the command queue
     /// holds 32): the slot, the preset, the next skip to send, the resume code.
     pub(crate) range_feed: Option<(u8, u8, u8, u8)>,
     /// SCAN-17: the slot scanning a range preset and the preset, while the scan runs (# adds a hit to its skips).
-    pub(crate) range_scan: Option<(u8, u8)>,
+    pub(crate) range_scan: Option<(u8, u8, Freq10, Freq10)>,
     relay_mask: u8,
     /// The tone hint per slot (TSRCH-13, TSRCH-16): the tone word the Radio task heard, kept from the last tick
     /// for the quick settings' Tones row.
@@ -565,9 +582,9 @@ pub struct App {
     /// PWR-24.8: the active slot's last reception: (slot, opened, closed (0 while open or never), peak dBm). RAM
     /// only; Low Power Mode's home shows it.
     pub(crate) last_rx: (u8, u32, u32, i16),
-    /// Where each scanning slot is stopped on a hit (held there, through the resume wait); 0 when it isn't, or
+    /// Where each scanning slot is stopped on a hit (held there, through the resume wait); its f 0 when it isn't, or
     /// only passing a busy step. PTT transmits there (SCAN-19).
-    scan_hit: [Freq10; SLOTS],
+    scan_hit: [ScanStop; SLOTS],
     /// Slots with monitor latched (SIDE1 tap): MON on the card.
     pub(crate) monitor: u8,
     /// SQL-9.1: the slot (plus 1; 0 none) whose squelch SIDE1 held alone opened, closed when SIDE1 is let go.
@@ -639,6 +656,8 @@ pub(crate) const BACK_DEPTH: usize = 4;
 
 /// [`Outbox::cur`] with no slot being sent.
 const NO_SLOT: u8 = 0xFF;
+/// A scan not stopped anywhere.
+const NO_STOP: ScanStop = ScanStop { f: 0, at: 0, ch: 0 };
 
 impl App {
     /// Three slots: A on 146.520, B on 443.475, C on 118.950 (the look review's sample), all VFO. The settings
@@ -739,11 +758,12 @@ impl App {
             rx_mask: 0,
             scan_mask: 0,
             update_told: false,
-            last_hit: [0; SLOTS],
+            last_hit: [NO_STOP; SLOTS],
+            hit_no: [0; SLOTS],
             range_feed: None,
             range_scan: None,
             relay_mask: 0,
-            scan_hit: [0; SLOTS],
+            scan_hit: [NO_STOP; SLOTS],
             heard: [0; SLOTS],
             last_rx: (0xFF, 0, 0, i16::MIN),
             monitor: 0,
@@ -751,7 +771,7 @@ impl App {
             mute: ((set.aprs_mode && set.aprs_mute) as u8) << aprs::APRS_SLOT, // APRS-15.2: muted at power on in APRS mode
             off: 0,
             star_at: 0,
-            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0 },
+            out: Outbox { q: ferrite_core::cmdq::CmdRing::new(), sync: 0, cur: NO_SLOT, step: 0, watch: 0, started: 0, started_at: 0 },
             write: None,
             write_sent: false,
             text: Buf::new(),
@@ -904,6 +924,17 @@ impl App {
         if self.out.sync & 1 << slot == 0 {
             return;
         }
+        // room for all of it and the key-up after it: a running scan's list, 20 commands and more, goes again later. The full
+        // queue dropped the slot's settings, the first its frequency (MODE-6)
+        let (lists, starts) = self.out.q.scans();
+        let again = lists & !starts;
+        if again != 0 {
+            self.out.q.drop_scans(again);
+            for s in (0..3).filter(|s| again & 1 << s != 0) {
+                chanscan::skips_again(self, s);
+            }
+            self.radio.refresh |= again;
+        }
         for step in 0..=slot::params(&DEFAULT_CFG).len() as u8 + 3 {
             let c = self.slot_step(slot, step);
             self.out.push(c);
@@ -1006,7 +1037,8 @@ impl App {
             if s.ch.is_some_and(|o| o.num == c.num) {
                 let moved = s.ch.is_some_and(|o| o.rx != c.rx || o.cfg != c.cfg);
                 (s.ch, s.zone) = (Some(c), c.zone);
-                if moved && s.on_channel() {
+                // a scan started there goes on (SCAN-25): the slot is sent as the scan ends
+                if moved && s.on_channel() && self.scan_mask & 1 << i == 0 {
                     self.send_slot(i as u8);
                 }
             }
@@ -1041,8 +1073,11 @@ impl App {
         for s in 0..SLOTS {
             if self.slots[s].ch.is_some_and(|c| c.num == num) {
                 let sl = &mut self.slots[s];
+                let was = sl.on_channel();
                 (sl.ch, sl.vfo_mode) = (None, true);
-                self.send_slot(s as u8);
+                if was {
+                    self.send_slot(s as u8);
+                }
             }
         }
         if self.set.home_ch == Some(num) {
@@ -1088,59 +1123,126 @@ impl App {
         if k == ferrite_core::keys::PTT_B && self.set.ptt_b != settings::PTT_B_BURST { 1 } else { self.active }
     }
 
-    fn scan_ptt(&mut self, slot: u8, store: &impl ChannelStore) {
-        if self.scan_mask & 1 << slot == 0 {
+    pub(crate) fn scan_ptt(&mut self, slot: u8, store: &impl ChannelStore) {
+        // one only being sent to the Radio task ends too: it started during the transmission
+        let coming = self.range_feed.is_some_and(|f| f.0 == slot) || self.radio.feed.is_some_and(|f| f.slot == slot && f.full);
+        if self.scan_mask & 1 << slot == 0 && !coming {
             return;
         }
-        self.out.push(RadioCmd::Scan { slot, on: false });
+        self.radio.feed = self.radio.feed.filter(|f| f.slot != slot);
+        self.scan_off(slot);
         self.scan_mask &= !(1 << slot);
-        let f = core::mem::take(&mut self.scan_hit[slot as usize]);
-        self.scan_move(slot, f, store);
+        let h = core::mem::take(&mut self.scan_hit[slot as usize]);
+        if h.f == 0 {
+            self.rx_mask &= !(1 << slot); // a step passed isn't the channel keyed: no busy lockout on it (TX-21)
+        }
+        self.scan_move(slot, h, store);
         self.send_slot(slot); // SCAN-6 (ferrite#213): the receiver back from the scan's last step
+        self.sync_now(slot); // before the key-up: it went out with the tone, power and bandwidth of where the scan began
     }
 
-    /// SCAN-6: SIDE2 stops a scan; with Return to "Last hit" (0 1 6 4) the slot moves to the scan's last hit,
+    /// Tells the Radio task to end a slot's scan, as asked for (so its end isn't news).
+    pub(crate) fn scan_off(&mut self, slot: u8) {
+        self.out.q.drop_scans(1 << slot); // what still waits for it
+        self.out.push(RadioCmd::Scan { slot, on: false });
+        self.radio.scan_stopping |= 1 << slot;
+        self.range_forget(slot);
+    }
+
+    /// No range preset scans on `slot` now, nor is one about to (SCAN-27): a later scan's skips aren't its (SCAN-17).
+    pub(crate) fn range_forget(&mut self, slot: u8) {
+        self.range_feed = self.range_feed.filter(|f| f.0 != slot);
+        self.range_scan = self.range_scan.filter(|r| r.0 != slot);
+    }
+
+    /// The range preset `slot`'s scan is of, by its range: another deleted meanwhile moved it in the list. None for any
+    /// other scan, or once the preset is gone or its range changed.
+    pub(crate) fn preset_scanned(&self, slot: u8, store: &impl ChannelStore) -> Option<u8> {
+        let (_, i, lo, hi) = self.range_scan.filter(|r| r.0 == slot)?;
+        let d = store.data();
+        core::iter::once(i).chain(0..d.presets()).find(|&i| d.preset(i).is_some_and(|p| (p.start, p.end) == (lo, hi)))
+    }
+
+    /// What a key-up on `slot` transmits on, its scan ended by it (SCAN-19): the hit it is stopped on, else the slot's own.
+    fn keyed_freq(&self, slot: u8, store: &impl ChannelStore) -> Freq10 {
+        let h = self.scan_hit[slot as usize % SLOTS];
+        if self.scan_mask & 1 << slot != 0 && h.f != 0 {
+            let s = &self.slots[slot as usize % SLOTS];
+            if !s.on_channel() {
+                return SlotCfg { reverse: false, ..s.cfg }.tx_of(h.f);
+            }
+            if let Some(c) = h.ch.checked_sub(1).and_then(|n| store.get(n)) {
+                return c.cfg.tx_of(c.rx);
+            }
+        }
+        screens::transmit::tx_freq(self, slot)
+    }
+
+    /// SCAN-6: SIDE2 stops a scan; with Return to "Last hit" (0 1 7 4) the slot moves to the scan's last hit,
     /// as a PTT on a hit does (SCAN-19); else it stays where the scan started. Either way the slot is sent again:
     /// the Radio task's receiver is still on the scan's last step, which the slot doesn't show (ferrite#213).
     pub(crate) fn stop_scan(&mut self, slot: u8, store: &impl ChannelStore) {
-        self.out.push(RadioCmd::Scan { slot, on: false });
-        self.range_feed = self.range_feed.filter(|f| f.0 != slot); // SCAN-27: a preset scan not started yet
-        self.range_scan = self.range_scan.filter(|r| r.0 != slot); // SCAN-17: its skips go to no preset now
-        let f = core::mem::take(&mut self.last_hit[slot as usize % SLOTS]);
+        self.scan_off(slot);
+        let h = core::mem::take(&mut self.last_hit[slot as usize % SLOTS]);
         if self.set.scan_return_hit {
-            self.scan_move(slot, f, store);
+            self.scan_move(slot, h, store);
         }
         self.send_slot(slot);
     }
 
-    /// The slot to a scan's hit `f` (none: 0): its channel on a channel scan, else its VFO.
-    fn scan_move(&mut self, slot: u8, f: Freq10, store: &impl ChannelStore) {
+    /// The slot to where a scan stopped: that channel on a channel scan (the channel itself, not the first one on its
+    /// frequency: a PTT there transmitted with another channel's tone), else its VFO there.
+    pub(crate) fn scan_move(&mut self, slot: u8, h: ScanStop, store: &impl ChannelStore) {
         let s = self.slots[slot as usize];
-        if f == 0 || s.on_channel() && s.ch.is_some_and(|c| c.rx == f) {
+        if h.f == 0 {
             return;
         }
         if s.on_channel() {
-            if let Some((z, pos)) = self.scan_chan(slot, f, store) {
-                self.set_channel(slot, z, pos, store);
+            if s.ch.is_none_or(|c| c.num + 1 != h.ch) || s.cfg().reverse {
+                if let Some((z, pos)) = self.scan_chan(slot, h.ch, store) {
+                    self.set_channel(slot, z, pos, store);
+                }
             }
             return;
         }
-        let from = core::mem::replace(&mut self.slots[slot as usize].vfo, f);
+        self.slots[slot as usize].cfg.reverse = false; // the call was heard on `h.f`: reversed, the receiver went a shift away
+        let from = core::mem::replace(&mut self.slots[slot as usize].vfo, h.f);
         self.hf_starts_low(slot, from); // TX-36
         self.send_slot(slot);
     }
 
-    /// A channel scan's channel on `f` as (zone, position): the slot's zone first, then the zones added to the
-    /// scan (SCAN-3).
-    pub(crate) fn scan_chan(&self, slot: u8, f: Freq10, store: &impl ChannelStore) -> Option<(ZoneId, u16)> {
-        let s = self.slots[slot as usize % SLOTS];
-        let zones = core::iter::once(s.zone).chain((0..10 as ZoneId).filter(|z| self.radio.zones & 1 << z != 0));
-        for z in zones {
-            if let Some(pos) = (0..self.zlen(store, z)).find(|&i| self.zat(store, z, i).is_some_and(|c| c.rx == f)) {
+    /// The channel a scan stopped on ([`ScanStop::ch`]) as (zone, position): in the slot's own zone when it is Local
+    /// (CHAN-34), else in the channel's.
+    pub(crate) fn scan_chan(&self, slot: u8, ch: u16, store: &impl ChannelStore) -> Option<(ZoneId, u16)> {
+        let num = ch.checked_sub(1)?;
+        let z = self.slots[slot as usize % SLOTS].zone;
+        if z == local::LOCAL {
+            if let Some(pos) = (0..self.zlen(store, z)).find(|&i| self.zat(store, z, i).is_some_and(|c| c.num == num)) {
                 return Some((z, pos));
             }
         }
-        None
+        store.by_num(num).map(|(c, pos)| (c.zone, pos))
+    }
+
+    /// Where a slot's scan is stopped, the channel by number: found once a stop (`was`: the last tick's).
+    fn scan_stop(&self, slot: u8, lv: &ferrite_core::msg::SlotLive, was: ScanStop, store: &impl ChannelStore) -> ScanStop {
+        // the hit's own frequency: a priority look from a call held shows the look's meanwhile (SCAN-12)
+        let mut h = ScanStop { f: if lv.last_hit != 0 { lv.last_hit } else { lv.freq }, at: lv.hit_chan, ch: 0 };
+        if (was.f, was.at) == (h.f, h.at) {
+            return was;
+        }
+        if let Some(p) = h.at.checked_sub(1).filter(|_| self.slots[slot as usize].on_channel()) {
+            let on = |c: &chan::Channel| c.rx == h.f || c.cfg.tx_of(c.rx) == h.f;
+            // a list sent again as it stopped has another channel there
+            let c = chanscan::at(self, slot, p, store).filter(on);
+            h.ch = c.or_else(|| (0..chanscan::len(self, slot, store) + 2).filter_map(|p| chanscan::at(self, slot, p, store)).find(on)).map_or(0, |c| c.num + 1);
+        }
+        h
+    }
+
+    /// Whether the list has the hit's channel at the place it was made, still a stop (a # just before set its Skip flag).
+    fn hit_there(&self, slot: u8, h: ScanStop, store: &impl ChannelStore) -> bool {
+        h.at.checked_sub(1).is_some_and(|p| chanscan::at(self, slot, p, store).is_some_and(|c| c.num + 1 == h.ch && !(c.skip() && p < chanscan::len(self, slot, store))))
     }
 
     /// Put a slot on a channel (setup, or the simulator's sample): channel mode at that zone position.
@@ -1752,14 +1854,33 @@ impl App {
         let mut rx = 0;
         let mut scan = 0;
         let mut relay = 0;
+        let mut fresh = 0;
+        if self.out.started_at == 0 {
+            self.out.started_at = now.max(1);
+        }
         for (i, s) in live.slots.iter().enumerate() {
             rx |= (s.squelch_open as u8) << i;
             scan |= (s.scanning as u8) << i;
+            if self.out.started & 1 << i != 0 {
+                // SCAN-28: with Resume "Stop" one may start and end between two passes (not an old report: half a second)
+                let over = s.held && s.freq != self.slots[i].freq() && after(now, self.out.started_at.wrapping_add(500));
+                if s.scanning || over {
+                    self.out.started &= !(1 << i);
+                    self.scan_mask |= (over as u8) << i;
+                }
+            }
             relay |= (s.relay as u8) << i;
             self.heard[i] = s.heard_tone;
-            self.scan_hit[i] = if s.scanning && s.held { s.freq } else { 0 };
-            if self.scan_hit[i] != 0 {
+            let was = self.scan_hit[i];
+            self.scan_hit[i] = if s.scanning && s.held && self.radio.scan_stopping & 1 << i == 0 { self.scan_stop(i as u8, s, was, store) } else { NO_STOP };
+            if self.scan_hit[i].f != 0 {
+                let new = core::mem::replace(&mut self.hit_no[i], s.hits) != s.hits || self.scan_hit[i] != was; // (the same channel again, too)
+                if new && self.scan_hit[i].at != 0 && self.slots[i].on_channel() && !self.hit_there(i as u8, self.scan_hit[i], store) {
+                    chanscan::skips_again(self, i as u8); // the list went again just as it stopped: its place in this one
+                    chanscan::again(self, i as u8);
+                }
                 self.last_hit[i] = self.scan_hit[i]; // SCAN-6
+                fresh |= ((self.scan_hit[i] != was) as u8) << i;
             }
         }
         // PWR-24.8: the active slot's last reception, for Low Power Mode's home.
@@ -1793,8 +1914,9 @@ impl App {
         for i in 0..SLOTS as u8 {
             let lv = live.slots[i as usize];
             if self.scan_mask & 1 << i != 0 && !lv.scanning && lv.held && lv.freq != 0 {
-                self.last_hit[i as usize] = lv.freq;
-                self.scan_move(i, lv.freq, store);
+                let h = self.scan_stop(i, &lv, NO_STOP, store);
+                self.last_hit[i as usize] = h;
+                self.scan_move(i, h, store);
                 if self.slots[i as usize].freq() != lv.freq {
                     self.send_slot(i);
                 }
@@ -1803,6 +1925,8 @@ impl App {
         if relay != 0 && self.relay_mask == 0 {
             self.show_toast(b"Watch off", b"HF needs the relay", false); // WATCH-11.2
         }
+        crate::screens::scan::hits_tick(self, live, fresh); // SCAN-23, before the mask moves on
+        crate::screens::scan::ends_tick(self, live, scan);
         (self.rx_mask, self.scan_mask, self.relay_mask) = (rx, scan, relay);
         if let Some(t) = self.toast.filter(|t| after(now, t.until)) {
             self.toast = None;
@@ -2207,7 +2331,21 @@ impl App {
         if self.low_power() {
             return 0; // PWR-24.4: the active slot alone
         }
+        if self.radio.dual_pause.is_some_and(|p| p.0 == self.active) {
+            return 1 << self.active & !self.off; // SCAN-30.5: both receivers are the scan's
+        }
         ([0, 0b011, 0b111][self.watch as usize % 3] | (self.aprs_c() as u8) << aprs::APRS_SLOT) & !self.off // WATCH-2.1
+    }
+
+    /// SCAN-30.5: a dual scan pauses the watch, or gives it back. True when that changed what is listened to.
+    pub(crate) fn dual_pause(&mut self, p: Option<(u8, u32)>) -> bool {
+        let old = self.watch_mask();
+        self.radio.dual_pause = p;
+        let new = self.watch_mask();
+        if new != old {
+            self.out.push(RadioCmd::Watch(new));
+        }
+        new | 1 << self.active != old | 1 << self.active
     }
 
     /// HOME-15.1: slot `s` is turned off.
@@ -2271,10 +2409,11 @@ impl App {
         self.show_toast(t.as_bytes(), b"* turns it back on", false);
     }
 
-    /// The radio-wide settings the Radio task keeps: scan inputs (0 1 6 3, SCAN-22) and the subtone level
+    /// The radio-wide settings the Radio task keeps: scan inputs (0 1 7 3, SCAN-22), dual scan (0 1 6, SCAN-30) and the subtone level
     /// (0 8 8 1, TONE-16).
     pub(crate) fn send_radio_settings(&mut self) {
         self.out.push(RadioCmd::ScanTx(self.set.scan_tx));
+        self.out.push(RadioCmd::DualScan(self.set.dual_scan));
         self.out.push(RadioCmd::ToneLevel(self.set.tone_level));
         self.out.push(RadioCmd::BeepVol(self.set.beep_vol.clamp(1, 4)));
         self.out.push(self.set.mic_gains());
@@ -2727,7 +2866,7 @@ impl App {
         let voice = live.tx.voice && self.set.vox && !self.aprs_slot(self.active) && (screen_ok || self.vox_on);
         // TX-35 (TX audit F11): VOX is automatic, so never on an emergency frequency: a toast, not the prompt.
         // APRS-21.3: nor on the APRS frequency while C is the APRS slot (data only).
-        let emergency = ferrite_core::txplan::emergency(screens::transmit::tx_freq(self, self.active));
+        let emergency = ferrite_core::txplan::emergency(self.keyed_freq(self.active, store));
         if voice && !self.vox_on && self.radio.keyed.is_none() && (emergency || self.aprs_voice_gate(self.active)) {
             if self.vox_bits & VOX_REFUSED == 0 {
                 self.vox_bits |= VOX_REFUSED;

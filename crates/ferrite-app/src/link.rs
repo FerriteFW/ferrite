@@ -818,15 +818,30 @@ impl Session {
         let flag = o.n;
         o.put(&[0]);
         let mut l = Line::new();
+        if let Run::List(list @ (List::Ui | List::UiTexts), first) = self.run {
+            // LINK-19.5: the lines from `first` that fit, from one description of the screen: a line at a time described it
+            // all again for each, and the Zones page on a full radio took long enough for the watchdog
+            let (mut i, mut next, start) = (0, None, o.n);
+            crate::uistate::each_line(app, st, dev, live, list == List::UiTexts, &mut l, &mut |x| {
+                if i >= first && next.is_none() {
+                    let room = MAX_PAYLOAD - o.n;
+                    if x.len() + 1 > room && o.n > start {
+                        next = Some(i);
+                    } else {
+                        o.put(&x[..x.len().min(room - 1)]); // a line longer than any answer is cut
+                        o.put(b"\n");
+                    }
+                }
+                i += 1;
+            });
+            o.a[flag] = next.is_some() as u8;
+            self.run = next.map_or(Run::Off, |i| Run::List(list, i));
+            return;
+        }
         loop {
             let was = self.run;
             let got = match &mut self.run {
                 Run::Off => false,
-                Run::List(List::UiTexts, i) => {
-                    let g = crate::uistate::line_all(app, st, dev, live, true, *i, &mut l); // LINK-19.5
-                    *i += 1;
-                    g
-                }
                 Run::List(list, i) => {
                     let g = cmd::list_line(app, st, dev, live, *list, *i, &mut l);
                     *i += 1;

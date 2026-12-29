@@ -100,6 +100,7 @@ mod acars;
 mod sat;
 mod beep;
 mod counter;
+mod mate;
 mod scope;
 mod hw;
 #[cfg(feature = "tx")]
@@ -246,6 +247,8 @@ struct Radio {
     sq_key: [Option<(u8, Freq10)>; 2],
     /// SQL-18.5: when each chip's squelch was last read (ms), so a reading counts for its own time.
     sq_at: [u32; 2],
+    /// SCAN-29: when each chip was last tuned, or the receive path last moved (ms).
+    tuned_at: [u32; 2],
     /// SQL-18.7: stock's debounce over each chip's own squelch bit (the default, 0 9 5 Chip).
     chip_sq: [ferrite_core::softsq::ChipSq; 2],
     /// SQL-22: each chip's quick mute when a strong carrier drops, and whether it mutes now.
@@ -313,6 +316,9 @@ struct Radio {
     /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
     /// stops with theirs; put back when the scan ends, unless it ended on a hit.
     scan_own: scan::ScanOwn,
+    /// SCAN-30: dual scan's other chip, and how its stop receives (narrow, AM, tone).
+    mate: mate::Mate,
+    mate_look: scan::Rx,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -908,6 +914,12 @@ impl Radio {
         let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
             let period = if self.busy() { TICK_MS } else { POLL_MS };
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
+            // SCAN-29.1, WATCH-17.7: a scan's stop or a watch's slot just tuned is read the moment it has settled
+            let look = |s: u8| self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.watch_set & !(1 << s) != 0 && self.aprs_slots & 1 << s == 0;
+            let stop = self.hop.chip().filter(|&n| self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS && look(s)));
+            let period = scan::step_period(period, started as u32, ticked as u32, stop.map(|n| self.tuned_at[n as usize]));
+            // SCAN-30: whichever of a dual scan's chips settles first
+            let period = self.mate_settles().map_or(period, |t| period.min(scan::step_period(period, started as u32, ticked as u32, Some(t))));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
@@ -1002,6 +1014,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             swap: 0,
             sq_key: [None; 2],
             sq_at: [0; 2],
+            tuned_at: [0; 2],
             chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
             tail_mute: [(ferrite_core::softsq::TailMute::DEFAULT, false); 2],
             tail_chip: None,
@@ -1035,6 +1048,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
             chans: scan::ChanScans::new(),
             scan_own: scan::ScanOwn::new(),
+            mate: mate::Mate::new(),
+            mate_look: (false, false, 0),
             tuned: [None; 2],
             maybe_awake: 0,
             settle: Settle::DEFAULT,

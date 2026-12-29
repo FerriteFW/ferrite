@@ -858,6 +858,7 @@ impl App {
             self.out.push(RadioCmd::Scan { slot: APRS_SLOT, on: false }); // C stops scanning to listen to APRS
         }
         self.send_slot(APRS_SLOT);
+        self.radio.refresh |= self.scan_mask; // SCAN-30.5: C free again, a dual scan can have both receivers
         self.out.push(RadioCmd::Watch(self.watch_mask()));
         self.send_aprs_slot();
     }

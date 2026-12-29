@@ -442,10 +442,10 @@ impl View for Home {
                     }
                 } else if app.watched_rx() {
                     // HOME-10, WATCH-6
-                    let pause = app.set.pause_s(); // 0 1 6 1
+                    let pause = app.set.pause_s(); // 0 1 7 1
                     app.paused_until = Some(app.now.wrapping_add(pause as u32 * 1000));
                     app.out.push(RadioCmd::PauseWatch(pause));
-                    // WATCH-6: the time 0 1 6 1 set, not always a minute
+                    // WATCH-6: the time 0 1 7 1 set, not always a minute
                     let mut t = Buf::<12>::from(b"for ");
                     t.push(app.set.pause_name().as_bytes());
                     app.show_toast(b"Watch paused", t.as_bytes(), false);
@@ -469,7 +469,7 @@ impl View for Home {
             (Key::Side(2), LongUp) => app.open(Dest::Counter),
             (Key::Side(1), Short | Long) => app.monitor_key(e.press), // SQL-9
             // KEY-18, SCAN-11: on a scanning slot \* skips the hit, as on the scan screen; otherwise quick mute.
-            (Key::Star, Short) if app.scan_mask & 1 << app.active != 0 => super::scan::skip(app, app.active),
+            (Key::Star, Short) if app.scan_mask & 1 << app.active != 0 => super::scan::skip(app, app.active, store),
             (Key::Star, Short) => quick_mute(app), // HOME-15
             // HOME-17: hold \* is the quick menu (reverse is its PTT A); not while the active slot scans (KEY-18)
             (Key::Star, Long) if app.scan_mask & 1 << app.active != 0 => {}

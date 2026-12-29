@@ -962,6 +962,7 @@ impl App {
                 self.beacon_mode_text(&mut b);
                 self.show_toast(b"Tracker on", b.as_bytes(), false);
             }
+            3 if self.set.kiss_waits_bt() => self.kiss_waits_toast(),
             3 => self.show_toast(b"KISS on", crate::settings::KISS_VIA[(port as usize).saturating_sub(1) % 2].as_bytes(), false),
             0 if was == 4 => self.toast_t(b"Pager off", txt!("slot C restored")),
             4 => {
@@ -982,6 +983,11 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// KISS-6.3 (ferrite#885): KISS is on Bluetooth with Bluetooth off, so it waits; the toast says what to do.
+    fn kiss_waits_toast(&mut self) {
+        self.show_toast(b"KISS", b"Bluetooth is off: 0 9 2 1", false);
     }
 
     /// 0 4 2 2, Decode (DEC-20): Pager on, remembering the APRS mode it replaces; off puts that back.
@@ -1183,6 +1189,8 @@ impl App {
                     }
                     self.show_toast(b"Slot C held by", b.as_bytes(), false)
                 }
+                // KISS-6.3: Bluetooth went off (or 0 5 8 moved KISS to it while off): KISS stopped, and why
+                None if self.set.kiss_waits_bt() => self.kiss_waits_toast(),
                 None => self.toast_t(b"Slot C", txt!("restored")),
             }
         }

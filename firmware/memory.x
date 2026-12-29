@@ -156,6 +156,8 @@ SECTIONS
     /* The SPI parts (decision 335): checked once at power-on, read when a screen or the terminal draws; and the SSB
      * patch streamed by the Radio task, once per switch to a sideband (HF-19). */
     *(.text.*12ferrite_core4part*);
+    /* The boot picture (BOOT-20): checked once at power-on. */
+    *(.text.*12ferrite_core7bootpic*);
     *(.text.*7ferrite5store9part_read*);
     /* SAFE-8.6: the store's work, run by the main loop between polls of the thread executor (the store's code
      * inlined into it), and the UI task's requests for it. */

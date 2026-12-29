@@ -197,6 +197,8 @@ macro_rules! settings_fields {
             permit_vol, rx_gate,
             // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
             msg_card,
+            // 0.9.20's (BOOT-20.3's 0 7 3 4)
+            picture_time,
             // 0.9.20's (SCAN-30's 0 1 6): new bytes go after it
             dual_scan,
         } }
@@ -440,9 +442,10 @@ pub(crate) const BYTES_0915: usize = 2;
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
 
-/// 0.9.20's byte: 0 1 6's Dual scan (SCAN-30), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
+/// 0.9.20's bytes: 0 7 3 4's Picture time (BOOT-20.3), then 0 1 6's Dual scan (SCAN-30), the last (counted in
+/// [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
-pub(crate) const BYTES_0920: usize = 1;
+pub(crate) const BYTES_0920: usize = 2;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -728,7 +731,7 @@ mod tests {
     /// 5's Local zone (CHAN-34), the satellite list's minimum elevation (SAT-22) and 0 5 9 8's decode log
     /// (APRS-56), a byte each; then 0 9 5's squelch again at the end (SQL-18.3, SQL-18.7: the old byte is ignored);
     /// then 0 5 3's Tracker and 0 5 8's KISS port (APRS-29.2, KISS-6.1), 0.9.6's mark (VOX-15.1), 0 4 2 5's speed
-    /// (DEC-23), the ACARS frequency (ACARS-3) and the tool to reopen (BOOT-19); then 0 7 1 2's colour (DISP-18.2); then 0 7 3 4's airband
+    /// (DEC-23), the ACARS frequency (ACARS-3) and the tool to reopen (BOOT-19); then 0 7 1 2's colour (DISP-18.2); then 0 7 3 5's airband
     /// display (VFO-18.3); then the e-mail's characters 21 to 40 (SETUP-11, ferrite#378); then 0 7 5 7's talk
     /// permit (TONE-21); then PTT B, Dim and the audio filters (KEY-7.7, DISP-15.8, SND-15), last.
     const AFTER_SPARE: usize = 28 + EMAIL_MORE + PERMIT_BYTES + KEYS_DIM_AF_BYTES;
@@ -736,7 +739,7 @@ mod tests {
     /// The bytes of the e-mail's rest at the record's end (SETUP-11, ferrite#378).
     const EMAIL_MORE: usize = 20;
 
-    /// SETUP-11, ferrite#378: a record from before the e-mail's rest (it ends at 0 7 3 4's byte) loads the owner
+    /// SETUP-11, ferrite#378: a record from before the e-mail's rest (it ends at 0 7 3 5's byte) loads the owner
     /// card's name, phone and e-mail unchanged, a 20-character e-mail too; a 40-character e-mail round-trips, its
     /// first 20 where the e-mail always was.
     #[test]
@@ -835,7 +838,7 @@ mod tests {
         }
     }
 
-    /// VFO-18.3: 0 7 3 4's airband display is saved, and a record from before it (0.9.10's) loads the ICAO
+    /// VFO-18.3: 0 7 3 5's airband display is saved, and a record from before it (0.9.10's) loads the ICAO
     /// channel names, as before, with every other setting as saved.
     /// SCOPE-6 (decision 533): the waterfall is on for a new radio, but it has its own byte in the record, so a
     /// radio that saved it off still loads it off, and on stays on.
@@ -859,9 +862,28 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert!(b.air_freq, "saved and loaded");
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 1 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // before 0 7 3 4's byte
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 1 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // before 0 7 3 5's byte
         assert!(!old.air_freq, "an older record shows the channel names");
         assert_eq!(old.theme_color, 2, "the settings before it load as saved");
+    }
+
+    /// BOOT-20.3: Boot screen's third value and Picture time are saved. A record from before 0.9.20 loads as it was:
+    /// its boot screen byte was the owner card's bool, and Picture time is 2.5 s.
+    #[test]
+    fn boot_20_3_the_picture_settings_round_trip_and_an_older_record_loads() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings { boot_card: 2, picture_time: 2, msg_card: false, ..Settings::DEFAULT }.save(&mut v);
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&v.0));
+        assert_eq!((b.boot_card, b.picture_time), (2, 2), "saved and loaded");
+        for card in [0, 1] {
+            let mut v = Vec2(std::vec::Vec::new());
+            Settings { boot_card: card, picture_time: 2, msg_card: false, ..Settings::DEFAULT }.save(&mut v);
+            let mut old = Settings::DEFAULT;
+            old.load(&mut SliceSource(&v.0[..v.0.len() - BYTES_0920]));
+            assert_eq!((old.boot_card, old.picture_time), (card, 0), "Logo or Owner card as saved, 2.5 s");
+            assert!(!old.msg_card, "the settings before it load as saved");
+        }
     }
 
     /// DISP-18.2: 0 7 1 2's colour is saved, a record from before it loads Phosphor, and a damaged one loads as

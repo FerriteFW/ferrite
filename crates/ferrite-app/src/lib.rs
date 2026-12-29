@@ -55,6 +55,7 @@ pub mod lpm;
 pub mod link;
 pub mod pager;
 pub mod persist;
+mod picture;
 pub mod ports;
 pub mod radio_data;
 pub mod remote;
@@ -366,6 +367,11 @@ pub struct App {
     /// HOME-17 (safety): PTT A (bit 0) and PTT B (bit 1) went down while the quick menu was up: dead until let go,
     /// whether or not the menu is still up ([`screens::qmenu::ptt_bit`]).
     pub(crate) ptt_block: u8,
+    /// BOOT-20: the owner's picture over the power-on screen (`picture`).
+    pub(crate) picture: picture::Up,
+    /// BOOT-20.2: a boot picture is stored, as the store said at the last tick (Console's scratch radio, which has no
+    /// ticks, sets it).
+    pub has_picture: bool,
     /// KEY-7.7: PTT B went down while 0 9 1 4 was Off: its release does nothing either, whatever the setting is by
     /// then.
     pub(crate) ptt_b_off: bool,
@@ -509,7 +515,7 @@ pub struct App {
     last_input: u32,
     /// HOME-13: the last knob step, while home holds its heavier redraws ([`App::knob_busy`]).
     pub(crate) knob_at: Option<u32>,
-    /// 0 7 3 5's Auto: whether the GPS says the car moves ([`drive`]; the RM-08's drive view). Not saved.
+    /// 0 7 3 6's Auto: whether the GPS says the car moves ([`drive`]; the RM-08's drive view). Not saved.
     pub(crate) drive: drive::Drive,
     paused_until: Option<u32>,
     /// The pause is the one after a transmission (WATCH-16): a key press ends it, a signal on the active slot
@@ -646,6 +652,8 @@ impl App {
             ptt_slot: 0,
             qmenu: None,
             ptt_block: 0,
+            picture: picture::Up::No,
+            has_picture: false,
             ptt_b_off: false,
             ptt_b_burst: false,
             day_theme: 0,
@@ -1403,6 +1411,9 @@ impl App {
             self.resume_tool();
         }
         self.pack_notice();
+        if resume && self.set.boot_card == settings::BOOT_PICTURE {
+            self.picture = picture::Up::Due; // BOOT-20: over whatever is up, which runs under it
+        }
     }
 
     /// BOOT-19: opens the tool due at power on, once, over home. One that refuses (Low Power Mode, PWR-24.4)
@@ -1538,6 +1549,9 @@ impl App {
 
     pub fn key_down(&mut self, key: Key, now: u32, store: &impl ChannelStore) {
         self.tick_keys(now, store);
+        if self.picture_key(Some(key), now) {
+            return; // BOOT-20.4: it only took the picture away
+        }
         // KEY-7.7 (ferrite#450): PTT B set Off (0 9 1 4) does nothing: no key-up, no wake, no end to a remote
         // transmission. The quick menu's own PTT B (night red, HOME-17) still works: it never transmits.
         if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == settings::PTT_B_OFF && self.qmenu.is_none() {
@@ -1566,7 +1580,7 @@ impl App {
             self.last_input = now;
             return;
         }
-        // 0 7 3 5: front MENU + EXIT on home hide the RM-08's drive view for a passenger (a constant: not on the RT-950)
+        // 0 7 3 6: front MENU + EXIT on home hide the RM-08's drive view for a passenger (a constant: not on the RT-950)
         if self.drive_combo_down(key, now) {
             self.last_input = now;
             return;
@@ -1689,6 +1703,9 @@ impl App {
     /// Knob: +1 per click clockwise.
     pub fn knob(&mut self, d: i8, now: u32, store: &impl ChannelStore) {
         self.tick_keys(now, store);
+        if self.picture_key(None, now) {
+            return; // BOOT-20.4
+        }
         if self.wake(now) && !self.remote_in {
             return; // a remote knob step (LINK-19) wakes and acts, as a remote key
         }
@@ -1711,9 +1728,11 @@ impl App {
     pub fn tick(&mut self, now: u32, live: &LiveAll, store: &impl ChannelStore) {
         self.radio.refusals_seen = live.tx.refusals; // TX-50
         self.tick_keys(now, store);
-        if core::mem::take(&mut self.pack_notice_due) {
+        if !self.picture_up() && core::mem::take(&mut self.pack_notice_due) {
             self.show_toast(b"No text pack", by_radio!(b"reinstall the .ffw", rm08 = b"reinstall .ffw"), false); // UPD-22
         }
+        self.has_picture = store.data().boot_picture(); // BOOT-20.2
+        self.picture_tick();
         crate::screens::scan::feed_range(self, store); // SCAN-27
         // Decision 333: the store keeps the member lists of the slots' zones (CHAN-36)
         store.slot_zones([self.slots[0].zone, self.slots[1].zone, self.slots[2].zone]);
@@ -1828,7 +1847,7 @@ impl App {
             self.home_or_hf();
         }
         if const { ferrite_ui::panel::W > ferrite_ui::panel::H } {
-            self.drive.step(now, store.data().fix().map(|f| f.speed_kmh)); // 0 7 3 5's Auto (a constant: not on the RT-950)
+            self.drive.step(now, store.data().fix().map(|f| f.speed_kmh)); // 0 7 3 6's Auto (a constant: not on the RT-950)
         }
         self.aprs_tick(store.data());
         self.radio_tick(live);
@@ -2239,12 +2258,17 @@ impl App {
             return false;
         }
         self.beep_refused();
+        self.off_toast(s);
+        true
+    }
+
+    /// HOME-15.4: slot `s` is off, and what turns it on.
+    pub(crate) fn off_toast(&mut self, s: u8) {
         let mut t = Buf::<16>::new();
         t.set(b"Slot ");
         t.push(&[b'A' + s]);
         t.push(b" is off");
         self.show_toast(t.as_bytes(), b"* turns it back on", false);
-        true
     }
 
     /// The radio-wide settings the Radio task keeps: scan inputs (0 1 7 3, SCAN-22), dual scan (0 1 6, SCAN-30) and the subtone level

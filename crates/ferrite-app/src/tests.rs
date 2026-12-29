@@ -211,7 +211,8 @@ fn ram_is_small() {
     // The KISS port's decoder, whose buffer Hybrid mode's outgoing frame is joined in (KISS-6, LINK-83: 336 bytes for the
     // frame's 328): 8, and the APRS task holds none.
     // The boot picture (BOOT-20: the screen under it and its end): 16, 8 of it in what padding there was.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 16 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -1207,6 +1208,7 @@ mod remote_edges;
 mod aprs_text;
 /// Satellite mode's radio commands, alarm and mark (chapter 28a).
 mod sat;
+mod fish_8;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
 /// PTT during an SSTV picture going out (SSTV-5.6, TX-24.2).

@@ -264,6 +264,9 @@ impl App {
     /// The satellite screen's pass, kept current: the selected pass from the list, refreshed from the source
     /// (its rise refined), and the same satellite's next pass once it has set.
     fn sat_follow(&mut self, s: SatScr) {
+        if self.sat.on.is_some_and(|o| !o.held) {
+            return; // the list hasn't its satellite now: its place may be another's
+        }
         let now = self.sat_now().unwrap_or(0);
         let d = self.sat_data();
         let mut best = (0..d.passes()).filter_map(|i| d.pass(i)).find(|p| same(p, s.sat, s.aos));

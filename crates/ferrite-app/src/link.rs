@@ -255,6 +255,8 @@ impl Session {
         self.by = if trusted { crate::remote::BY_CABLE } else { crate::remote::BY_BT };
         self.run = Run::Off;
         self.many = None;
+        self.stream = None; // LINK-29: what the last connection asked for isn't the next one's (its PIN may be needed)
+        self.asm_len = 0;
         self.lz = false; // LINK-51: the shared block goes back
         self.audio = 0; // LINK-13.5: listening ends with the connection
         self.ssb = None; // LINK-73: a patch half sent is begun again
@@ -377,7 +379,9 @@ impl Session {
         if self.session && app.take_link_answer() == Some(LinkAnswer::Cancelled) {
             self.cancelled = true;
         }
-        if self.session && now.wrapping_sub(self.last) >= SESSION_MS {
+        // A record half sent with no write session ends the same way: it kept the other port's writes `busy` (LINK-28)
+        // for good after a client went away in the middle of one.
+        if (self.session || self.asm_len > 0) && now.wrapping_sub(self.last) >= SESSION_MS {
             self.end(app);
         }
         // LINK-20: remote PTT ends with the session that keyed it, and every key it held (LINK-19).
@@ -400,7 +404,9 @@ impl Session {
                 if self.stream.is_some_and(|s| s.ty != msg::UI) {
                     app.link_transfer(now); // DISP-30
                 }
-                self.stream_frame(app, store, dev, live, out);
+                if self.stream_frame(app, store, dev, live, out) < MAX_PAYLOAD / 2 {
+                    return; // it passed over many channels (`BLANK_MAX`): one such a pass, the keys between
+                }
             }
             return;
         }
@@ -511,8 +517,9 @@ impl Session {
     }
 
     /// LINK-50: the stream's next answer, framed `STREAM_MORE` while more follow, `STREAM` for the last.
-    fn stream_frame<S: ChannelStore>(&mut self, app: &mut App, st: &S, dev: &Device, live: &LiveAll, out: &mut dyn Sink) {
-        let Some(mut s) = self.stream.take() else { return };
+    /// Its payload's length.
+    fn stream_frame<S: ChannelStore>(&mut self, app: &mut App, st: &S, dev: &Device, live: &LiveAll, out: &mut dyn Sink) -> usize {
+        let Some(mut s) = self.stream.take() else { return 0 };
         let mut ans = [0u8; MAX_PAYLOAD];
         let mut o = Out { a: &mut ans, n: 1 };
         let (status, more) = match s.ty {
@@ -565,6 +572,7 @@ impl Session {
         Self::frame_out(if more { msg::STREAM_MORE } else { msg::STREAM }, s.seq, &ans[..n], out);
         s.seq = s.seq.wrapping_add(1);
         self.stream = more.then_some(s);
+        n
     }
 
     /// A `WRITE_MANY`'s next record (LINK-41), and its answer once the last is applied or one is refused.
@@ -1919,6 +1927,13 @@ fn used<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
     o.put(&n.to_le_bytes());
     o.put(&first.to_le_bytes());
     let mut byte = 0u8;
+    if w == what::CHANNEL {
+        for i in (first..end).step_by(8) {
+            let left = end - i;
+            o.put(&[st.held8(i) & if left < 8 { (1 << left) - 1 } else { 0xFF }]);
+        }
+        return Status::Ok;
+    }
     for i in first..end {
         let k = i - first;
         if held(st, w, i) {
@@ -1935,8 +1950,12 @@ fn used<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
 /// LINK-39: the most indexes one `USED` answer maps (its bytes after the status and the two counts).
 pub const USED_MAX: u16 = ((MAX_PAYLOAD - 5) * 8) as u16;
 
+/// The most channels with no position a `READ_MANY` answer passes over; the next answer goes on from there.
+const BLANK_MAX: u16 = 256;
+
 /// `READ_MANY` (LINK-40): from `first`, `count` indexes on, each record held as a whole, as many as fit; the
-/// index to go on from first.
+/// index to go on from first. An answer passes over [`BLANK_MAX`] channels with no position at most (4,000 of them were
+/// 12,000 flash reads for one answer, seconds with the keys dead); empty numbers cost little and are all passed over.
 fn read_many<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
     if p.len() < 5 {
         return Status::BadArg;
@@ -1948,8 +1967,18 @@ fn read_many<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
     o.put(&[0, 0]);
     let mut i = first;
     let mut buf = [0u8; MAX_PAYLOAD];
-    while i < end {
-        if held(st, w, i) {
+    let mut blank = 0;
+    let (mut from, mut bits) = (first, 0); // the 8 channel numbers looked at together, and which are held
+    while i < end && blank < BLANK_MAX {
+        let here = if matches!(w, what::CHANNEL | what::POSITION) {
+            if i == first || i - from == 8 {
+                (from, bits) = (i, st.held8(i));
+            }
+            bits >> (i - from) & 1 != 0
+        } else {
+            held(st, w, i)
+        };
+        if here {
             let mut win = Window { b: &mut buf, from: 0, n: 0 };
             if record(st, w, i, &mut win) == Status::Ok {
                 let k = win.n;
@@ -1959,6 +1988,8 @@ fn read_many<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
                 o.put(&i.to_le_bytes());
                 o.put(&[k as u8]);
                 o.put(&buf[..k]);
+            } else {
+                blank += 1;
             }
         }
         i += 1;

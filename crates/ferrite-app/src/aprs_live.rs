@@ -44,6 +44,18 @@ pub fn kiss_frame<'a>(r: &uaprs::kiss::Received<'a>, params: &mut uaprs::kiss::P
     }
 }
 
+/// KISS-4: a heard frame to the client, whole or (false) not at all when its bytes don't fit `room`: KISS has no
+/// checksum, so the client took a frame cut short for a good one, and the next frame's start with it.
+pub fn kiss_out(frame: &[u8], room: usize, out: &mut dyn FnMut(u8)) -> bool {
+    let mut n = 0;
+    uaprs::kiss::encode(0, frame, |_| n += 1);
+    if n > room {
+        return false;
+    }
+    uaprs::kiss::encode(0, frame, out);
+    true
+}
+
 /// KISS-2.1 (decision 516): the shortest TX delay a client's frames go out with, 100 ms (10 ms units; the bottom of
 /// 0 5 9 3's range, APRS-48): with less, the frame starts before most receivers' squelch has opened.
 pub const KISS_TXDELAY_MIN: u8 = 10;

@@ -1236,6 +1236,8 @@ mod props_modes;
 /// A random operator at a scanning radio, the App and the real scan engines together (chapter 14).
 mod scan_op_d;
 
+mod max_c;
+
 /// Group D's screens: setup, PIN, key test, link, FM broadcast, HF mode, alert, the menu's groups.
 #[path = "tests_d.rs"]
 mod d;

@@ -241,9 +241,10 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
 }
 
 /// SSTV-5.2: a picture's data transmission on `slot`, any slot (no APRS gate): the automatic transmission's checks
-/// (TX-35), then the plan and the data key-up at `power`. Unkey with [`data_unkey`].
+/// (TX-35), then the plan and the data key-up at `power`. Never on a slot turned off (HOME-15.4). Unkey with
+/// [`data_unkey`].
 pub fn sstv_key(app: &mut App, slot: u8, power: u8) -> bool {
-    if app.remote_tx_refused() || !auto_tx(app, slot, b"SSTV") {
+    if app.remote_tx_refused() || app.off_refuse(slot) || !auto_tx(app, slot, b"SSTV") {
         return false;
     }
     data_begin(app); // TX-24.1: the broadcast stops first

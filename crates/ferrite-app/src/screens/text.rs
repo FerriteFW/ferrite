@@ -433,6 +433,7 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
                 return app.show_toast(b"Fixed position", &super::lists::grid(p), false);
             }
             if store.data().request(crate::data::Op::AddWaypoint(p, Buf::from(t.as_bytes()))) {
+                app.waypoint_on_top();
                 app.show_toast(b"Waypoint added", t.as_bytes(), false);
             } else {
                 app.toast_t(b"Waypoint", txt!("no room"));

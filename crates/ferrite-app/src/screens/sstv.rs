@@ -8,7 +8,6 @@ use crate::chan::ChannelStore;
 use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::sstv::{header, headers, mode_secs, views, SEND_MODES, VIEW_CARD};
-use crate::slot::Item;
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
 use ferrite_core::sstv::{self, LINES, ROW_LEN, SLOTS, TEST_CARD, WIDTH};
@@ -141,6 +140,14 @@ impl Sstv {
         layout::render_tx(app, lcd, st, t)
     }
 
+    /// SSTV-5.5: what a picture goes out on: the active slot's transmit frequency (its offset applied) and the level
+    /// that keys there (TX-9: 1.25 m keys Low whatever is chosen).
+    pub(crate) fn sends_on(app: &App) -> (ferrite_core::freq::Freq10, &'static str) {
+        let f = super::transmit::tx_freq(app, app.active);
+        let p = app.slot(app.active).cfg().power;
+        (f, ["Low", "Mid", "High"][ferrite_core::txcal::band_power(f, p) as usize % 3])
+    }
+
     /// The three lines under the picture: what it is (l1, l2) and the slot listened on or the mode # picked (l3).
     pub fn info(app: &App, st: &impl ChannelStore, send: Option<u8>, l1: &mut Buf<40>, l2: &mut Buf<40>, l3: &mut Buf<40>) {
         let v = app.sstv.view;
@@ -160,7 +167,7 @@ impl Sstv {
             let vis = SEND_MODES[i as usize % SEND_MODES.len()];
             let _ = ufmt::uwrite!(l1, "Send in {}", sstv::mode_name(vis));
             let s = mode_secs(vis);
-            let f = w::freq3(app.tuned_freq(app.active));
+            let f = w::freq3(Self::sends_on(app).0);
             let _ = ufmt::uwrite!(l2, "{}:{} on {}, {}", s / 60, Zero(s % 60, 2), ["A", "B", "C"][app.active as usize % 3], Bytes(f.as_bytes()));
             l3.set(by_radio!(b"OK sends, BACK goes back", rm08 = b"Push or MENU sends, EXIT back"));
             return;

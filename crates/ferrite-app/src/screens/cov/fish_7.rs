@@ -31,7 +31,9 @@ fn a_decoded_same_alert_reads_whole_in_the_log() {
     t.open(Dest::EventLog);
     t.app.render(&mut t.fb, &t.live, &t.dev, &st);
     let s = t.texts_in(&st);
-    assert!(s.contains("Tornado Warning") && s.contains("1 area \u{b7} 1 h 30"), "{s}");
+    // (the 16 px text's row has no room for how long: the detail below has it)
+    let row = if ferrite_ui::fonts::LARGE { "1 area" } else { "1 area \u{b7} 1 h 30" };
+    assert!(s.contains("Tornado Warning") && s.contains(row), "{s}");
     detail(&mut t, &st, 0);
     let s = t.texts_in(&st);
     for want in ["Tornado Warning", "039173", "1 h 30", "18:29 UTC, day 159", "KCLE/NWS"] {

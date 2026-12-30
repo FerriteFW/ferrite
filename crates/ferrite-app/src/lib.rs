@@ -2116,6 +2116,8 @@ impl App {
         }
         let e = match keys::logical(e) {
             keys::Mapped::Key(e) => e,
+            // TX-22: nor does a key that opens a page of its own (hold "—", APRS) leave the Transmit screen
+            keys::Mapped::Open(_) if self.radio.keyed.is_some() => return,
             keys::Mapped::Open(d) => return self.open(d),
             keys::Mapped::Nothing => return,
         };
@@ -2123,9 +2125,16 @@ impl App {
         let home = matches!(self.screen, Screen::Home) && self.qmenu.is_none();
         let e = self.keys.home_exit(e, home, self.now);
         // DTMF-11, TX-22: while it transmits # and MENU are the digits # and A for as long as each is held: not the key
-        // lock or the options. (Hold BACK still goes home, KEY-5.)
-        if self.radio.keyed.is_some() && matches!(self.screen, Screen::Transmit(_)) && matches!(e.key, Key::Hash | Key::Menu) {
-            return;
+        // lock or the options. Hold BACK is a D as long, and leaves neither the Transmit screen nor a satellite's: every
+        // other screen would have to say the radio transmits (ferrite#935). A dialled call has no PTT to let go: hold
+        // BACK ends it (KEY-5).
+        if self.radio.keyed.is_some() {
+            let back = (e.key, e.press) == (Key::Exit, Long);
+            match self.screen {
+                Screen::Transmit(t) if matches!(e.key, Key::Hash | Key::Menu) || back && !t.dial => return,
+                Screen::Sat(_) if back => return,
+                _ => {}
+            }
         }
         if self.screen.modal() {
             return self.screen.key(self, e, store); // the PIN at power on, power off, a link write
@@ -2222,8 +2231,8 @@ impl App {
             self.back = [None; BACK_DEPTH];
             return;
         }
-        // TX-22: PTT up unkeys a transmission left with hold BACK; a dialled one has no PTT to let go, and HF mode's
-        // and a satellite's mode ends with its screen: unkeyed first
+        // TX-22: no key gets here with PTT held (hold BACK stays on the Transmit screen). A dialled call has no PTT to let
+        // go, and HF mode's and a satellite's mode ends with its screen: unkeyed first
         if matches!(self.screen, Screen::Transmit(t) if t.dial) || self.radio.keyed.is_some_and(|s| s as usize >= SLOTS) {
             self.ptt_released();
         }

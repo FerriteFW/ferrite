@@ -120,8 +120,8 @@ pub fn ptt(app: &mut App, slot: u8) {
     key(app, slot);
 }
 
-/// TX-30: unkey at the timeout; PTT must come up before the next transmission. Every tick, whatever screen shows: hold
-/// BACK goes home still keyed, and there nothing ended it but the Radio task's own limit, the screen left saying TX.
+/// TX-30: unkey at the timeout; PTT must come up before the next transmission. Every tick, whatever screen
+/// shows: it doesn't depend on the Transmit screen being up.
 pub(crate) fn timeout(app: &mut App) {
     if app.radio.keyed.is_some() && app.now.wrapping_sub(app.radio.t0) >= app.set.tx_timeout_s() * 1000 {
         app.ptt_released();
@@ -396,7 +396,7 @@ fn radio_stopped(app: &mut App, live: &LiveAll, slot: u8) -> Option<Refusal> {
     Some(r)
 }
 
-/// Every tick: a transmission whose own screen was left (hold BACK goes home with PTT held, TX-22) still ends by the
+/// Every tick: a transmission whose own screen isn't up (no key leaves it, TX-22) still ends by the
 /// Radio task's stop (its timeout: [`timeout`]).
 pub(crate) fn left_tick(app: &mut App, live: &LiveAll) {
     let Some(slot) = app.radio.keyed else { return };
@@ -480,7 +480,7 @@ impl View for Transmit {
         b.set(b"TX");
     }
 
-    /// TX-22: while keyed, no key does anything (hold BACK still goes home, and PTT up unkeys).
+    /// TX-22: while keyed, no key does anything here, and none leaves (`App::on_key`); PTT up unkeys.
     fn key(self, _: &mut App, _: KeyEvent, _: &impl ChannelStore) {}
 
     /// While keyed: SIDE2 sends the tone burst for as long as it is held (TONE-13), and the digits, \* and #

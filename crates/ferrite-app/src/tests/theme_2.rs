@@ -177,23 +177,25 @@ fn hold_back_ends_a_dialled_transmission() {
     assert_eq!((t.app.radio.keyed, t.app.screen()), (None, Screen::Home));
 }
 
-/// DTMF-7, DTMF-11: hold BACK while keyed is a D on air until it is let go: leaving for home with it, its release
-/// never ended the tone, so the D went on over the rest of the transmission with the microphone off.
+/// DTMF-7, DTMF-11: hold BACK while keyed is a D on air for as long as it is held, and only that.
 #[test]
-fn hold_back_while_keyed_ends_its_dtmf() {
+fn hold_back_while_keyed_is_a_long_d() {
     let mut t = radio();
     down(&mut t, Key::Ptt(PTT_A));
     t.cmds();
-    t.hold(Key::Exit);
-    let c = t.cmds();
-    let last = c.iter().rev().find_map(|c| if let RadioCmd::Dtmf { on, .. } = c { Some(*on) } else { None });
-    assert_eq!((last, t.app.screen(), t.app.radio.keyed), (Some(false), Screen::Home, Some(0)), "{c:?}");
+    down(&mut t, Key::Exit);
+    t.wait(1500);
+    let d = |c: &[RadioCmd]| c.iter().filter_map(|c| if let RadioCmd::Dtmf { key, on } = c { Some((*key, *on)) } else { None }).collect::<std::vec::Vec<_>>();
+    assert_eq!(d(&t.cmds()), [(b'D', true)], "on while held");
+    up(&mut t, Key::Exit);
+    assert_eq!(d(&t.cmds()), [(b'D', false)]);
+    assert!(matches!(t.app.screen(), Screen::Transmit(_)) && t.app.radio.keyed == Some(0));
 }
 
-/// HOME-18, TX-22: home after hold BACK, PTT still held: the keyed slot's card says TX with its red border until the
-/// unkey, in every layout (only a data key-up said it, so home looked idle with the red LED on).
+/// HOME-18: no key leaves the Transmit screen (TX-22), but should anything bring home up with PTT held, the keyed slot's
+/// card says TX with its red border until the unkey, in every layout (only a data key-up said it).
 #[test]
-fn home_shows_a_voice_transmission_left_with_hold_back() {
+fn home_shows_a_voice_transmission() {
     let dev = Device { tx_built: true, battery_pct: 80, ..Default::default() };
     let draw = |t: &mut T, fb: &mut FrameBuffer| t.app.render(fb, &t.live, &dev, &store());
     for layout in 0..3 {
@@ -205,7 +207,7 @@ fn home_shows_a_voice_transmission_left_with_hold_back() {
         let idle = red(&fb);
         down(&mut t, Key::Ptt(PTT_A));
         (t.live.tx.keyed, t.live.tx.slot) = (true, 0);
-        t.hold(Key::Exit);
+        t.app.go_home();
         draw(&mut t, &mut fb);
         assert_eq!((t.app.screen(), t.app.radio.keyed), (Screen::Home, Some(0)), "layout {layout}");
         assert_eq!(t.app.state(0, &t.live), ("TX", ferrite_ui::gfx::RED), "layout {layout}");
@@ -218,7 +220,42 @@ fn home_shows_a_voice_transmission_left_with_hold_back() {
     }
 }
 
-/// KEY-5, HF-23: hold BACK while keyed in HF mode leaves the mode: unkeyed before it stops, not a carrier left up on
+/// TX-22.4 (ferrite#935): PTT held is the Transmit screen, whatever else is pressed, tapped or held, or turned: on either
+/// slot and in HF mode, still keyed. Hold BACK went home, and nothing on home or in its menus said the radio transmitted.
+#[test]
+fn nothing_leaves_the_transmit_screen_while_ptt_is_held() {
+    let mut keys = std::vec![
+        Key::Menu, Key::Exit, Key::Up, Key::Down, Key::Left, Key::Right, Key::Slot, Key::VfoMem, Key::Star, Key::Hash,
+        Key::Side(1), Key::Side(2), Key::FrontMenu, Key::FrontExit, Key::Push, Key::Band, Key::Dash, Key::Aprs,
+    ];
+    keys.extend((0..10).map(Key::Digit));
+    for (ptt, hf) in [(PTT_A, false), (PTT_B, false), (PTT_A, true)] {
+        for &k in &keys {
+            for ms in [100, 800, 4000] {
+                let mut t = radio();
+                if hf {
+                    t.open(Dest::HfMode);
+                    t.app.set.hf.freq = ferrite_core::freq::mhz(29) + 60_000;
+                    t.app.set.hf.mode = crate::screens::hf::FM;
+                }
+                down(&mut t, Key::Ptt(ptt));
+                let keyed = t.app.radio.keyed;
+                assert!(keyed.is_some());
+                t.live.tx.keyed = true;
+                t.live.tx.slot = keyed.unwrap();
+                t.press(k, ms);
+                t.knob(1);
+                t.wait(300);
+                let on = matches!(t.app.screen(), Screen::Transmit(_));
+                assert!(on && t.app.radio.keyed == keyed, "{k:?} {ms} ms, hf {hf}: {:?} keyed {:?}", t.app.screen(), t.app.radio.keyed);
+                up(&mut t, Key::Ptt(ptt));
+                assert_eq!(t.app.radio.keyed, None, "{k:?} {ms} ms, hf {hf}: PTT up still unkeys");
+            }
+        }
+    }
+}
+
+/// HF-23: HF mode left while keyed (no key does it, TX-22): unkeyed before it stops, not a carrier left up on
 /// a receiver being switched away.
 #[test]
 fn leaving_hf_mode_keyed_unkeys_first() {
@@ -229,7 +266,7 @@ fn leaving_hf_mode_keyed_unkeys_first() {
     down(&mut t, Key::Ptt(PTT_A));
     assert_eq!(t.app.radio.keyed, Some(3));
     t.cmds();
-    t.hold(Key::Exit);
+    t.app.go_home();
     let c = t.cmds();
     let off = c.iter().position(|c| matches!(c, RadioCmd::Hf { on: false, .. })).expect("HF mode left");
     assert!(c.iter().position(|c| matches!(c, RadioCmd::Transmit { slot: 3, on: false })).is_some_and(|u| u < off), "{c:?}");
@@ -250,12 +287,12 @@ fn a_picture_never_keys_over_a_frame() {
     assert!(t.app.radio.data_keyed);
 }
 
-/// TX-30: a transmission whose screen was left (hold BACK, KEY-5) still ends at the timeout.
+/// TX-30: a transmission ends at the timeout, its own screen up or not.
 #[test]
 fn the_timeout_holds_on_any_screen() {
     let mut t = radio();
     down(&mut t, Key::Ptt(PTT_A));
-    t.hold(Key::Exit);
+    t.app.go_home();
     t.cmds();
     t.wait(t.app.set.tx_timeout_s() * 1000);
     assert!(unkeyed(&t.cmds()));

@@ -96,7 +96,7 @@ impl App {
         };
         if want && !on {
             if self.tx_busy() {
-                return; // after the unkey: going home would close the Transmit screen, and its timeout, still keyed
+                return; // after the unkey: the Transmit screen stays while keyed (TX-22)
             }
             self.lpm_enter();
         } else if !want && on {

@@ -621,9 +621,8 @@ fn a_modes_start_dropped_from_a_full_queue_is_sent_again() {
 }
 
 /// DTMF-11, TX-22, TX-30.3: a DTMF key held while transmitting is that digit for as long as it is held, nothing else.
-/// # held a second (the autopatch's hang-up) locked the keys. BACK (D) held goes home still keyed (KEY-5): the D
-/// tone then went on in place of the voice until the PTT came up, and the time-out never came (only the Radio task's own
-/// limit 5 s later ended it, home still saying TX).
+/// # held a second (the autopatch's hang-up) locked the keys. BACK (D) held went home still
+/// keyed: the D tone went on in place of the voice until the PTT came up, and the time-out never came (ferrite#935).
 #[test]
 fn a_held_digit_while_transmitting_is_only_that_digit() {
     for (k, c) in [(Key::Exit, b'D'), (Key::Hash, b'#'), (Key::Menu, b'A')] {
@@ -637,7 +636,7 @@ fn a_held_digit_while_transmitting_is_only_that_digit() {
         r.up(k);
         let sent: Vec<_> = r.take().into_iter().filter(|c| matches!(c, RadioCmd::Dtmf { .. })).collect();
         assert_eq!(sent, [RadioCmd::Dtmf { key: c, on: true }, RadioCmd::Dtmf { key: c, on: false }], "{k:?}");
-        assert_eq!(matches!(r.app.screen(), Screen::Home), k == Key::Exit, "{k:?} held: {:?}", r.app.screen());
+        assert!(matches!(r.app.screen(), Screen::Transmit(_)), "{k:?} held: {:?}", r.app.screen());
         assert!(!r.app.locked(), "{k:?} held locked the keys");
         r.run(30_000);
         assert_eq!(r.r.keyed, None, "{k:?}: the 30 s time-out");

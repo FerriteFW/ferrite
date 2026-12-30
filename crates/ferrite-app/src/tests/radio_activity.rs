@@ -62,15 +62,12 @@ fn ptt_keys_and_unkeys() {
     assert!(t.cmds().contains(&RadioCmd::Transmit { slot: 0, on: false }));
 }
 
-/// Hold BACK while keyed goes home, and PTT up still unkeys (TX-25).
+/// PTT up unkeys (TX-25) whatever screen is up: no key leaves the Transmit screen (TX-22), so home comes up by itself here.
 #[test]
 fn ptt_up_unkeys_wherever_the_screen_went() {
     let mut t = ready();
     ptt(&mut t, true);
-    let s = store();
-    t.app.key_down(Key::Exit, t.t, &s);
-    t.wait(800);
-    t.app.key_up(Key::Exit, t.t, &s);
+    t.app.go_home();
     assert_eq!(t.app.screen(), Screen::Home);
     t.cmds();
     ptt(&mut t, false);

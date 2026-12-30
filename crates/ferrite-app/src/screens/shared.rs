@@ -885,8 +885,8 @@ impl App {
     /// another slot in the band (BCR-22, BCR-27); "Watch off: relay" while broadcast plays (BCR-15).
     pub(crate) fn state(&self, s: u8, live: &LiveAll) -> (&'static str, u16) {
         let lv = &live.slots[s as usize];
-        // HOME-18: a data key-up (APRS, KISS) has no Transmit screen, and hold BACK leaves a voice one's with PTT still
-        // held (TX-22): the card shows it
+        // HOME-18: a data key-up (APRS, KISS) has no Transmit screen, and a voice one is
+        // never to go unsaid should home come up with PTT held (TX-22): the card shows it
         if live.tx.keyed && live.tx.slot == s {
             return ("TX", RED);
         }

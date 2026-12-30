@@ -146,7 +146,7 @@ fn closed_tool_clears_and_old_record_reads_home() {
     t.open(Dest::Group(3));
     let t = cycle(&mut t);
     assert_eq!(t.app.set.resume_tool, 0, "a menu isn't a tool");
-    // An older firmware's record ends before the tool (and 0 7 3 5's airband display and 0 7 3 6's drive view after it): it loads as home.
+    // An older firmware's record ends before the tool (and 0 7 3 5's airband display after it): it loads as home.
     let mut s = crate::settings::Settings::DEFAULT;
     s.resume_tool = 1;
     let mut v = V(Vec::new());

@@ -45,7 +45,6 @@ pub mod chanscan;
 pub mod chfield;
 pub mod cw;
 pub mod data;
-pub mod drive;
 pub mod frames;
 pub mod gpsdata;
 pub mod keys;
@@ -73,9 +72,6 @@ pub mod words;
 #[cfg(feature = "bt-audio")]
 #[path = "ui/rm08/z_bluetooth.rs"]
 pub mod z_bluetooth;
-#[cfg(feature = "drive-view")]
-#[path = "ui/rm08/z_drive.rs"]
-mod z_drive;
 pub mod term;
 pub mod uistate;
 
@@ -539,8 +535,6 @@ pub struct App {
     last_input: u32,
     /// HOME-13: the last knob step, while home holds its heavier redraws ([`App::knob_busy`]).
     pub(crate) knob_at: Option<u32>,
-    /// 0 7 3 6's Auto: whether the GPS says the car moves ([`drive`]; the RM-08's drive view). Not saved.
-    pub(crate) drive: drive::Drive,
     paused_until: Option<u32>,
     /// The pause is the one after a transmission (WATCH-16): a key press ends it, a signal on the active slot
     /// extends it. The # pause (WATCH-6) is neither.
@@ -753,7 +747,6 @@ impl App {
             pin_wait_at: 0,
             last_input: 0,
             knob_at: None,
-            drive: drive::Drive::DEFAULT,
             paused_until: None,
             tx_pause: false,
             seen: 0,
@@ -1738,11 +1731,6 @@ impl App {
             self.last_input = now;
             return;
         }
-        // 0 7 3 6: front MENU + EXIT on home hide the RM-08's drive view for a passenger (a constant: not on the RT-950)
-        if self.drive_combo_down(key, now) {
-            self.last_input = now;
-            return;
-        }
         // LINK-20: a person's PTT during a remote transmission ends it, and does nothing else until let go.
         if self.local_ptt_down(key, now, store) {
             return;
@@ -2034,9 +2022,6 @@ impl App {
         let timeout = self.screen.timeout().and_then(|t| if t == MENU_TIMEOUT_MS { self.set.menu_timeout_ms() } else { Some(t) });
         if timeout.is_some_and(|t| now.wrapping_sub(self.last_input) >= t) {
             self.home_or_hf();
-        }
-        if const { ferrite_ui::panel::W > ferrite_ui::panel::H } {
-            self.drive.step(now, store.data().fix().map(|f| f.speed_kmh)); // 0 7 3 6's Auto (a constant: not on the RT-950)
         }
         self.aprs_tick(store.data());
         self.radio_tick(live);

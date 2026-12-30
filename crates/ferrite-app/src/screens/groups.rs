@@ -93,20 +93,6 @@ macro_rules! cable_log {
     };
 }
 
-/// MENU 0 7 3 6: the RM-08's drive view's row, with `drive-view` only.
-#[cfg(feature = "drive-view")]
-macro_rules! drive_row {
-    () => {
-        crate::z_drive::row!()
-    };
-}
-#[cfg(not(feature = "drive-view"))]
-macro_rules! drive_row {
-    () => {
-        ""
-    };
-}
-
 /// MENU 0 3 9: the RM-08's Bluetooth group's row in Tools, with its module (`bt-audio`) only.
 #[cfg(feature = "bt-audio")]
 macro_rules! bt_row {
@@ -227,7 +213,7 @@ const G6: Items = items!(
 const G7: Items = items!(
     "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
     "Layout|Watch|", txtc!("What home shows."),
-    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names.", rm08 = "S-meter, power-on message, boot screen, airband 8.33 kHz names, drive view."),
+    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names."),
     "Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."),
     "Sounds|Beep on|", txtc!("Key beep, volume, alert tones."),
     "LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."),
@@ -339,7 +325,6 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Boot screen|Logo|", txtc!("Logo, the owner card, or your picture after the logo."),
         "Picture time|2.5 s|", txtc!("How long your picture shows; any key skips it."),
         "Airband 8.33|ICAO name|", txtc!("8.33 kHz airband as ICAO name 118.010 or frequency 118.008."),
-        ; drive_row!()
     )),
     ((7, 4), items!(
         "Timeout|1 min|", txtc!("Backlight off after this."),
@@ -634,9 +619,6 @@ enum At {
     /// ([`crate::z_bluetooth`]).
     #[cfg(feature = "bt-audio")]
     Bt(u8),
-    /// The RM-08's drive view (0 7 3 6), in a spare byte ([`Settings::drive`]).
-    #[cfg(feature = "drive-view")]
-    Drive,
 }
 
 impl Setting {
@@ -663,8 +645,6 @@ impl Setting {
             At::Bt(2) => crate::z_bluetooth::use_byte(s),
             #[cfg(feature = "bt-audio")]
             At::Bt(_) => crate::z_bluetooth::ptt_byte(s),
-            #[cfg(feature = "drive-view")]
-            At::Drive => s.drive(),
         }
     }
 
@@ -690,8 +670,6 @@ impl Setting {
             At::Bt(2) => crate::z_bluetooth::set_use(s, v),
             #[cfg(feature = "bt-audio")]
             At::Bt(_) => crate::z_bluetooth::set_ptt(s, v),
-            #[cfg(feature = "drive-view")]
-            At::Drive => s.set_drive(v),
         }
     }
 }
@@ -873,7 +851,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -948,8 +926,6 @@ static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([7, 3, 3], boot_card: u8, pick!(BOOT_SCREENS), Nothing),
     field!([7, 3, 4], picture_time: u8, pick!(PICTURE_TIMES), Nothing), // BOOT-20.3
     field!([7, 3, 5], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
-    #[cfg(feature = "drive-view")]
-    Setting { path: [7, 3, 6], kind: Kind::Pick(&DRIVE_VIEWS), at: At::Drive, tell: Tell::Nothing }, // the RM-08's drive view
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),

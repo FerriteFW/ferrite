@@ -537,6 +537,20 @@ fn every_board_has_its_watchdog() {
     assert!(code(&root().join("firmware/src/main.rs")).contains("\n    hal::wdt::start();"), "started whatever the board");
 }
 
+/// SAFE-8.8: the timer watchdog starts clean whatever ran before this image. A timer left running with its interrupt asked for,
+/// then enabled, is a watchdog that "ran out" at once (tried on an RT-950 Pro's TMR5; the stock bootloader leaves TMR2 alone). So: reset
+/// the timer, clear its flag, then the NVIC's pending bit, and only then enable the interrupt.
+#[test]
+fn the_timer_watchdog_starts_clean() {
+    let wdt = code(&root().join("firmware/src/hal/wdt.rs"));
+    let start = wdt.split("pub mod timer").nth(1).expect("mod timer").split("pub fn start()").nth(1).expect("start");
+    let start = &start[..start.find("\n    }").unwrap()];
+    let mut at = 0;
+    for step in ["modify_shared(CRM_APB1RST, 0, CRM_APB1_TMR2)", "modify_shared(CRM_APB1RST, CRM_APB1_TMR2, 0)", "TMR_SWEVT, 1", "TMR_ISTS, 0", "irq::clear(IRQ)", "irq::enable(IRQ, PRIO)"] {
+        at += start[at..].find(step).unwrap_or_else(|| panic!("{step} missing or out of order in {start}")) + step.len();
+    }
+}
+
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its
 /// board, raised only through `board::tx_enable` with a TX select by the Radio task's path machine, and the GPIO
 /// layer's one way up (`Pin::set`) still checks `DRY_LOW` first (empty on both boards now).

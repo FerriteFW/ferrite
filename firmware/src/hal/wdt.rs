@@ -72,11 +72,15 @@ pub mod timer {
 
     pub fn start() {
         modify_shared(CRM_APB1EN, 0, CRM_APB1_TMR2);
-        wr(TMR2 + TMR_CTRL1, 0);
+        // From its reset state, whatever ran before this image left in it (the stock bootloader doesn't use it).
+        modify_shared(CRM_APB1RST, 0, CRM_APB1_TMR2);
+        modify_shared(CRM_APB1RST, CRM_APB1_TMR2, 0);
         wr(TMR2 + TMR_DIV, DIV);
         wr(TMR2 + TMR_PR, PR);
         wr(TMR2 + TMR_SWEVT, 1); // load DIV and PR now
         wr(TMR2 + TMR_ISTS, 0); // the load set the overflow flag
+        // An interrupt it asked for before the reset stays pending in the NVIC, and would be a hang at once.
+        irq::clear(IRQ);
         wr(TMR2 + TMR_IDEN, 1); // overflow
         irq::enable(IRQ, PRIO);
         wr(TMR2 + TMR_CTRL1, 1);

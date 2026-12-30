@@ -21,6 +21,12 @@ pub fn disable(irq: u16) {
     cortex_m::asm::isb();
 }
 
+/// Not pending any more (a request made while the line was disabled is kept until then).
+pub fn clear(irq: u16) {
+    wr(NVIC_ICPR + 4 * (irq as u32 / 32), 1 << (irq % 32));
+    cortex_m::asm::dsb();
+}
+
 /// Every interrupt disabled and none pending (the bootloader may have left some live).
 pub fn disable_all() {
     for i in 0..8 {

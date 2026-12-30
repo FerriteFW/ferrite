@@ -146,6 +146,18 @@ fn ptt_again_after_a_satellite_refusal_keys_the_uplink() {
     assert!(t.cmds().contains(&RadioCmd::Transmit { slot: SAT_SLOT, on: false }));
 }
 
+/// TX-22.4 (ferrite#935): PTT held on a pass stays on the satellite's screen; let go, hold BACK goes home as ever.
+#[test]
+fn hold_back_stays_on_a_keyed_pass() {
+    let mut t = pass(1, 0);
+    press_ptt(&mut t);
+    t.hold(Key::Exit);
+    assert!(matches!(t.app.screen(), Screen::Sat(_)) && t.app.radio.keyed == Some(SAT_SLOT), "{}", t.app.screen().name());
+    let_go(&mut t);
+    t.hold(Key::Exit);
+    assert_eq!((t.app.screen(), t.app.radio.keyed), (Screen::Home, None));
+}
+
 /// SAT-13: PTT on a receive-only transponder (the ISS's SSTV) is refused each time, the pass still open under it.
 #[test]
 fn ptt_on_a_receive_only_satellite_keeps_the_pass() {

@@ -527,6 +527,18 @@ fn ui_folders_are_the_uis() {
     }
 }
 
+/// SAFE-8, SAFE-8.8: the RT-950 Pro runs the independent watchdog; the RM-08 never does: its way into the bootloader is
+/// a jump with no reset, which that watchdog would outlive and cut the update short.
+#[test]
+fn only_the_rt950_runs_the_watchdog() {
+    let of = |f: &str| code(&root().join(BOARD).join(f));
+    assert!(of("rt950.rs").contains("pub const WATCHDOG: bool = true;"));
+    assert!(of("rm08.rs").contains("pub const WATCHDOG: bool = false;"));
+    let main = code(&root().join("firmware/src/main.rs"));
+    assert!(main.contains("if board::WATCHDOG {\n        hal::wdt::start();\n    }"), "started only where the board says");
+    assert_eq!(main.matches("wdt::start()").count(), 1);
+}
+
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its
 /// board, raised only through `board::tx_enable` with a TX select by the Radio task's path machine, and the GPIO
 /// layer's one way up (`Pin::set`) still checks `DRY_LOW` first (empty on both boards now).

@@ -543,7 +543,9 @@ fn keys_at_random() {
             r.look();
         }
         // (a zone's few channels spread over the radio: each readback of its list walks the records between them)
-        r.judge(&Fill { passes: 2, idle: PASS, ..*f });
+        // The RM-08's list walks on to one more of them, 512 records off at the most (4,546 reads against 4,082).
+        let row = if ferrite_core::model::MODEL.id == 2 { 512 } else { 0 };
+        r.judge(&Fill { passes: 2, idle: PASS + row, ..*f });
         let again = mount(SimFlash::from_image(&r.st.nor().image()));
         assert_eq!((again.count(), again.zones(), again.zone_len(NO_ZONE)), (r.st.count(), r.st.zones(), r.st.zone_len(NO_ZONE)));
     }

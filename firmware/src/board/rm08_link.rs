@@ -688,8 +688,8 @@ pub fn usb_off() {
 /// A reset clears the GPIO ports, and with them the power hold (PC15): the RM-08 switches itself off and waits for its
 /// power key. Here the ports keep their state (the hold stays up; the start drives it high again, never low first),
 /// everything else is stopped as [`boot`]'s jump stops it (the USB block off the bus first, so the host sees the radio
-/// go and come back), and the start runs from this image's own vector table. The independent watchdog, when the build
-/// runs it (SAFE-8), keeps counting: the start feeds it as after a power-on.
+/// go and come back), and the start runs from this image's own vector table. No watchdog runs on the RM-08
+/// (SAFE-8.8).
 pub fn restart() -> ! {
     const CRM: u32 = 0x4002_1000;
     const APB2RST: u32 = CRM + 0x0C;
@@ -741,20 +741,13 @@ fn restart_jump() -> ! {
 
 // ---- The stock bootloader ('U') ----
 
-/// The flag that survives the reset and the jump itself, shared with the reader image's RM-08 build.
+/// The jump itself, shared with the reader image's RM-08 build.
 #[path = "rm08_boot.rs"]
 mod boot;
-pub use boot::bootloader_if_asked;
 
-/// 'U' acknowledged: the radio quiet, off the bus, then a reset into [`bootloader_if_asked`]
-/// (`boot::reset_into_bootloader`).
-///
-/// Why through a reset rather than jumping from here as stock does: Ferrite runs the independent watchdog
-/// (SAFE-8), which nothing but a reset stops, and stock's app never starts it, so the bootloader has no reason to feed
-/// it: jumped into with it running, the bootloader would be reset part way through an update. A reset also stops every
-/// peripheral, DMA channel and interrupt this image started, which the bootloader knows nothing of. The start after it
-/// sets the clock as stock's app has it when it jumps (the PLL at 120 MHz from the crystal) and jumps with stock's
-/// sequence; everything else is as at power-on, which the bootloader handles at every start.
+/// 'U' acknowledged: the radio quiet, off the bus, then into the stock bootloader (`boot::jump_into_bootloader`) with
+/// no reset: a reset switches the RM-08 off. No watchdog runs here (SAFE-8.8), so none can cut
+/// the update short.
 fn to_bootloader() -> ! {
     cortex_m::interrupt::disable();
     crate::board::safe_state();
@@ -762,12 +755,6 @@ fn to_bootloader() -> ! {
     // LINK-79: the streams off, off the bus, USBBUFS back to stock's 0, then (only then) the bootloader
     at32::leave_then(&mut at32::Hw, |_| {
         crate::hal::time::delay_ms_busy(LEAVE_MS);
-        // With the watchdog off (development, `board::WATCHDOG`), straight in with no reset: a reset switches the
-        // RM-08 off. With it on, only a reset stops it, and the radio then needs the knob (or the keys) to come back.
-        if crate::board::WATCHDOG {
-            boot::reset_into_bootloader()
-        } else {
-            boot::jump_into_bootloader()
-        }
+        boot::jump_into_bootloader()
     })
 }

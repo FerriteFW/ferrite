@@ -17,9 +17,12 @@ use crate::path::{Hold, Path, Steps};
 pub const DUAL_MAX: u16 = 512;
 const WORDS: usize = DUAL_MAX as usize / 32;
 
-/// The chip a frequency is on; None where it needs the band relay (18-64 MHz: SCAN-14 keeps those to themselves).
+/// The chip a frequency is on; None where it needs the band relay (18-64 MHz: SCAN-14 keeps those to themselves), or a
+/// receive path that can't stay on beside the other band's (SAFE-11.1: 200-300 MHz on the RM-08).
 fn chip_of(f: Freq10) -> Option<u8> {
-    (!crate::path::Sel::rx(f).relay()).then(|| crate::freq::band(f).1)
+    use crate::path::Sel;
+    let s = Sel::rx(f);
+    (!s.relay() && s != Sel::MidRx).then(|| s.chip())
 }
 
 /// The place of the band the slot isn't on: what a [`Scan`] has of its own while two share the rest (the resume rule,

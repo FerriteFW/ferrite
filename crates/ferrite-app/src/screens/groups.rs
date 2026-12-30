@@ -217,7 +217,7 @@ const G7: Items = items!(
     "Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."),
     "Sounds|Beep on|", txtc!("Key beep, volume, alert tones."),
     "LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."),
-    "Power saving|Level 1|", txtc!("Battery Save, Low Power Mode.", rm08 = "Low Power Mode, by the supply's voltage."),
+    "Power saving|Level 1|", txtc!("Battery Save, Low Power Mode.", rm08 = "None here: it runs on its supply."),
     "Auto power off|Off|", txtc!("Off after a time without key or signal."),
     "Menu timeout|30 s|", txtc!("An idle menu returns home."),
 );
@@ -495,8 +495,9 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     match p {
         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
-        [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY), // Battery Save: the RM-08 has none (13.8 V)
-        [7, 7, 2 | 3] if ferrite_core::model::NO_LPM => Some(crate::NO_BSAVE_WHY), // Low Power Mode: none on the RM-08
+        // Power saving, Battery Save and Low Power Mode: the RM-08 has neither (13.8 V), so its row is greyed too
+        [7, 7] | [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY),
+        [7, 7, 2 | 3] if ferrite_core::model::NO_LPM => Some(crate::NO_BSAVE_WHY),
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if ferrite_core::model::DRY_ONLY => Some(DRY_ONLY_WHY), // TX-48: the RM-08 transmits dry only
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)

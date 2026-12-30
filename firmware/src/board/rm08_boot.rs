@@ -23,7 +23,7 @@ const GPIO_WPR: u32 = 0x18;
 /// 5. the jump as a power-on leaves the core (VTOR, CONTROL, MSP, interrupts unmasked).
 ///
 /// Only for an image that never starts the independent watchdog: nothing stops it but a reset, and the bootloader
-/// doesn't feed it (the firmware's is a timer, `hal::wdt::timer`, reset in step 2). The bootloader is only started, never written.
+/// doesn't feed it (`board::WATCHDOG` is off). The bootloader is only started, never written.
 #[allow(dead_code)]
 pub fn jump_into_bootloader() -> ! {
     use crate::hal::gpio::{pin, Mode, GPIOA, GPIOC};

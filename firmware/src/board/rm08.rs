@@ -133,10 +133,10 @@ pub const HAS_KEYPAD_LIGHT: bool = false;
 /// No programming cable: UART4 is the mic's line ([`MIC_RX`]). No link, terminal or cable log on it, and nothing is
 /// ever sent on it (HW.md rule 4): the fault report isn't printed, the RM-08's link task leaves UART4 alone.
 pub const CABLE: bool = false;
-/// SAFE-8's watchdog: a timer, not the WDT. Only a reset stops the WDT, a reset switches the RM-08 off (PC15), and the
-/// stock bootloader doesn't feed it: 'U' jumps there with no reset (`rm08_boot::jump_into_bootloader`), which resets
-/// every timer.
-pub const WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Timer;
+/// SAFE-8's watchdog: off (Alex, Dec 29, 2026). The WDT can't be used here: only a reset stops it, a reset switches the
+/// RM-08 off (PC15), and the stock bootloader, which 'U' jumps to with no reset (`rm08_boot::jump_into_bootloader`),
+/// doesn't feed it. A timer in its place ran out at start-up on the radio, not explained yet.
+pub const WATCHDOG: bool = false;
 /// The cable log (TERM-28, bench builds) has a port all the same: USB's console pipe, which is the RM-08's cable
 /// (`tasks::link`). A fault's report still goes nowhere (it writes the UART straight, and UART4 is the mic's).
 pub const CABLE_LOG: bool = true;

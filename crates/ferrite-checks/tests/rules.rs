@@ -527,28 +527,16 @@ fn ui_folders_are_the_uis() {
     }
 }
 
-/// SAFE-8: every radio's firmware starts a watchdog. The RM-08's is a timer: its way into the bootloader is a jump
-/// with no reset, which the independent watchdog would outlive and cut the update short.
+/// SAFE-8, SAFE-8.8: the RT-950 Pro runs the independent watchdog; the RM-08 never does: its way into the bootloader is
+/// a jump with no reset, which that watchdog would outlive and cut the update short.
 #[test]
-fn every_board_has_its_watchdog() {
+fn only_the_rt950_runs_the_watchdog() {
     let of = |f: &str| code(&root().join(BOARD).join(f));
-    assert!(of("rt950.rs").contains("WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Wdt;"));
-    assert!(of("rm08.rs").contains("WATCHDOG: crate::hal::wdt::Dog = crate::hal::wdt::Dog::Timer;"));
-    assert!(code(&root().join("firmware/src/main.rs")).contains("\n    hal::wdt::start();"), "started whatever the board");
-}
-
-/// SAFE-8.8: the timer watchdog starts clean whatever ran before this image. A timer left running with its interrupt asked for,
-/// then enabled, is a watchdog that "ran out" at once (tried on an RT-950 Pro's TMR5; the stock bootloader leaves TMR2 alone). So: reset
-/// the timer, clear its flag, then the NVIC's pending bit, and only then enable the interrupt.
-#[test]
-fn the_timer_watchdog_starts_clean() {
-    let wdt = code(&root().join("firmware/src/hal/wdt.rs"));
-    let start = wdt.split("pub mod timer").nth(1).expect("mod timer").split("pub fn start()").nth(1).expect("start");
-    let start = &start[..start.find("\n    }").unwrap()];
-    let mut at = 0;
-    for step in ["modify_shared(CRM_APB1RST, 0, CRM_APB1_TMR2)", "modify_shared(CRM_APB1RST, CRM_APB1_TMR2, 0)", "TMR_SWEVT, 1", "TMR_ISTS, 0", "irq::clear(IRQ)", "irq::enable(IRQ, PRIO)"] {
-        at += start[at..].find(step).unwrap_or_else(|| panic!("{step} missing or out of order in {start}")) + step.len();
-    }
+    assert!(of("rt950.rs").contains("pub const WATCHDOG: bool = true;"));
+    assert!(of("rm08.rs").contains("pub const WATCHDOG: bool = false;"));
+    let main = code(&root().join("firmware/src/main.rs"));
+    assert!(main.contains("if board::WATCHDOG {\n        hal::wdt::start();\n    }"), "started only where the board says");
+    assert_eq!(main.matches("wdt::start()").count(), 1);
 }
 
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its

@@ -108,6 +108,8 @@ def row_names_match_the_settings_table(t):
     """The group rows for settings carry the same name `get` gives for their number (one table)."""
     checked = 0
     for path in ("0 7 1 1", "0 7 2", "0 6 1", "0 6 4", "0 6 5", "0 8 3 1", "0 8 3 2", "0 7 7 1"):
+        if path == "0 7 7 1" and not jobs.has("battery_save", t.radio):
+            continue  # Power saving is greyed as a whole there (PWR-24.1.1)
         name, value, nd = t.get_full(path)
         t.home()
         u = t.keys("OK " + path)

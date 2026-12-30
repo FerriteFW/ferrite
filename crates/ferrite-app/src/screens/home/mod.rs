@@ -82,8 +82,6 @@ fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
     // stayed behind under the strip's one card before. On a fresh screen (regions all forgotten) nothing more.
     // Low Power Mode's home keeps its own page state in R_PAGE (lowpower.rs); leaving it clears once from here.
     let key = Mix::new().h(&app.home_layout()).get() | 1;
-    // 0 7 3 6: the drive view coming or going is a new page too (never on a UI without it: a constant false)
-    let key = if app.drive_view() { key ^ 2 } else { key };
     let was = app.drawn.hash[R_PAGE];
     if was != key && !app.low_power() {
         if was != 0 {
@@ -542,10 +540,6 @@ impl Home {
         let group = if app.bcast_slot() == Some(a) && !app.slots[a as usize].on_channel() { "Seek" } else { group }; // BCR-25
         // HOME-10.1: hold ABC (the SLOT key, as marked), the slot's settings (EDIT-1, EDIT-2), where a tap's A·B·C
         // told nothing new
-        // 0 7 3 6: on the RM-08's drive view the passenger's way out leads, editing is no driving thing
-        if app.drive_view() {
-            return HintList::new(&[("MENU+EXIT", "Hide"), mid, (ARROWS_LR, group)]);
-        }
         HintList::new(&[("Hold ABC", "Edit"), mid, (ARROWS_LR, group)])
     }
 }

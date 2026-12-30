@@ -740,7 +740,6 @@
   | set 0 7 3 3 Logo                  # Boot screen
   | set 0 7 3 4 2.5 s                 # Picture time
   | set 0 7 3 5 ICAO name             # Airband 8.33
-  | set 0 7 3 6 Auto                  # Drive view
   | set 0 7 4 1 1 min                 # Timeout
   | set 0 7 4 2 3                     # Brightness
   | set 0 7 4 3 On                    # On transmit
@@ -1019,7 +1018,6 @@
   | set 0 7 3 3 Logo                  # Boot screen
   | set 0 7 3 4 2.5 s                 # Picture time
   | set 0 7 3 5 ICAO name             # Airband 8.33
-  | set 0 7 3 6 Auto                  # Drive view
   | set 0 7 4 1 1 min                 # Timeout
   | set 0 7 4 2 10                    # Brightness
   | set 0 7 4 3 On                    # On transmit

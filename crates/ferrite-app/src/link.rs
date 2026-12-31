@@ -641,9 +641,10 @@ impl Session {
                 data_read(st, p, &mut o)
             }
             msg::CLOCK => clock(app, p, &mut o), // LINK-65
-            // LINK-60: raw writes from the cable only, not while the other port writes
-            // BOOT-20.5: a boot picture too, with the reason
-            msg::DATA_WRITE if self.by != crate::remote::BY_CABLE => {
+            // LINK-60: raw writes from the cable; from Bluetooth only a picture to send, each erase or program
+            // wholly inside send slot 0 or 1 (decision 642); not while the other port writes
+            // BOOT-20.5: a boot picture is refused with the reason
+            msg::DATA_WRITE if self.by != crate::remote::BY_CABLE && !send_slot_write(p) => {
                 if p.get(1..5).is_some_and(|a| ferrite_core::layout::in_boot_picture(u32::from_le_bytes([a[0], a[1], a[2], a[3]]), 1)) {
                     o.say(b"boot picture: over the cable only")
                 } else {
@@ -1581,6 +1582,18 @@ fn data_read<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
             }
         }
         _ => Status::BadArg,
+    }
+}
+
+/// LINK-60 (decision 642): a `DATA_WRITE` Bluetooth may make: an erase or a program wholly inside a send slot
+/// (`ferrite_core::sstv::in_send_slot`). Never the stamp, the part mark or anything else; the shape is checked after.
+fn send_slot_write(p: &[u8]) -> bool {
+    use ferrite_core::link::data::{ERASE, PROGRAM, SECTOR};
+    use ferrite_core::sstv::in_send_slot;
+    match p {
+        [ERASE, a @ ..] if a.len() == 4 => in_send_slot(le32(a), SECTOR),
+        [PROGRAM, a0, a1, a2, a3, bytes @ ..] => in_send_slot(le32(&[*a0, *a1, *a2, *a3]), bytes.len() as u32),
+        _ => false,
     }
 }
 

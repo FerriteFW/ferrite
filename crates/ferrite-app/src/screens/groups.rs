@@ -523,7 +523,7 @@ pub(crate) fn greyed_on_menu(app: &App, p: &[u8]) -> Option<&'static str> {
         [7, 1, 2] if app.set.theme != ferrite_ui::theme::COLOR => Some("Colour theme only"),
         // DISP-16 on the RM-08: the light is full or off (its PWM is heard in the receiver); the setting is kept for
         // dumps and Console, the hardware ignores it (`hal::backlight::set`)
-        [7, 4, 2] if ferrite_core::model::NO_DIMMING => Some("full only"),
+        [7, 4, 2 | 6 | 7] if ferrite_core::model::NO_DIMMING => Some("full only"),
         // DISP-22: the RM-08 has no keypad light; kept for dumps and Console as Brightness is
         [7, 4, 5] if ferrite_core::model::NO_KEYPAD_LIGHT => Some(crate::NO_BSAVE_WHY),
         // BOOT-20.3: kept, and set from the terminal and Console, whatever the boot screen is

@@ -94,7 +94,7 @@ def variant(key, build):
 def report_info(build):
     """What the builds share: the flavour, version, commit, toolchain."""
     commit = os.environ.get("FERRITE_COMMIT") or run("git", "rev-parse", "--short", "HEAD").stdout.strip()
-    dirty = bool(run("git", "status", "--porcelain", "--", ".").stdout.strip())
+    dirty = bool(run("git", "status", "--porcelain", "--", ".", ":(top,exclude)tools/size-history.tsv").stdout.strip())
     version = re.search(r'^version = "([^"]+)"', open(os.path.join(ROOT, "Cargo.toml")).read(), re.M).group(1)
     return dict(build=build, version=version, commit=commit, dirty=dirty,
                 date=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), rustc=run("rustc", "-V").stdout.strip())

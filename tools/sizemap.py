@@ -483,7 +483,7 @@ def which_build(img):
 def git_rev():
     try:
         r = run("git", "-C", ROOT, "rev-parse", "--short", "HEAD").strip()
-        dirty = run("git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no").strip()
+        dirty = run("git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no", "--", ":/", ":(top,exclude)tools/size-history.tsv").strip()
         return r + ("+dirty" if dirty else "")
     except Exception:
         return "?"

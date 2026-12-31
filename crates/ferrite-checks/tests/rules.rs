@@ -566,3 +566,16 @@ fn exclusive_modes_unread_the_slots() {
         assert!(first.starts_with("self.unread(0)") || first.starts_with("self.unread_slots(0)"), "{m} reads no slot, its branch starts: {first}");
     }
 }
+
+/// The build stamp's "+" means changed sources. On main an image's build adds its line to the size log
+/// (`tools/sizelog.py`), so whatever makes a stamp leaves that file out: else the second image of a commit was
+/// stamped "+", and `tools/mkffw.sh` refused the pair (the release job on main, Dec 30, 2026).
+#[test]
+fn the_size_log_never_marks_a_build_as_changed() {
+    for f in ["crates/ferrite-core/build.rs", "tools/remote.sh", "tools/bench.py", "tools/uitest.py", "tools/buildreport.py", "tools/sizemap.py", "tools/sizelog.py"] {
+        let src = std::fs::read_to_string(root().join(f)).unwrap();
+        for l in src.lines().filter(|l| l.contains("--porcelain")) {
+            assert!(l.contains("tools/size-history.tsv"), "{f}: {}", l.trim());
+        }
+    }
+}

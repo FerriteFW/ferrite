@@ -71,6 +71,9 @@ jobs:
             $t driver-tests cargo nextest run $drivers 2>&1 | tee target/ci/driver-tests.log
             $t bench-tests cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -E "not ($long)"
           fi
+          # the RM-08's own build of the same tests, in its own target folder (one folder would build both in turn)
+          rm08="--features ferrite-core/radio-rm08,ferrite-ui/radio-rm08,ferrite-app/radio-rm08,ferrite-sim/radio-rm08 --target-dir target/rm08"
+          $t rm08-tests cargo nextest run -p ferrite-core -p ferrite-ui -p ferrite-app -p ferrite-sim $rm08 -E "not ($long)"
           # the reader's and restorer's built-in fonts and logo (BACKUP-13.2)
           $t font-tests cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin
           # the update file's installer checks (UPD-20 - UPD-24)
@@ -86,7 +89,9 @@ jobs:
           $t fw-clippy-tx cargo fw-clippy -q --features tx -- -D warnings
           $t fw-clippy-tx-bench cargo fw-clippy -q --features tx-bench -- -D warnings
           $t fw-clippy-bench cargo fw-clippy -q --features bench -- -D warnings
-          $t fw-clippy-rm08 cargo fw-clippy -q --no-default-features --features tx,radio-rm08,sat-predict,line-cmds -- -D warnings # no release has it: it must still build
+          $t fw-clippy-rm08 cargo fw-clippy -q --no-default-features --features tx,radio-rm08,sat-predict,line-cmds -- -D warnings
+          $t fw-clippy-rm08-reader cargo fw-reader-clippy -q --features radio-rm08 -- -D warnings
+          $t fw-clippy-rm08-restorer cargo fw-restorer-clippy -q --features radio-rm08 -- -D warnings
           python3 tools/thirdparty.py --check # the release's licence notices match what the image links
       - name: Sim UI tests
         run: |
@@ -100,7 +105,9 @@ jobs:
           bad=0
           wait $std || bad=1
           wait $xl || bad=1
-          cat target/ci/ui.log target/ci/ui-xl.log
+          # the RM-08's after them, not beside: three sets at once would starve the simulators' timers
+          tools/ci-time.sh ui-tests-rm08 python3 tools/uitest.py --sim auto --radio rm08 -j "$j" --results target/ci-ui-rm08 > target/ci/ui-rm08.log 2>&1 || bad=1
+          cat target/ci/ui.log target/ci/ui-xl.log target/ci/ui-rm08.log
           exit $bad
 
       # Every run, by hand too, keeps target/out as a download on the run's page: the update file, the reader image,
@@ -112,10 +119,14 @@ jobs:
         env:
           FERRITE_OFFICIAL: ${{ github.event_name == 'release' && '1' || '' }}
         run: |
-          tools/ci-time.sh image tools/mkbtf.sh tx
+          # One file for both radios (UPD-32): the RT-950 Pro's transmit build and the RM-08's
+          RM08=tx tools/ci-time.sh image tools/mkffw.sh
           # the release's image must say so (the build report reads the same marker)
           if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-tx.bin; then
             echo "not an official build: FERRITE_OFFICIAL didn't reach the firmware"; exit 1
+          fi
+          if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-rm08-tx.bin; then
+            echo "not an official build: FERRITE_OFFICIAL didn't reach the RM-08's firmware"; exit 1
           fi
           # UPD-37: Ferrite XL, the RT-950 Pro in 16 px text, its own update file (a format 2 file whose entry says
           # "ui": "xl"), released beside the standard one
@@ -125,14 +136,16 @@ jobs:
           fi
           tools/ci-time.sh image-reader tools/mkbtf.sh reader
           tools/ci-time.sh image-restorer tools/mkbtf.sh restorer # Back to stock without Ferrite running (BACKUP-13)
+          tools/ci-time.sh image-rm08-reader tools/mkbinx.sh reader # the RM-08's two (BACKUP-16)
+          tools/ci-time.sh image-rm08-restorer tools/mkbinx.sh restorer
           # The release tag without a leading v (v0.9 -> ferrite-0.9.btf); a run by hand uses the commit.
           tag="${{ github.event.release.tag_name }}"
           ver="${tag#v}"
           mkdir -p target/out
-          # the .btf goes inside the .ffw (anyone with another flasher can unzip it)
-          cp target/ferrite-tx.ffw "target/out/ferrite-${ver:-$(git rev-parse --short HEAD)}.ffw"
+          # the .btf and the .binX go inside the .ffw (anyone with another flasher can unzip it)
+          cp target/ferrite-all-tx.ffw "target/out/ferrite-${ver:-$(git rev-parse --short HEAD)}.ffw"
           cp target/ferrite-xl-tx.ffw "target/out/ferrite-xl-${ver:-$(git rev-parse --short HEAD)}.ffw"
-          cp target/ferrite-reader.btf target/ferrite-restorer.btf target/out/
+          cp target/ferrite-reader.btf target/ferrite-restorer.btf target/ferrite-rm08-reader.binX target/ferrite-rm08-restorer.binX target/out/
           # LINK-85: both radios' settings records described for Ferrite Pocket, always named settings.json (Pocket
           # fetches releases/download/<tag>/settings.json)
           tools/ci-time.sh settings-json tools/mksettings.sh
@@ -149,7 +162,7 @@ jobs:
           apt-get install -y -q --no-install-recommends minisign # also the build report's check
           if [ -z "$MINISIGN_KEY" ]; then
             echo "no MINISIGN_KEY secret: not signed"
-            (cd target/out && sha256sum *.ffw *.btf settings.json > SHA256SUMS)
+            (cd target/out && sha256sum *.ffw *.btf *.binX settings.json > SHA256SUMS)
             exit 0
           fi
           # The key file from the secret, whole or only its base64 line, wrapped or not (tools/minisign-key.sh;
@@ -165,11 +178,11 @@ jobs:
             rm manifest.json manifest.json.minisig
             python3 ../../tools/ffw.py check "$f" # the installers' check: the release key, every hash
           done
-          sha256sum *.ffw *.btf settings.json > SHA256SUMS
-          minisign -S -s "$key" -t "$comment" -m *.btf SHA256SUMS
+          sha256sum *.ffw *.btf *.binX settings.json > SHA256SUMS
+          minisign -S -s "$key" -t "$comment" -m *.btf *.binX SHA256SUMS
           rm "$key"
           # Each signature checked against the public key in the repo (the one Console carries): a wrong secret fails here.
-          for f in *.btf SHA256SUMS; do minisign -Vqm "$f" -p ../../minisign.pub; done
+          for f in *.btf *.binX SHA256SUMS; do minisign -Vqm "$f" -p ../../minisign.pub; done
           echo "signed: $(ls *.ffw *.minisig | tr '\n' ' ')"
       # Only reads what the steps above made (the tests' logs, coverage if asked for, the UI results, the image and its
       # signature): nothing is built or run again.
@@ -179,8 +192,9 @@ jobs:
           xlui=$(ls -t target/ci-ui-xl/*/ui/results.json | head -1)
           sig=$(ls target/out/ferrite-*.ffw 2>/dev/null | grep -v /ferrite-xl- | head -1) # the standard file's
           xlsig=$(ls target/out/ferrite-xl-*.ffw 2>/dev/null | head -1)
-          # the standard and XL builds side by side (ferrite#674); the RM-08 (--rm08) stays out until it ships
-          python3 tools/buildreport.py tx --no-build --ui "$ui" --xl-ui "$xlui" ${sig:+--sig "$sig"} ${xlsig:+--xl-sig "$xlsig"} \
+          rmui=$(ls -t target/ci-ui-rm08/*/ui/results.json | head -1)
+          # the standard, XL and RM-08 builds side by side (ferrite#674)
+          python3 tools/buildreport.py tx --no-build --ui "$ui" --xl-ui "$xlui" --rm08 --rm08-ui "$rmui" ${sig:+--sig "$sig"} ${xlsig:+--xl-sig "$xlsig"} \
             --from-logs target/ci/host-tests.log target/ci/driver-tests.log $([ -n "$COVERAGE" ] || echo --no-coverage)
           # Only the tx build ships, so the report drops the build from its name.
           cp target/build-report-tx.html target/out/build-report.html
@@ -203,7 +217,7 @@ jobs:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}/releases/${{ github.event.release.id }}/assets
         run: |
           cd target/out
-          for f in *.ffw *.btf *.minisig SHA256SUMS settings.json build-report.html THIRD-PARTY-LICENSES.md; do # build-report.json: the run's download only
+          for f in *.ffw *.btf *.binX *.minisig SHA256SUMS settings.json build-report.html THIRD-PARTY-LICENSES.md; do # build-report.json: the run's download only
             curl -sSf -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API?name=$f" > /dev/null
             echo "attached $f"
           done

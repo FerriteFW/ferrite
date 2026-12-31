@@ -308,7 +308,7 @@ fn airband_833_names() {
     }
 }
 
-/// VFO-18.3: with 0 7 3 4 on Frequency, the airband's 8.33 kHz channels show as frequencies with their 10 Hz digits
+/// VFO-18.3: with 0 7 3 5 on Frequency, the airband's 8.33 kHz channels show as frequencies with their 10 Hz digits
 /// (118.008 33) in every home layout, never the channel name; back on Channel name, the name again (VFO-18.2).
 #[test]
 fn air_833_by_frequency() {

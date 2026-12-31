@@ -371,7 +371,7 @@ fn channels_are_read_on_demand() {
     assert!(per_channel.is_empty(), "no per-channel field: {per_channel:?}");
     assert!(body.contains("lists: RefCell<[Members; 3]>"), "the slots' member lists");
     let members = code(&root().join("crates/ferrite-store/src/members.rs"));
-    assert!(members.contains("pub nums: [u16; ZONE_CAP as usize],"), "a list holds a zone's channels at most");
+    assert!(members.contains("nums: [u8; ZONE_CAP as usize / 2 * 3],"), "a list holds a zone's channels at most, 12 bits each");
     assert!(!body.contains("Channel;") && !body.contains("[Channel"), "no channel array in the store");
 }
 
@@ -525,6 +525,18 @@ fn ui_folders_are_the_uis() {
         let n = e.unwrap().file_name().into_string().unwrap();
         assert!(["rt950", "rm08", "rt950xl", "UI-LAYERS.md"].contains(&n.as_str()), "src/ui/{n}: not a UI's folder");
     }
+}
+
+/// SAFE-8, SAFE-8.8: the RT-950 Pro runs the independent watchdog; the RM-08 never does: its way into the bootloader is
+/// a jump with no reset, which that watchdog would outlive and cut the update short.
+#[test]
+fn only_the_rt950_runs_the_watchdog() {
+    let of = |f: &str| code(&root().join(BOARD).join(f));
+    assert!(of("rt950.rs").contains("pub const WATCHDOG: bool = true;"));
+    assert!(of("rm08.rs").contains("pub const WATCHDOG: bool = false;"));
+    let main = code(&root().join("firmware/src/main.rs"));
+    assert!(main.contains("if board::WATCHDOG {\n        hal::wdt::start();\n    }"), "started only where the board says");
+    assert_eq!(main.matches("wdt::start()").count(), 1);
 }
 
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its

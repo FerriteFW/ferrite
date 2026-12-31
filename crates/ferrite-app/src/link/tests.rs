@@ -2081,7 +2081,7 @@ fn read_many_matches_read() {
 #[test]
 fn write_many_channels() {
     let mut pc = Pc::new(true);
-    let base = pc.st.free_num(500).unwrap();
+    let base = pc.st.free_num(500, 1).unwrap();
     let recs: Vec<(u16, Vec<u8>)> = (0..5).map(|k| (base + k, chan_rec(base + k, 14_652_000 + k as u32 * 2500, b"MANY"))).collect();
     assert_eq!(pc.ask(msg::BEGIN, &5u16.to_le_bytes()).0, 0);
     let (s, a) = pc.write_many(what::CHANNEL, &recs);
@@ -2119,7 +2119,7 @@ fn write_many_channels() {
 #[test]
 fn hf_channels_in_ssb_are_written() {
     let mut pc = Pc::new(true);
-    let base = pc.st.free_num(600).unwrap();
+    let base = pc.st.free_num(600, 1).unwrap();
     let rec = |n: u16, rx: u32, mode: u8| {
         let mut c = Channel { num: n, zone: NO_ZONE, rx, name: [0; 16], cfg: SlotCfg::default(), flags: 0, tones: 0 };
         c.set_name(b"HF");
@@ -2152,7 +2152,7 @@ fn write_many_holds_the_port() {
     {
         // LINK-41.1: the sample store queues (applies) them at once: the answer comes from the first pass
         let mut pc = Pc::new(true);
-        let base = pc.st.free_num(600).unwrap();
+        let base = pc.st.free_num(600, 1).unwrap();
         let mut p = std::vec![what::CHANNEL];
         for k in 0..3u16 {
             let r = chan_rec(base + k, 43_500_000, b"FAST");
@@ -2376,6 +2376,20 @@ fn raw_data_bluetooth_send_slots_only() {
     assert_eq!(bt.ask(msg::DATA_WRITE, &erase(0x1_0000)).0, refused, "refused first");
 }
 
+/// BOOT-20.5: a boot picture is taken over the cable only; Bluetooth is refused with the reason, and only for the
+/// picture's own flash.
+#[test]
+fn a_boot_picture_over_bluetooth_is_refused_with_the_reason() {
+    use ferrite_core::link::data::{ERASE, PROGRAM};
+    let mut bt = Pc::new(false);
+    for p in [&[ERASE, 0, 0, 0x25, 0][..], &[ERASE, 0, 0x50, 0x27, 0], &[PROGRAM, 32, 0, 0x25, 0, 1, 2, 3]] {
+        assert_eq!(bt.ask(msg::DATA_WRITE, p), (Status::Invalid as u8, b"boot picture: over the cable only".to_vec()), "{p:?}");
+    }
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[ERASE, 0, 0x60, 0x27, 0]), (Status::Refused as u8, Vec::new()), "past the picture");
+    let mut pc = Pc::new(true);
+    assert_eq!(pc.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 0x25, 0]).0, Status::Busy as u8, "the cable: asked of the store (none here)");
+}
+
 /// LINK-73, LINK-8, HF-18: `SSB_WRITE`'s shapes are checked before the store is asked: only the known stock patch's
 /// hash (the radio's question for another, D15, isn't asked over the link), a length the region takes, pieces only
 /// after a `BEGIN` and only whole records inside its length; `CHECK` says what is held. Bluetooth past the PIN only.
@@ -2448,7 +2462,7 @@ fn zone_deleted_over_the_link_leaves_no_slot_in_it() {
 fn stream_answers_back_to_back() {
     let mut pc = Pc::new(true);
     for k in 0..40u16 {
-        let num = pc.st.free_num(100 + k).unwrap();
+        let num = pc.st.free_num(100 + k, 1).unwrap();
         let r = chan_rec(num, 43_500_000 + k as u32 * 2_500, b"STREAM");
         let mut p = std::vec![what::CHANNEL];
         p.extend_from_slice(&num.to_le_bytes());
@@ -2592,7 +2606,7 @@ fn channel_positions_by_number() {
     assert_eq!(pc.st.position(c.num), None);
     assert_eq!(pc.st.get(c.num), Some(c));
     // no channel there: nothing
-    let free = pc.st.free_num(500).unwrap();
+    let free = pc.st.free_num(500, 1).unwrap();
     assert_eq!(pc.write_many(what::POSITION, &[(free, rec)]).0, 0);
     assert!(pc.st.get(free).is_none() && pc.st.position(free).is_none());
     assert_eq!(pc.ask(msg::USED, &[what::POSITION]).0, Status::BadArg as u8);

@@ -4,7 +4,7 @@
     python3 tools/buildreport.py tx                      # build the tx images (standard and XL), run the host tests
     python3 tools/buildreport.py tx --ui RESULTS.json --xl-ui XL.json    # with the sim UI runs (tools/uitest.py --sim;
                                                          #   XL's with --radio rt950xl)
-    python3 tools/buildreport.py tx --rm08 --rm08-ui RM08.json           # the RM-08's build too (held back: never in CI)
+    python3 tools/buildreport.py tx --rm08 --rm08-ui RM08.json           # the RM-08's build too, as the release job does
     python3 tools/buildreport.py tx --no-build --no-tests --no-xl
     python3 tools/buildreport.py tx --from-logs HOST.log DRIVERS.log   # tests already run under cargo llvm-cov
     python3 tools/buildreport.py tx --sig FILE.ffw --xl-sig XL.ffw     # the update files' signatures (CI)
@@ -18,7 +18,7 @@ mkbinx.sh) and update file:
   - the RT-950 Pro's standard build (tools/mkbtf.sh BUILD): always;
   - Ferrite XL (tools/mkbtf.sh BUILD xl, ui-rt950xl): unless --no-xl (with --no-build, left out with a note when its
     image isn't there);
-  - the RM-08 (tools/mkbinx.sh BUILD): only with --rm08, while it's held back from releases. Its SPI parts are its
+  - the RM-08 (tools/mkbinx.sh BUILD): only with --rm08, as the release job gives. Its SPI parts are its
     entry in the combined update file (tools/mkffw.sh, target/ferrite-all*.ffw) when that carries this image, else
     target/parts/NAME as mkbinx.sh wrote it.
 
@@ -609,7 +609,7 @@ def main(argv=None):
     ap.add_argument("--ui", metavar="RESULTS.json", help="the standard build's sim UI results.json (tools/uitest.py --sim)")
     ap.add_argument("--xl-ui", metavar="RESULTS.json", help="Ferrite XL's (tools/uitest.py --sim --radio rt950xl)")
     ap.add_argument("--no-xl", action="store_true", help="leave Ferrite XL out")
-    ap.add_argument("--rm08", action="store_true", help="add the RM-08's build (held back from releases: not in CI)")
+    ap.add_argument("--rm08", action="store_true", help="add the RM-08's build (the release job does)")
     ap.add_argument("--rm08-ui", metavar="RESULTS.json", help="the RM-08's (tools/uitest.py --sim --radio rm08)")
     ap.add_argument("--no-build", action="store_true", help="use the images as last built")
     ap.add_argument("--no-tests", action="store_true", help="skip the host tests")

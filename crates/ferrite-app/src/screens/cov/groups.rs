@@ -172,8 +172,10 @@ fn snd_15_transmit_filters_greyed_without_transmit() {
 
 /// DISP-15.9: 0 7 4 7 is greyed while Dim (0 7 4 6) is off, and turns once it is on.
 #[test]
-#[cfg(not(feature = "radio-rm08"))] // its light never dims
 fn disp_15_9_dark_after_greyed_without_dim() {
+    if ferrite_core::model::NO_DIMMING {
+        return; // DISP-16: the RM-08's light never dims
+    }
     let mut t = T::ready();
     t.app.screen = Screen::Group(Group { g: 7, sub: 4, row: 6 });
     t.draw();

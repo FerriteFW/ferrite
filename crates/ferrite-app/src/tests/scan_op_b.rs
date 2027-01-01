@@ -148,7 +148,7 @@ impl Rig {
             self.heard.push(f);
         }
         s.held = self.scans[i].on_hit();
-        s.chan = if self.chans.is_on(i) { self.chans.shown(i, &self.scans[i]) + 1 } else { 0 };
+        s.chan = self.chans.reported(i, &self.scans[i], s.chan);
         if o.hit.is_some() {
             (s.hits, s.last_hit, s.hit_chan) = (s.hits.wrapping_add(1), s.freq, s.chan);
         }
@@ -163,13 +163,14 @@ impl Rig {
         let now = self.t.t;
         self.sent.push(c);
         if let Some((i, f)) = self.chans.cmd(&c, &mut self.scans, now) {
-            self.t.live.slots[i].freq = f;
+            let s = &mut self.t.live.slots[i];
+            (s.freq, s.chan) = (f, self.chans.reported(i, &self.scans[i], s.chan));
             self.heard.push(f);
         }
         match c {
-            RadioCmd::ScanChans { slot, .. } => {
+            RadioCmd::ScanChans { slot, from, .. } => {
                 let s = &mut self.t.live.slots[slot as usize];
-                (s.scanning, s.held, s.hits) = (true, false, 0);
+                (s.scanning, s.held, s.hits, s.chan) = (true, false, 0, from + 1);
             }
             RadioCmd::TuneSlot { slot, freq } => {
                 let i = slot as usize;
@@ -208,9 +209,17 @@ impl Rig {
     /// 10 ms: the app's tick, its commands, the Radio task's.
     fn step(&mut self) {
         self.t.t += 10;
+        self.ui();
+        self.radio();
+    }
+
+    fn ui(&mut self) {
         let live = self.t.live;
         self.t.app.tick(self.t.t, &live, &self.st);
         self.drain();
+    }
+
+    fn radio(&mut self) {
         for i in 0..3 {
             if !self.chans.is_on(i) {
                 continue;
@@ -974,4 +983,50 @@ fn a_full_radio_without_zones_is_not_read_over_and_over() {
     assert!(r.t.live.slots[0].scanning);
     std::println!("SIDE2 {key}, a tick {worst}");
     assert!(key <= 300 && worst <= 600, "SIDE2 {key}, a tick {worst}");
+}
+
+/// SCAN-9 (ferrite#941, ferrite#947): a scan never shows a Skip-flagged channel, nor stops on one, while the next
+/// positions' answers are awaited: two slots scanning at once, or one beside a screen slow to draw (the UI's tick a
+/// fifth as often as the radio's). What it shows is what it listens to.
+#[test]
+fn a_scan_ahead_of_its_answers_never_shows_a_skipped_channel() {
+    for (two, ui) in [(false, 1), (false, 5), (true, 1), (true, 3)] {
+        let mk = |z: ZoneId| {
+            (0..40).map(move |k| {
+                let mut x = c(z * 100 + k, z);
+                x.flags |= if k % 3 == 2 { crate::chan::FLAG_SKIP } else { 0 };
+                x
+            })
+        };
+        let ch: Vec<Channel> = mk(0).chain(mk(1)).collect();
+        let mut r = Rig::new(&ch);
+        r.scan(0);
+        if two {
+            r.tap(Key::Exit);
+            r.t.app.active = 1;
+            r.t.app.set_channel(1, 1, 0, &r.st);
+            r.run(50);
+            r.tap(Key::Side(2));
+            r.run(300);
+            assert!(r.t.live.slots[0].scanning && r.t.live.slots[1].scanning);
+        }
+        // a station on every skipped channel, and none on the others
+        r.air = ch.iter().filter(|c| c.skip()).map(|c| (c.rx, 0)).collect();
+        r.heard.clear();
+        for k in 0..2_000 {
+            r.t.t += 10;
+            if k % ui == 0 {
+                r.ui();
+            }
+            for s in &mut r.scans {
+                s.quiet = true; // SCAN-29: the empty stops left at once
+            }
+            r.radio();
+            for (i, lv) in r.t.live.slots.iter().enumerate().take(1 + two as usize) {
+                let on = crate::chanscan::at(&r.t.app, i as u8, lv.chan - 1, &r.st).unwrap();
+                assert!(!on.skip() && on.rx == lv.freq, "two {two}, ui {ui}: slot {i} shows {} on {}", on.num, lv.freq);
+            }
+        }
+        assert!(r.stops.is_empty() && r.heard.len() > 500, "{:?}", r.stops);
+    }
 }

@@ -326,12 +326,13 @@ impl FakeRadio {
         // Channel scans (SCAN-3, SCAN-12, SCAN-22, SCAN-24): the set, the start, the frequencies asked for.
         let now = self.ms();
         if let Some((i, f)) = self.chans.cmd(&c, &mut self.scans, now) {
-            self.live.slots[i].freq = f;
+            let s = &mut self.live.slots[i];
+            (s.freq, s.chan) = (f, self.chans.reported(i, &self.scans[i], s.chan));
         }
         match c {
-            RadioCmd::ScanChans { slot, .. } => {
+            RadioCmd::ScanChans { slot, from, .. } => {
                 let s = &mut self.live.slots[slot as usize % 3];
-                (s.scanning, s.hits, s.skips, s.held) = (true, 0, 0, false);
+                (s.scanning, s.hits, s.skips, s.held, s.chan) = (true, 0, 0, false, from + 1);
             }
             RadioCmd::TuneSlot { slot, freq } => {
                 self.hint = self.hint.filter(|h| h.0 != slot); // TSRCH-14
@@ -674,7 +675,7 @@ impl FakeRadio {
             s.freq = f;
         }
         s.held = self.scans[i].on_hit();
-        s.chan = if self.chans.is_on(i) { self.chans.shown(i, &self.scans[i]) + 1 } else { 0 };
+        s.chan = self.chans.reported(i, &self.scans[i], s.chan);
         if o.hit.is_some() {
             s.hits = s.hits.saturating_add(1);
             s.last_hit = s.freq;

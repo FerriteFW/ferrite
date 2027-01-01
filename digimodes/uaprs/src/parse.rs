@@ -650,9 +650,11 @@ fn dao(p: &mut Position, (south, west): Hemispheres, c: &mut Comment) {
             _ => None,
         };
         if let Some((dlat, dlon)) = off {
-            if c.cut(i, i + 5) {
-                p.lat += if south { -dlat } else { dlat };
-                p.lon += if west { -dlon } else { dlon };
+            let lat = p.lat + if south { -dlat } else { dlat };
+            let lon = p.lon + if west { -dlon } else { dlon };
+            if lat.abs() <= 90_000_000 && lon.abs() <= 180_000_000 && c.cut(i, i + 5) {
+                p.lat = lat;
+                p.lon = lon;
             }
             return;
         }

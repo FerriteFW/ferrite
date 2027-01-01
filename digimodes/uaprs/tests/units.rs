@@ -889,3 +889,18 @@ fn lowercase_wire_callsign_is_rejected() {
     field[0] = b'n' << 1;
     assert!(Address::from_field(&field).is_none());
 }
+
+/// ferrite#943: a DAO extension that would leave the globe is not applied and stays in the comment.
+#[test]
+fn dao_bounds() {
+    for (info, want) in [
+        (&b"!9000.00N/18000.00E-!w{{!"[..], (90_000_000, 180_000_000)),
+        (b"!9000.00S/18000.00W-!w{{!", (-90_000_000, -180_000_000)),
+    ] {
+        let Packet::Position { pos, comment, .. } = parse(b"APRS", info).unwrap() else {
+            panic!("expected a position");
+        };
+        assert_eq!((pos.lat, pos.lon), want);
+        assert!(comment.bytes().eq(*b"!w{{!"));
+    }
+}

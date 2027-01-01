@@ -3673,7 +3673,7 @@ mod tests {
     /// Every address a frame can carry is one a [`Call`] holds: at most nine characters, all letters, digits and `-`.
     #[test]
     fn a_frames_addresses_fit_a_kept_call() {
-        for base in [&b"A"[..], b"VE3XYZ", b"q9q9q9"] {
+        for base in [&b"A"[..], b"VE3XYZ", b"Q9Q9Q9"] {
             for ssid in 0..16u8 {
                 let mut field = [b' ' << 1; 7];
                 field.iter_mut().zip(base).for_each(|(f, &c)| *f = c << 1);
@@ -3684,6 +3684,8 @@ mod tests {
         }
         assert_eq!(third_party_call(b"ABCDEFGHI").map(|c| Call::of(&c).buf()), Some(Buf::from(b"ABCDEFGHI")));
         assert_eq!(third_party_call(b"ABCDEFGHIJ"), None);
+        // lower case comes only in a third-party packet's text: a frame with it is refused (#938)
+        assert_eq!(Call::of(&Buf::from(b"q9q9q9")).buf(), Buf::from(b"q9q9q9"));
     }
 
     /// The RAM the heard list and what waits to go take (no `usize` in them, so the host's sizes are the radio's).

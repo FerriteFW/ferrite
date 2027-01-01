@@ -179,12 +179,16 @@ impl Radio {
                 (sl.scanning, sl.held, sl.hits, sl.skips) = (true, false, 0, 0);
                 log(b"scan start (channels) slot ", slot as u32);
             }
-            RadioCmd::ScanSet { .. }
+            RadioCmd::DualScan(_)
+            | RadioCmd::ScanSet { .. }
             | RadioCmd::ScanPrio { .. }
+            | RadioCmd::ScanSkipAt { .. }
+            | RadioCmd::ScanHeldAt { .. }
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }
             | RadioCmd::ScanEntryLook { .. }
-            | RadioCmd::ScanEntryTx { .. } => {}
+            | RadioCmd::ScanEntryTx { .. }
+            | RadioCmd::ScanEntryTxTone { .. } => {}
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
             RadioCmd::Awake(m) => self.keep = m,
@@ -200,9 +204,11 @@ impl Radio {
             RadioCmd::PauseWatch(secs) => self.watcher.pause(now, secs, 1 << (self.live.tx.slot as usize % SLOTS)),
             RadioCmd::Scan { slot, on } => self.scan(slot, on),
             RadioCmd::ScanRangeSet { slot, what, f } => self.scan_range_set(slot, what, f),
-            RadioCmd::ScanSkip { slot } => {
+            RadioCmd::ScanSkip { slot, hits } => {
                 let i = slot as usize % SLOTS;
-                let o = if self.chans.is_on(i) {
+                let o = if self.scans[i].hits != hits {
+                    scan::Out::default() // meant for the call before
+                } else if self.chans.is_on(i) {
                     self.chans.skip_once(i, &mut self.scans[i], now)
                 } else {
                     let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };

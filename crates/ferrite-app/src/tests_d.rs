@@ -247,6 +247,21 @@ fn brightness_greyed_where_the_light_never_dims() {
     assert_eq!(t.app.settings().brightness(), before, "greyed: the knob changes nothing");
 }
 
+/// PWR-24.1.1: the RM-08 has neither Battery Save nor Low Power Mode, so the Power saving row itself is greyed: OK and
+/// the knob say why, where it used to read "Auto" and open a page of three greyed rows.
+#[test]
+fn power_saving_greyed_where_there_is_none() {
+    let mut t = T::new();
+    menu0(&mut t, &[7]);
+    t.tap(Key::Digit(7));
+    if !crate::NO_BSAVE {
+        assert_eq!(t.app.screen(), Screen::Group(Group { g: 7, sub: 7, row: 0 }));
+        return;
+    }
+    assert_eq!(crate::screens::groups::greyed_on_menu(&t.app, &[7, 7]), Some("RT-950 only"));
+    assert!(matches!(t.app.screen(), Screen::Group(Group { g: 7, sub: 0, .. })), "not opened: {:?}", t.app.screen());
+}
+
 /// DISP-22 on the RM-08 (`NO_KEYPAD_LIGHT`): 0 7 4 5 is greyed on the radio's menu, as Battery Save is, and OK and the
 /// knob there change nothing; the terminal and Console still set it.
 #[test]

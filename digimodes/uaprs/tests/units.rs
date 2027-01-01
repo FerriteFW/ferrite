@@ -847,3 +847,103 @@ fn builder_overlay_speed_rounding_and_plain_message() {
         assert_eq!(build::mic_e(&kenwood, build::MIC_E_EN_ROUTE, &mut dest, &mut buf[..short]), None);
     }
 }
+
+/// ferrite#937: a type byte equal to FEND (port 12) is escaped like the data.
+#[test]
+fn kiss_encode_escapes_port_12_type_byte() {
+    let mut wire = Vec::new();
+    kiss::encode(12, b"hi", |b| wire.push(b));
+    assert_eq!(wire, [0xC0, 0xDB, 0xDC, b'h', b'i', 0xC0]);
+    for port in 0..16 {
+        let mut dec = kiss::Decoder::<32>::new();
+        let mut frames = 0;
+        kiss::encode(port, b"hi", |b| {
+            if let Some(r) = dec.push(b) {
+                assert_eq!((r.port, r.command, r.data), (port, 0, &b"hi"[..]));
+                frames += 1;
+            }
+        });
+        assert_eq!(frames, 1, "port {port}");
+    }
+}
+
+/// ferrite#938: an SSID is four bits everywhere, as on the air.
+#[test]
+fn address_uses_wire_ssid() {
+    for raw in 0..=u8::MAX {
+        let mut addr = a("N0CALL");
+        addr.ssid = raw;
+        let (decoded, _) = Address::from_field(&addr.to_field(true)).unwrap();
+        let mut emitted = Vec::new();
+        addr.emit(&mut |byte| emitted.push(byte));
+        assert!(addr.same(&decoded));
+        assert_eq!(addr.to_string(), decoded.to_string());
+        assert_eq!(emitted, decoded.to_string().as_bytes());
+    }
+}
+
+/// ferrite#938: AX.25 callsigns are upper case on the air; typed ones may be lower case (`addresses`).
+#[test]
+fn lowercase_wire_callsign_is_rejected() {
+    let mut field = a("N0CALL").to_field(true);
+    field[0] = b'n' << 1;
+    assert!(Address::from_field(&field).is_none());
+}
+
+/// ferrite#943: a DAO extension that would leave the globe is not applied and stays in the comment.
+#[test]
+fn dao_bounds() {
+    for (info, want) in [
+        (&b"!9000.00N/18000.00E-!w{{!"[..], (90_000_000, 180_000_000)),
+        (b"!9000.00S/18000.00W-!w{{!", (-90_000_000, -180_000_000)),
+    ] {
+        let Packet::Position { pos, comment, .. } = parse(b"APRS", info).unwrap() else {
+            panic!("expected a position");
+        };
+        assert_eq!((pos.lat, pos.lon), want);
+        assert!(comment.bytes().eq(*b"!w{{!"));
+    }
+}
+
+/// ferrite#944: Mic-E speed and course bytes are 28 to 127.
+#[test]
+fn mic_e_speed_bound() {
+    use uaprs::parse::Error;
+    for (i, bad) in [(4, 27), (4, 128), (5, 27), (5, 0xff), (6, 27), (6, 128)] {
+        let mut info = *b"\x60(2!l  >/";
+        assert!(parse(b"S32U6T", &info).is_ok());
+        info[i] = bad;
+        assert_eq!(parse(b"S32U6T", &info), Err(Error::MicE), "byte {i} = {bad}");
+    }
+}
+
+/// ferrite#945: a message ID is 1 to 5 bytes, with or without a reply-ack; anything else is message text.
+#[test]
+fn message_id_invariants() {
+    for suffix in ["{ ", "{}", "{}AA", "{123456}", "{123456"] {
+        let info = format!(":N0CALL   :hi{suffix}");
+        let Packet::Message(m) = parse(b"APRS", info.as_bytes()).unwrap() else {
+            panic!("expected a message");
+        };
+        assert_eq!((m.id, m.reply_ack), (None, None), "{suffix:?}");
+        assert_eq!(m.text, &info.as_bytes()[11..]);
+    }
+    for (suffix, id, reply) in [("{1", "1", None), ("{12345}", "12345", None), ("{12}AB", "12", Some("AB"))] {
+        let info = format!(":N0CALL   :hi{suffix}");
+        let Packet::Message(m) = parse(b"APRS", info.as_bytes()).unwrap() else {
+            panic!("expected a message");
+        };
+        assert_eq!((m.text, m.id, m.reply_ack), (&b"hi"[..], Some(id.as_bytes()), reply.map(str::as_bytes)));
+    }
+}
+
+/// ferrite#946: a checksum mark with fewer than two digits after it is a cut-off sentence.
+#[test]
+fn nmea_truncated_checksum() {
+    use uaprs::parse::Error;
+    for suffix in ["*", "*A"] {
+        let info = format!("$GPRMC,0,A,4807.0,N,01131.0,E,0,0{suffix}");
+        assert_eq!(parse(b"APRS", info.as_bytes()), Err(Error::Nmea));
+    }
+    assert!(parse(b"APRS", b"$GPRMC,0,A,4807.0,N,01131.0,E,0,0").is_ok());
+}

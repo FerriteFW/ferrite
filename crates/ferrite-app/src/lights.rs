@@ -287,7 +287,8 @@ impl App {
         if bl != 0 && idle >= bl && self.lit & WARNED == 0 {
             // DISP-15.8, DISP-15.9: dimmed instead with 0 7 4 6 on, until 0 7 4 7's time more (if any)
             let more = DIM_OFF_TIMES[self.set.dim_off as usize % DIM_OFF_TIMES.len()] as u32 * 60_000;
-            let dim = self.set.dim && (more == 0 || idle - bl < more);
+            // DISP-16 on the RM-08: its light can't dim, so it goes dark whatever a moved or old setup has here
+            let dim = self.set.dim && !ferrite_core::model::NO_DIMMING && (more == 0 || idle - bl < more);
             self.lit = self.lit & !(DARK | DIM) | if dim { DIM } else { DARK };
         } else if idle < bl || bl == 0 {
             self.lit &= !(DARK | DIM);
@@ -298,7 +299,8 @@ impl App {
             self.lock_keys(false); // always Keypad, with no toast
         }
         let off = AUTO_OFF_TIMES[self.set.auto_off as usize % AUTO_OFF_TIMES.len()] as u32 * 60_000;
-        let idle = now.wrapping_sub(if after(self.awake, self.seen) { self.awake } else { self.seen });
+        // (the shorter of the two: which came later can't be told once one is 24.8 days old, and a radio in use went off)
+        let idle = now.wrapping_sub(self.awake).min(now.wrapping_sub(self.seen));
         if off != 0 {
             if idle >= off {
                 self.lit |= WANT_OFF;

@@ -375,3 +375,18 @@ fn a_presets_range_is_whole() {
         assert_eq!(std::str::from_utf8(ferrite_ui::widgets::fit(v.as_bytes(), &BODY, room)), Ok(v), "{room} px");
     }
 }
+
+/// APRS-21.1: a scan standing still while C receives on its chip says so on the scan screen, the words whole.
+#[test]
+fn a_scan_held_by_c_as_drawn() {
+    let mut t = T::ready();
+    let a = scanning(&mut t) as usize;
+    t.app.set_aprs_mode(true);
+    t.live.slots[2].squelch_open = true;
+    t.live.slots[a].freq = mhz(146);
+    t.wait(100);
+    t.shows("APRS on C");
+    t.live.slots[2].squelch_open = false;
+    t.wait(100);
+    t.shows("scanning");
+}

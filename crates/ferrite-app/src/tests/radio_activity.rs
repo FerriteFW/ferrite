@@ -325,6 +325,26 @@ fn a_slot_on_the_aprs_frequency_says_aprs_on_c() {
     assert_ne!(t.app.state(0, &t.live).0, "APRS on C");
 }
 
+/// APRS-21.1: a scan on C's chip stands still while C receives (C has priority there), and its state says "APRS on C";
+/// on the other chip, on a hit, with C quiet or APRS off it says what it did.
+#[test]
+fn a_scan_held_by_c_receiving_says_aprs_on_c() {
+    let mut t = ready();
+    t.app.set_aprs_mode(true);
+    let vhf = mhz(118) + 30_000;
+    (t.live.slots[0].scanning, t.live.slots[0].freq) = (true, vhf);
+    assert_eq!(t.app.state(0, &t.live).0, "scanning", "C quiet: they take turns");
+    t.live.slots[2].squelch_open = true;
+    assert_eq!(t.app.state(0, &t.live).0, "APRS on C");
+    t.live.slots[0].freq = mhz(446);
+    assert_eq!(t.app.state(0, &t.live).0, "scanning", "the other chip");
+    (t.live.slots[0].freq, t.live.slots[0].held, t.live.slots[0].squelch_open) = (vhf, true, true);
+    assert_eq!(t.app.state(0, &t.live).0, "RX");
+    (t.live.slots[0].held, t.live.slots[0].squelch_open) = (false, false);
+    t.app.set_aprs_mode(false);
+    assert_eq!(t.app.state(0, &t.live).0, "scanning");
+}
+
 /// TX-35.2, TX-35.3, TX-35.5: automatic transmissions are refused on an emergency frequency, with a toast.
 #[test]
 fn automatic_tx_refused_on_emergency() {

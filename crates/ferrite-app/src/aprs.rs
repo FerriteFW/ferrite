@@ -805,6 +805,14 @@ impl App {
         self.aprs_c() && s < APRS_SLOT && self.tuned_freq(s) == self.c_freq()
     }
 
+    /// APRS-21.1: slot `s`'s scan stands still: C, with receive priority, receives on the chip its stop needs. Its state
+    /// reads "APRS on C" too, or nothing said why it didn't move.
+    pub(crate) fn scan_waits_for_c(&self, s: u8, live: &ferrite_core::msg::LiveAll) -> bool {
+        let chip = |f| ferrite_core::freq::band(f).1;
+        let lv = &live.slots[s as usize];
+        lv.scanning && !lv.held && self.aprs_prio() && s < APRS_SLOT && live.slots[APRS_SLOT as usize].squelch_open && chip(lv.freq) == chip(self.c_freq())
+    }
+
     /// APRS-21.3: slot `s` (A or B) transmits on the APRS frequency while C is the APRS slot: voice there needs a
     /// person's PTT twice; VOX and remote PTT never key it.
     pub fn aprs_voice_gate(&self, s: u8) -> bool {

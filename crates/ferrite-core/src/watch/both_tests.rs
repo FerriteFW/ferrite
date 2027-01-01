@@ -583,3 +583,20 @@ fn a_random_operator_never_leaves_it_deaf() {
         assert!(r.log[k..].iter().any(|s| s.audio == Some(C)) && r.log[k..].iter().any(|s| s.audio == Some(0)), "seed {seed}: deaf");
     }
 }
+
+/// APRS-21.1, SCAN-21.4: a scan of C's own band takes turns with C, and stands still while C receives: a squelch on C that stays open stops it for good, which
+/// the slot's state says ("APRS on C").
+#[test]
+fn a_scan_on_cs_chip_stands_still_only_while_c_receives() {
+    let mut r = Radio::new(Cfg { set: 0b101, ..cfg([V1, U2, APRS]) }, true).scan("VVVVVVVV");
+    r.air = std::vec![(APRS, 5_000, 15_000)];
+    r.run(5_000);
+    let before = r.steps;
+    assert!(before > 50, "{before} steps in 5 s, C quiet");
+    r.run(500);
+    let held = r.steps;
+    r.run(9_000);
+    assert_eq!(r.steps, held, "C receives");
+    r.run(5_000);
+    assert!(r.steps > held + 50);
+}

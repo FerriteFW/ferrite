@@ -17,3 +17,4 @@ Everyone below agreed to the contributor agreement in [CLA.md](CLA.md), which co
 | Olgierd | [olgierd](https://github.com/olgierd) | Dec 20, 2026 | 1 | [ferrite#693](https://github.com/FerriteFW/ferrite/pull/693#issuecomment-7885857959) |
 | cmiami | [cmiami](https://github.com/cmiami) | Dec 22, 2026 | 1 | [ferrite#773](https://github.com/FerriteFW/ferrite/pull/773) |
 | SV3GKD | [dkatsariotis](https://github.com/dkatsariotis) | Dec 21, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7903703243) |
+| N3GW | [kr3kls](https://github.com/kr3kls) | Dec 31, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-8250002883) |

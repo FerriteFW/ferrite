@@ -54,7 +54,7 @@ impl Address {
             let c = b[i] >> 1;
             match c {
                 b' ' => {}
-                c if c.is_ascii_alphanumeric() && a.len as usize == i => {
+                c if (c.is_ascii_uppercase() || c.is_ascii_digit()) && a.len as usize == i => {
                     a.call[i] = c;
                     a.len += 1;
                 }
@@ -67,13 +67,18 @@ impl Address {
         Some((a, b[6] & 1 != 0))
     }
 
+    /// The SSID as on the air: four bits.
+    fn wire_ssid(&self) -> u8 {
+        self.ssid & 15
+    }
+
     /// The 7 address-field bytes; `last` sets the extension bit.
     pub fn to_field(&self, last: bool) -> [u8; 7] {
         let mut f = [0u8; 7];
         for i in 0..6 {
             f[i] = self.call[i] << 1;
         }
-        f[6] = 0x60 | ((self.ssid & 15) << 1) | ((self.repeated as u8) << 7) | last as u8;
+        f[6] = 0x60 | (self.wire_ssid() << 1) | ((self.repeated as u8) << 7) | last as u8;
         f
     }
 
@@ -84,7 +89,7 @@ impl Address {
 
     /// Same station (callsign and SSID), ignoring the repeated flag.
     pub fn same(&self, o: &Address) -> bool {
-        self.call() == o.call() && self.ssid == o.ssid
+        self.call() == o.call() && self.wire_ssid() == o.wire_ssid()
     }
 }
 
@@ -92,12 +97,13 @@ impl Address {
     /// `CALL` or `CALL-SSID` as bytes, without `core::fmt` (about 2 KB of flash a firmware may not want).
     pub fn emit(&self, out: &mut impl FnMut(u8)) {
         self.call().iter().for_each(|&c| out(c));
-        if self.ssid != 0 {
+        let ssid = self.wire_ssid();
+        if ssid != 0 {
             out(b'-');
-            if self.ssid >= 10 {
+            if ssid >= 10 {
                 out(b'1');
             }
-            out(b'0' + self.ssid % 10);
+            out(b'0' + ssid % 10);
         }
     }
 }
@@ -108,8 +114,9 @@ impl fmt::Display for Address {
         for &c in self.call() {
             fmt::Write::write_char(f, c as char)?;
         }
-        if self.ssid != 0 {
-            write!(f, "-{}", self.ssid)?;
+        let ssid = self.wire_ssid();
+        if ssid != 0 {
+            write!(f, "-{ssid}")?;
         }
         Ok(())
     }

@@ -650,9 +650,11 @@ fn dao(p: &mut Position, (south, west): Hemispheres, c: &mut Comment) {
             _ => None,
         };
         if let Some((dlat, dlon)) = off {
-            if c.cut(i, i + 5) {
-                p.lat += if south { -dlat } else { dlat };
-                p.lon += if west { -dlon } else { dlon };
+            let lat = p.lat + if south { -dlat } else { dlat };
+            let lon = p.lon + if west { -dlon } else { dlon };
+            if lat.abs() <= 90_000_000 && lon.abs() <= 180_000_000 && c.cut(i, i + 5) {
+                p.lat = lat;
+                p.lon = lon;
             }
             return;
         }
@@ -856,11 +858,11 @@ fn mic_e<'a>(dest: &[u8], b: &'a [u8]) -> Result<Packet<'a>, Error> {
     }
     let mut p = Position::new(lat, lon, table, code, Format::MicE);
     p.ambiguity = blanks;
-    // Speed and course: SP DC SE, each + 28.
-    let (sp, dc, se) = (b8[3] as i32 - 28, b8[4] as i32 - 28, b8[5] as i32 - 28);
-    if sp < 0 || dc < 0 || se < 0 {
+    // Speed and course: SP DC SE, each + 28, in 7 bits.
+    if !b8[3..6].iter().all(|v| (28..=127).contains(v)) {
         return Err(Error::MicE);
     }
+    let (sp, dc, se) = (b8[3] as i32 - 28, b8[4] as i32 - 28, b8[5] as i32 - 28);
     let mut speed = sp * 10 + dc / 10;
     if speed >= 800 {
         speed -= 800;
@@ -927,9 +929,11 @@ fn message(b: &[u8]) -> Result<Packet<'_>, Error> {
         Some(i) if (2..=8).contains(&(body.len() - i)) => {
             let tag = trim_end(&body[i + 1..]);
             match tag.iter().position(|&c| c == b'}') {
-                Some(j) => (&body[..i], Some(&tag[..j]), Some(&tag[j + 1..]).filter(|r| !r.is_empty())),
-                None if tag.len() <= 5 => (&body[..i], Some(tag), None),
-                None => (body, None, None),
+                Some(j) if (1..=5).contains(&j) => {
+                    (&body[..i], Some(&tag[..j]), Some(&tag[j + 1..]).filter(|r| !r.is_empty()))
+                }
+                None if (1..=5).contains(&tag.len()) => (&body[..i], Some(tag), None),
+                _ => (body, None, None),
             }
         }
         _ => (body, None, None),
@@ -1004,7 +1008,7 @@ fn positionless_weather(b: &[u8]) -> Result<Packet<'_>, Error> {
 fn nmea<'a>(dest: &[u8], b: &'a [u8]) -> Result<Packet<'a>, Error> {
     // Checksum: XOR of everything between '$' and '*'.
     let (body, sum) = match b.iter().position(|&c| c == b'*') {
-        Some(i) => (&b[..i], b.get(i + 1..i + 3)),
+        Some(i) => (&b[..i], Some(b.get(i + 1..i + 3).ok_or(Error::Nmea)?)),
         None => (trim_end(b), None),
     };
     if let Some(s) = sum {

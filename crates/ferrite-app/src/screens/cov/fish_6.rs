@@ -69,7 +69,7 @@ impl Data for Sky {
         self.0.get()
     }
     fn sat(&self, i: u8) -> Option<Sat> {
-        (i < self.0.get()).then(|| Sat { prn: 21 + i, snr: 45, used: i % 2 == 0, beidou: i % 3 == 0, elev: 20 + 5 * i, azim: 29 * i as u16 })
+        (i < self.0.get()).then(|| Sat { prn: 21 + i, snr: 45, used: i % 2 == 0, beidou: i % 3 == 0, elev: 20 + 5 * i, azim: 29 * i as u16, placed: true })
     }
 }
 
@@ -120,6 +120,41 @@ fn satellite_bars_leave_nothing_behind() {
         }
     }
     assert!(bad.is_empty(), "(from, to, pixels left): {bad:?}");
+}
+
+/// One satellite, number 9, used, at 0/0: its place known or not.
+struct One(bool);
+
+impl Data for One {
+    fn sats(&self) -> u8 {
+        1
+    }
+    fn sat(&self, _: u8) -> Option<Sat> {
+        Some(Sat { prn: 9, snr: 23, used: true, beidou: false, elev: 0, azim: 0, placed: self.0 })
+    }
+}
+
+/// GPS-18.2: a satellite whose place isn't known is counted and has its bar and number, but no dot over the plot's N;
+/// one really at 0/0 is drawn there, and the plot is drawn again once the place is known.
+/// GPS-18.3: one satellite's bar is a bar, not the page's width.
+#[test]
+fn a_satellite_without_a_place_has_only_its_bar() {
+    let nines = |placed| {
+        let (mut app, mut rec) = (App::new(crate::tests::set(), crate::tests::alert()), super::Texts(Vec::new()));
+        crate::screens::gps::satellites(&mut app, &mut rec, &One(placed), None);
+        assert!(rec.0.iter().any(|t| t.contains("1 in view")), "{:?}", rec.0);
+        rec.0.iter().filter(|t| *t == "9").count()
+    };
+    assert_eq!((nines(true), nines(false)), (2, 1), "the plot's and the bar's; the bar's alone");
+
+    let (mut app, mut fb) = (App::new(crate::tests::set(), crate::tests::alert()), FrameBuffer::new());
+    crate::screens::gps::satellites(&mut app, &mut fb, &One(false), None);
+    let without = fb.px.clone();
+    let blue = |y: i32| (0..ferrite_ui::panel::W).filter(|&x| fb.at(x, y) == ferrite_ui::gfx::BLUE).count() as i32;
+    let widest = (0..ferrite_ui::panel::H).map(blue).max().unwrap();
+    assert!((12..=crate::screens::gps::BAR_MAX).contains(&widest), "the bar is {widest} px wide");
+    crate::screens::gps::satellites(&mut app, &mut fb, &One(true), None);
+    assert!(without != fb.px, "its dot comes with its place");
 }
 
 /// CHAN-27: a zone over four bands with long names says "+1" whole: the count was cut off.

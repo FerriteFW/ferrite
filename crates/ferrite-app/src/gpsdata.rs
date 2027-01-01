@@ -484,7 +484,7 @@ impl Data for GpsData {
             return None;
         }
         let s = sky.sat[i as usize];
-        Some(Sat { prn: s.prn, snr: s.snr, used: s.flags & 1 != 0, beidou: s.flags & 2 != 0, elev: s.elev, azim: s.azim_2 as u16 * 2 })
+        Some(Sat { prn: s.prn, snr: s.snr, used: s.flags & 1 != 0, beidou: s.flags & 2 != 0, elev: s.elev, azim: s.azim_2 as u16 * 2, placed: s.flags & 4 == 0 })
     }
 }
 
@@ -1050,9 +1050,10 @@ mod tests {
     fn satellites() {
         use ferrite_core::msg::{GpsSky, SkySat};
         let g = GpsData::default();
-        let mut sky = GpsSky { n: 2, sat: [SkySat::default(); 16] };
+        let mut sky = GpsSky { n: 3, sat: [SkySat::default(); 16] };
         sky.sat[0] = SkySat { prn: 5, snr: 40, elev: 60, azim_2: 90, flags: 1 };
         sky.sat[1] = SkySat { prn: 21, snr: 0, elev: 10, azim_2: 170, flags: 2 };
+        sky.sat[2] = SkySat { prn: 9, snr: 23, elev: 0, azim_2: 0, flags: 4 };
         let v = g.version();
         g.set_sky(sky);
         assert_eq!(g.version(), v + 1);
@@ -1061,12 +1062,13 @@ mod tests {
         assert_eq!(g.sats(), 0, "the module off: none");
         assert!(g.sat(0).is_none());
         g.set_fix(GpsFix { on: true, ..GpsFix::default() });
-        assert_eq!(g.sats(), 2);
+        assert_eq!(g.sats(), 3);
         let s = g.sat(0).unwrap();
         assert_eq!((s.prn, s.snr, s.used, s.beidou, s.elev, s.azim), (5, 40, true, false, 60, 180));
         let s = g.sat(1).unwrap();
         assert_eq!((s.used, s.beidou, s.azim), (false, true, 340));
-        assert!(g.sat(2).is_none());
+        assert!(g.sat(0).unwrap().placed && g.sat(1).unwrap().placed && !g.sat(2).unwrap().placed, "GPS-18.2");
+        assert!(g.sat(3).is_none());
         assert!(g.raw().on);
     }
 

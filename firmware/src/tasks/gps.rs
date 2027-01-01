@@ -476,10 +476,9 @@ impl GpsUi {
         self.clock = self.clock.map(|c| ferrite_app::gpsdata::clock_now(c, now));
         let utc = self.clock.map(|c| c.0);
         // SAT-5: satellite mode's clock (GPS time, whatever 0 6 6 says, else by hand: "time ±1 min") and observer
-        // (the fix, else the fixed position).
+        // (the fix, the phone's or the fixed position, else the last fix, however old).
         let (sat_utc, by_gps) = g.sat_time(utc);
-        let here = g.fix().map(|f| (f.pos.lat, f.pos.lon, f.alt_m));
-        app.sat_clock(sat_utc, by_gps, here);
+        app.sat_clock(sat_utc, by_gps, g.observer());
         let set = app.settings();
         match utc {
             Some(u) => {

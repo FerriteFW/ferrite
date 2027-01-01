@@ -157,6 +157,20 @@ fn a_satellite_without_a_place_has_only_its_bar() {
     assert!(without != fb.px, "its dot comes with its place");
 }
 
+/// SAT-5: with no position the tracker says how to give one, and the menu number isn't broken over two lines.
+#[test]
+fn the_tracker_without_a_position_keeps_the_menu_number_whole() {
+    let mut t = T::new();
+    t.app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(ferrite_core::sat::data::Live::new(crate::sat::SimSats::new(crate::sat::sample())))));
+    t.app.sat_clock(Some(crate::sat::SIM_T0), true, None);
+    t.app.open(crate::screens::nav::Dest::Satellites);
+    t.app.sat_tick();
+    let mut rec = super::Texts(Vec::new());
+    t.app.render_texts(&mut rec, &t.live, &t.dev, &t.s);
+    assert!(rec.0.iter().any(|s| s == "No position"), "{:?}", rec.0);
+    assert!(rec.0.iter().any(|s| s.contains("0 6 9")), "{:?}", rec.0);
+}
+
 /// CHAN-27: a zone over four bands with long names says "+1" whole: the count was cut off.
 #[test]
 fn the_preview_counts_every_band() {

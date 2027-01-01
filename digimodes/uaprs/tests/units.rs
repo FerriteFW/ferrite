@@ -904,3 +904,15 @@ fn dao_bounds() {
         assert!(comment.bytes().eq(*b"!w{{!"));
     }
 }
+
+/// ferrite#944: Mic-E speed and course bytes are 28 to 127.
+#[test]
+fn mic_e_speed_bound() {
+    use uaprs::parse::Error;
+    for (i, bad) in [(4, 27), (4, 128), (5, 27), (5, 0xff), (6, 27), (6, 128)] {
+        let mut info = *b"\x60(2!l  >/";
+        assert!(parse(b"S32U6T", &info).is_ok());
+        info[i] = bad;
+        assert_eq!(parse(b"S32U6T", &info), Err(Error::MicE), "byte {i} = {bad}");
+    }
+}

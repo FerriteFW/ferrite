@@ -858,11 +858,11 @@ fn mic_e<'a>(dest: &[u8], b: &'a [u8]) -> Result<Packet<'a>, Error> {
     }
     let mut p = Position::new(lat, lon, table, code, Format::MicE);
     p.ambiguity = blanks;
-    // Speed and course: SP DC SE, each + 28.
-    let (sp, dc, se) = (b8[3] as i32 - 28, b8[4] as i32 - 28, b8[5] as i32 - 28);
-    if sp < 0 || dc < 0 || se < 0 {
+    // Speed and course: SP DC SE, each + 28, in 7 bits.
+    if !b8[3..6].iter().all(|v| (28..=127).contains(v)) {
         return Err(Error::MicE);
     }
+    let (sp, dc, se) = (b8[3] as i32 - 28, b8[4] as i32 - 28, b8[5] as i32 - 28);
     let mut speed = sp * 10 + dc / 10;
     if speed >= 800 {
         speed -= 800;

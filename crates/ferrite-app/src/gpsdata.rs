@@ -55,7 +55,8 @@ pub const AUTO_HOLD_S: u16 = 60;
 /// What needs a position now, for Auto (GPS-1.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
-    /// (a) APRS mode on with position beacons (any beacon mode, or a beacon after voice) and no fixed position (GPS-3).
+    /// (a) APRS mode on with position beacons (any beacon mode, or a beacon after voice), unless they send the
+    /// fixed position (0 5 5 4 on Fixed, APRS-31).
     pub aprs: bool,
     /// (b) A GPS screen open: position, satellites, waypoints, go to a waypoint.
     pub screen: bool,
@@ -79,7 +80,7 @@ pub fn needs(app: &crate::App, alarm: bool, phone_send: bool) -> Needs {
     let c = app.aprs_cfg();
     Needs {
         // decision 442: the fixed position stands in; decision 549: so does a phone position beacons may send
-        aprs: app.aprs_positions() && (c.mode() != 0 || c.after_voice) && !set.fixed_on && !phone_send,
+        aprs: app.aprs_positions() && (c.mode() != 0 || c.after_voice) && !(set.aprs_fixed && set.fixed_on) && !phone_send,
         screen: matches!(app.screen(), crate::Screen::Gps(_)),
         alarm,
         clock: set.clock_gps,
@@ -750,10 +751,29 @@ mod tests {
         }
     }
 
-    /// GPS-1.5 (a): APRS mode on with position beacons and no fixed position needs it; beacons off, a fixed
-    /// position, or APRS mode off don't. A beacon after voice is a position beacon too.
+    /// GPS-1.5 (a), APRS-31 (ferrite#954): with the position source GPS, a fixed position set doesn't stand in for the
+    /// receiver, as beacons wait for its fix: smart beaconing keeps Auto's module on long after the GPS page closed.
     #[test]
-    fn auto_needs_aprs_beacons_without_a_fixed_position() {
+    fn auto_stays_on_for_gps_beacons_with_a_fixed_position_set() {
+        let mut app = auto_app();
+        app.settings_mut().fixed_on = true;
+        for beacon in [1, 2, crate::aprs::SMART as u8] {
+            app.set_aprs(crate::aprs::AprsCfg { beacon, ..crate::aprs::AprsCfg::DEFAULT });
+            app.set_aprs_mode(true);
+            app.open(crate::screens::nav::Dest::GpsPosition);
+            auto_step(&mut app, &F(true), false, 0);
+            app.go_home();
+            for s in [1, 59, 61, 600] {
+                auto_step(&mut app, &F(true), false, s * 1000);
+                assert!(app.gps_cfg().on, "beacon mode {beacon}: off {s} s after the GPS page");
+            }
+        }
+    }
+
+    /// GPS-1.5 (a): APRS mode on with position beacons needs it; beacons off, the source Fixed with a fixed
+    /// position set, or APRS mode off don't. A beacon after voice is a position beacon too.
+    #[test]
+    fn auto_needs_aprs_beacons() {
         let mut app = auto_app();
         let timed = crate::aprs::AprsCfg { beacon: 2 + 3, ..crate::aprs::AprsCfg::DEFAULT };
         app.set_aprs(timed);
@@ -763,11 +783,12 @@ mod tests {
         auto_step(&mut app, &F(false), false, 0);
         assert!(app.gps_cfg().on, "Auto powers the module (GPS-1.5)");
         app.settings_mut().fixed_on = true;
-        assert!(!needs(&app, false, false).aprs, "the fixed position stands in (GPS-3)");
+        app.settings_mut().aprs_fixed = true;
+        assert!(!needs(&app, false, false).aprs, "the source Fixed: beacons send the fixed position (APRS-31)");
         app.settings_mut().fixed_on = false;
-        assert!(!needs(&app, false, true).aprs, "so does a phone position beacons may send (LINK-72.1)");
-        app.settings_mut().fixed_on = true;
-        app.settings_mut().fixed_on = false;
+        assert!(needs(&app, false, false).aprs, "the source Fixed with none set sends the fix");
+        app.settings_mut().aprs_fixed = false;
+        assert!(!needs(&app, false, true).aprs, "a phone position beacons may send stands in (LINK-72.1)");
         app.set_aprs(crate::aprs::AprsCfg { beacon: 0, ..timed });
         assert!(!needs(&app, false, false).aprs, "beacons off");
         app.set_aprs(crate::aprs::AprsCfg { beacon: 0, after_voice: true, ..timed });
@@ -817,15 +838,15 @@ mod tests {
     }
 
     /// GPS-1.5 (a), APRS-29.2: Tracker (beacons only, APRS mode itself off) needs a position like APRS mode does,
-    /// so Auto powers the module for its beacons; a fixed position stands in.
+    /// so Auto powers the module for its beacons, unless they send the fixed position.
     #[test]
     fn auto_needs_a_position_for_tracker() {
         let mut app = auto_app();
         app.set_aprs_select(1);
         assert!(!app.aprs_on() && app.aprs_positions(), "Tracker: APRS mode off, beacons on");
         assert!(needs(&app, false, false).aprs, "Tracker's beacons need a position");
-        app.settings_mut().fixed_on = true;
-        assert!(!needs(&app, false, false).aprs, "the fixed position stands in (GPS-3)");
+        (app.settings_mut().fixed_on, app.settings_mut().aprs_fixed) = (true, true);
+        assert!(!needs(&app, false, false).aprs, "the source Fixed sends the fixed position (APRS-31)");
         app.settings_mut().fixed_on = false;
         app.set_aprs_select(0);
         assert!(!needs(&app, false, false).aprs, "Off needs nothing");

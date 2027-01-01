@@ -365,7 +365,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Dialer||", txtc!("Type and send DTMF."),
         "Memories||", txtc!("16 stored sequences."),
         "Speed|100 ms|", txtc!("Each tone and each gap."),
-        "Sidetone|On|", txtc!("Hear the digits you send."),
+        "Sidetone|High|", txtc!("Hear the digits you send."),
         "Start delay|300 ms|", txtc!("Wait after key-up so a repeater opens."),
     )),
     ((8, 6), items!(
@@ -609,6 +609,8 @@ enum At {
     Bool(u16),
     /// GPS-1: Off, Auto, On in menu order (stored 0, 2, 1: the old on/off byte reads as it was, GPS-1.4).
     Gps,
+    /// DTMF-8.2: Off, Low, Mid, High in menu order (stored 0, 2, 3, 1: the old on/off byte reads as it was).
+    Sidetone,
     /// A `u8` field of the APRS settings ([`AprsCfg`]), at this offset (`aprs!`).
     Aprs(u16),
     /// A `bool` field of the APRS settings.
@@ -635,6 +637,7 @@ impl Setting {
             // is in bounds and the byte there is initialized; a bool's byte is 0 or 1.
             At::Byte(o) | At::Bool(o) => unsafe { *(s as *const Settings as *const u8).add(o as usize) },
             At::Gps => crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
+            At::Sidetone => s.sidetone(),
             // SAFETY: the same, by `aprs!`, for `AprsCfg`.
             At::Aprs(o) | At::AprsBool(o) => unsafe { *(a as *const AprsCfg as *const u8).add(o as usize) },
             At::None => 0,
@@ -659,6 +662,7 @@ impl Setting {
             At::Byte(o) => unsafe { *p.add(o as usize) = v },
             At::Bool(o) => unsafe { *p.add(o as usize) = (v != 0) as u8 },
             At::Gps => s.gps = crate::settings::GPS_ORDER[v as usize % 3],
+            At::Sidetone => s.dtmf_sidetone = crate::settings::SIDETONE_ORDER[v as usize % 4],
             // SAFETY: the same, by `aprs!`, for `AprsCfg`.
             At::Aprs(o) => unsafe { *q.add(o as usize) = v },
             At::AprsBool(o) => unsafe { *q.add(o as usize) = (v != 0) as u8 },
@@ -964,7 +968,8 @@ static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([8, 4, 0], end_tone: u8, pick!(END_TONE_NAMES), SlotTones),
     // 50-200 ms in 10 ms steps (DTMF-3)
     field!([8, 5, 3], dtmf_ms: u8, Kind::Level(50, 200, 10, dtmf_ms_text), TxTones),
-    field!([8, 5, 4], dtmf_sidetone: bool, Kind::Flip(&ON_OFF), TxTones),
+    // DTMF-8: Off, Low, Mid, High in menu order (stored 0, 2, 3, 1, DTMF-8.2)
+    Setting { path: [8, 5, 4], kind: pick!(crate::settings::SIDETONES), at: At::Sidetone, tell: Tell::TxTones },
     // 0-1000 ms in 50 ms steps (DTMF-3)
     field!([8, 5, 5], dtmf_delay: u8, Kind::Level(0, 100, 5, dtmf_delay_text), TxTones),
     field!([8, 6, 2], cw_id: u8, pick!(CW_ID_MODES), TxTones),

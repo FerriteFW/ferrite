@@ -300,8 +300,8 @@ pub struct Settings {
     pub auto_off: u8,
     /// 0 9 1 1: auto key lock (KEY-20, [`AUTO_LOCK_TIMES`] index; 0 off).
     pub auto_lock: u8,
-    /// 0 8 5 4: hear the DTMF digits sent, at beep volume.
-    pub dtmf_sidetone: bool,
+    /// 0 8 5 4 (DTMF-8): hear the DTMF digits sent, and how loud: a stored value of [`SIDETONE_ORDER`].
+    pub dtmf_sidetone: u8,
     /// 0 7 5 4: a tone on arriving at a waypoint.
     pub arrival_tone: bool,
     /// The channel lists show hidden channels too (their options).
@@ -534,6 +534,12 @@ pub const GPS_AUTO: u8 = 2;
 /// 0 6 1's values in menu order (Off, Auto, On), and the stored value of each.
 pub const GPS_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Auto\0On\0");
 pub const GPS_ORDER: [u8; 3] = [GPS_OFF, GPS_AUTO, GPS_ON];
+/// 0 8 5 4's values in menu order, and the stored value of each (DTMF-8.2). 0 and 1 are the old on/off byte's Off and
+/// On, and On was today's High, so a radio keeps what it had; firmware from before 0.9.20 reads Low and Mid as On.
+pub const SIDETONES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Low\0Mid\0High\0");
+pub const SIDETONE_ORDER: [u8; 4] = [0, 2, 3, SIDETONE_ON];
+/// The old byte's On: High.
+pub const SIDETONE_ON: u8 = 1;
 /// 0 7 7 2 (PWR-24): Low Power Mode.
 pub const LPM_MODES: [&str; 3] = ["Off", "On", "Auto"];
 /// 0 7 7 3 (PWR-24.3): the battery % Auto enters below.
@@ -703,7 +709,7 @@ impl Settings {
         leds: 2,
         auto_off: 0,
         auto_lock: 0,
-        dtmf_sidetone: true,
+        dtmf_sidetone: SIDETONE_ON,
         arrival_tone: true,
         show_hidden: false,
         chan_only: false,
@@ -819,6 +825,9 @@ impl Settings {
         if self.lpm as usize >= LPM_MODES.len() {
             self.lpm = 0;
         }
+        if self.dtmf_sidetone as usize >= SIDETONE_ORDER.len() {
+            self.dtmf_sidetone = SIDETONE_ON;
+        }
         if self.gps > GPS_AUTO {
             self.gps = GPS_AUTO;
         }
@@ -848,6 +857,12 @@ impl Settings {
         if self.permit_vol > PERMIT_VOL_TOP {
             self.permit_vol = PERMIT_VOL_ZERO; // TONE-21.5
         }
+    }
+
+    /// DTMF-8 (0 8 5 4): the sidetone in menu order, as the Radio task takes it
+    /// ([`ferrite_core::tonegen::SIDETONE_OFF`] to `SIDETONE_HIGH`); a damaged byte reads High.
+    pub fn sidetone(&self) -> u8 {
+        SIDETONE_ORDER.iter().position(|&v| v == self.dtmf_sidetone).unwrap_or(3) as u8
     }
 
     /// TONE-21.5 (0 7 5 8): the talk permit's volume as steps from Beep volume (-5 to +5).

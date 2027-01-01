@@ -2553,7 +2553,7 @@ impl App {
     /// radio-wide ones and the callsign for CW ID (each slot's end tone and tail go with the slot).
     pub(crate) fn send_tx_tones(&mut self) {
         let s = &self.set;
-        self.out.push(RadioCmd::TxTones { phase: s.tail_phase % 4, cw: s.cw_id % 3, sidetone: s.dtmf_sidetone });
+        self.out.push(RadioCmd::TxTones { phase: s.tail_phase % 4, cw: s.cw_id % 3, sidetone: s.sidetone() });
         self.cw_sent = screens::shared::Mix::new().h(&s.callsign).get();
         let call = s.callsign.as_bytes();
         for chunk in 0..2u8 {

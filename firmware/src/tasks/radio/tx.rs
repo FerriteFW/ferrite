@@ -553,7 +553,11 @@ impl Radio {
 
     /// TX-49.2: any unkey (release, cut, a refusal after the set-up, a pass's end): transmit lets go of its chip,
     /// its tones off there (a cut in the middle of a burst, a DTMF digit or the end tone left the generator on).
+    /// DTMF-8.1: and its audio output back up, if a sidetone turned down was still playing.
     pub(super) fn tx_release(&mut self) {
+        if let Some((n, r)) = self.tx.sidetone_was.take().filter(|&(n, _)| self.has(n)) {
+            radio_chip::sidetone_back(self.chip(n), &mut Some(r));
+        }
         if let Some((n, off)) = self.own.release_tx().filter(|&(n, _)| self.has(n)) {
             radio_chip::own_off(self.chip(n), off);
         }
@@ -569,12 +573,14 @@ impl Radio {
         if !self.has(n) {
             return;
         }
-        let heard = dtmf.is_none() || self.tx.sidetone; // DTMF-8's setting; the burst is always heard
-        let (sending, mic_ok) = radio_chip::keyed_tone(self.chip(n), hz, dtmf, heard);
+        let level = self.tx.sidetone; // DTMF-8's setting; the burst is always heard
+        let mut was = self.tx.sidetone_was.filter(|w| w.0 == n).map(|w| w.1);
+        let (_, mic_ok, heard) = radio_chip::keyed_tone_at(self.chip(n), hz, dtmf, level, &mut was);
+        self.tx.sidetone_was = was.map(|w| (n, w));
         if !mic_ok {
             log(b"tx mic read-back failed, chip ", n as u32);
         }
-        speaker(sending && heard);
+        speaker(heard);
     }
 
     /// A tone sequence on the keyed chip, still keyed (TONE-8: end tone, CW ID): tone transmit with the microphone

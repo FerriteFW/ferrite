@@ -364,8 +364,6 @@ struct Radio {
     #[cfg(feature = "tx")]
     tx_af_off: u16,
     rx_af_off: u16,
-    /// The beep volume's tone gain (SND-3, 0 7 5 2: `tonegen::beep_gain`).
-    beep_gain: u8,
     /// The DAC beep's level (1-11, `hal::tone`), from the beep volume (SND-3: Low, Mid, High -> 5, 7, 9).
     beep_level: u8,
     /// TONE-21: 0 7 5 7's talk permit sequence ([`RadioCmd::PermitStep`]); all 0 ms: none.
@@ -568,12 +566,14 @@ struct Tx {
     tail: [bool; 4],
     slot: u8,
     /// 0 8 8 3's phase (0 55 Hz, 1-3 the CTCSS phase shifts), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey)
-    /// with the callsign (0 8 6 1; empty: no ID, VOX-10), 0 8 5 4's DTMF sidetone (DTMF-8).
+    /// with the callsign (0 8 6 1; empty: no ID, VOX-10), 0 8 5 4's DTMF sidetone level (DTMF-8).
     phase: u8,
     cw: u8,
     cw_call: [u8; 10],
     cw_len: u8,
-    sidetone: bool,
+    sidetone: u8,
+    /// DTMF-8.1: the chip whose REG_48 the sidetone's level turned down, and what it was.
+    sidetone_was: Option<(u8, u16)>,
     /// The chip keyed now: the tones at unkey play on it after the path machine has planned the unkey.
     chip: Option<u8>,
     /// VOX (VOX-2, VOX-5, VOX-14): level 1-9 or 0 off, tail in 100 ms, the detector, and when PA0 was last read.
@@ -1073,7 +1073,6 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             #[cfg(feature = "tx")]
             tx_af_off: 0,
             rx_af_off: 0,
-            beep_gain: tonegen::beep_gain(3), // Mid
             beep_level: 7,
             permit: [(0, 0); ferrite_core::permit::SLOTS],
             permit_vol: 0,
@@ -1129,7 +1128,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
                 cw: 0,
                 cw_call: [0; 10],
                 cw_len: 0,
-                sidetone: true,
+                sidetone: tonegen::SIDETONE_HIGH,
+                sidetone_was: None,
                 dtmf: (100, 30),
                 digits: [0; 16],
                 dialled: false,

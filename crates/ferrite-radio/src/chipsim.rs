@@ -265,6 +265,8 @@ pub struct Sim {
     tx_tone: u16,
     sat_tone: u16,
     tx_audio: Option<TxAudio>,
+    /// DTMF-8.1: REG_48 before a sidetone turned it down (`tx.sidetone_was`).
+    sidetone_was: Option<u16>,
     pub excl: Option<Excl>,
     pub asleep: bool,
     pub active: u8,
@@ -344,6 +346,7 @@ impl Sim {
             tx_tone: 0x8000 | 0o23,
             sat_tone: 0x8000 | 0o23,
             tx_audio: None,
+            sidetone_was: None,
             excl: None,
             asleep: false,
             active: 0,
@@ -825,16 +828,19 @@ impl Sim {
         if t == Tone::SynthFsk && self.own.owner(n) != Use::Tx {
             return;
         }
+        // the DTMF sidetone at Low: the chip's audio output turned down (DTMF-8.1)
+        let low = ferrite_core::tonegen::SIDETONE_LOW;
+        let mut was = self.sidetone_was;
         let mut bk = self.bk(n, Writer::Of(Use::Tx));
         match t {
             Tone::Burst => {
-                chip::keyed_tone(&mut bk, Some(1750), None, true);
+                chip::keyed_tone_at(&mut bk, Some(1750), None, low, &mut was);
             }
             Tone::Dtmf => {
-                chip::keyed_tone(&mut bk, None, Some('5'), true);
+                chip::keyed_tone_at(&mut bk, None, Some('5'), low, &mut was);
             }
             Tone::Mic => {
-                chip::keyed_tone(&mut bk, None, None, true);
+                chip::keyed_tone_at(&mut bk, None, None, low, &mut was);
             }
             Tone::EndTone => {
                 chip::tones_begin(&mut bk);
@@ -855,6 +861,7 @@ impl Sim {
             }
             Tone::FskFrame => {}
         }
+        self.sidetone_was = was;
     }
 
     /// Any unkey: the bench's frames stopped (`fsk_tx_stop`), the sequencer's release plan (the end tone, the unkey
@@ -879,6 +886,8 @@ impl Sim {
     fn unkeyed(&mut self, n: u8, how: Key) {
         self.keyed = None;
         self.tx_audio = None;
+        let mut was = self.sidetone_was.take();
+        chip::sidetone_back(&mut self.bk(n, Writer::Of(Use::Tx)), &mut was);
         if let Some((m, o)) = self.own.release_tx() {
             chip::own_off(&mut self.bk_releasing(m, Use::Tx), o);
         }

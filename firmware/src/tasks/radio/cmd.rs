@@ -261,9 +261,8 @@ impl Radio {
                 }
             }
             RadioCmd::BeepVol(v) => {
-                // SND-3, SND-3.1: Low, Mid, High, Max. The DAC beep at levels 5, 7, 9, 11 (11 full scale); the DTMF
-                // sidetone (on the BK4829, it goes on air) at the matching points of the generator's 1-5 scale, Max as High.
-                self.beep_gain = tonegen::sidetone_gain(v);
+                // SND-3, SND-3.1: Low, Mid, High, Max. The DAC beep at levels 5, 7, 9, 11 (11 full scale). The DTMF
+                // sidetone comes from the BK4829, with a level of its own (0 8 5 4, DTMF-8).
                 self.beep_level = tonegen::beep_level(v);
             }
             #[cfg(feature = "tx")]

@@ -41,7 +41,8 @@ const ON_PURPOSE: [(Version, &str, Option<&str>, &str); 4] = [
 ];
 
 /// Settings that were a bool and hold a number since: an older release's off and on are 0 and 1 (its byte is the same).
-const WAS_BOOL: [&str; 2] = ["settings.tracker", "settings.boot_card"]; // 0.9.19, APRS-29.2; 0.9.20, BOOT-20.2
+/// 0.9.19, APRS-29.2; 0.9.20, BOOT-20.2; 0.9.20, DTMF-8.2.
+const WAS_BOOL: [&str; 3] = ["settings.tracker", "settings.boot_card", "settings.dtmf_sidetone"];
 
 /// Settings under another name in the menu now: the old one, today's.
 const RENAMED: [(&str, &str); 12] = [

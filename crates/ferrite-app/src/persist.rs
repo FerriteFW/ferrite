@@ -828,6 +828,32 @@ mod tests {
         assert_eq!(b.gps, GPS_AUTO, "out of range: Auto");
     }
 
+    /// DTMF-8.2 (ferrite#688): 0 8 5 4's levels use the old on/off byte. An old Off reads Off and an old On High, the
+    /// record's length is unchanged, a value out of range reads High, and an older firmware (`!= 0`) reads every
+    /// level as On.
+    #[test]
+    fn old_sidetone_on_off_is_kept() {
+        use ferrite_core::tonegen::{SIDETONE_HIGH, SIDETONE_LOW, SIDETONE_MID, SIDETONE_OFF};
+        let save = |dtmf_sidetone: u8| {
+            let mut v = Vec2(std::vec::Vec::new());
+            Settings { dtmf_sidetone, ..Settings::DEFAULT }.save(&mut v);
+            v.0
+        };
+        let (off, on) = (save(0), save(1));
+        assert_eq!(off.len(), on.len());
+        let at = off.iter().zip(&on).position(|(a, b)| a != b).unwrap();
+        assert_eq!((off[at], on[at]), (false as u8, true as u8), "as the old bool saved Off and On");
+        for (byte, want) in [(0, SIDETONE_OFF), (1, SIDETONE_HIGH), (2, SIDETONE_LOW), (3, SIDETONE_MID), (7, SIDETONE_HIGH)] {
+            let mut w = on.clone();
+            w[at] = byte;
+            let mut b = Settings::DEFAULT;
+            b.load(&mut SliceSource(&w));
+            b.sanitize();
+            assert_eq!(b.sidetone(), want, "byte {byte}");
+        }
+        assert_eq!(Settings::DEFAULT.sidetone(), SIDETONE_HIGH, "as loud as before by default");
+    }
+
     /// A scan priority period past 0 1 3's choices (a damaged record) loads as the default (found by fuzzing).
     #[test]
     fn scan_priority_out_of_range_loads_as_the_default() {

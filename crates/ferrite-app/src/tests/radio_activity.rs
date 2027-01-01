@@ -1655,7 +1655,16 @@ fn transmit_tones_reach_the_radio() {
     assert!(c.contains(&RadioCmd::CwCall { chunk: 0, text: *b"VA7FE" }) && c.contains(&RadioCmd::CwCall { chunk: 1, text: [b'R', 0, 0, 0, 0] }), "{c:?}");
     t.app.knob(1, t.t, &store());
     assert_eq!(t.app.set.cw_id, 1);
-    assert!(t.cmds().contains(&RadioCmd::TxTones { phase: 0, cw: 1, sidetone: true }));
+    assert!(t.cmds().contains(&RadioCmd::TxTones { phase: 0, cw: 1, sidetone: ferrite_core::tonegen::SIDETONE_HIGH }));
+    // DTMF-8: 0 8 5 4 in menu order, round, each told to the radio
+    use ferrite_core::tonegen::{SIDETONE_HIGH, SIDETONE_LOW, SIDETONE_MID, SIDETONE_OFF};
+    t.app.go_home();
+    menu0(&mut t, &[8, 5, 4]);
+    for want in [SIDETONE_OFF, SIDETONE_LOW, SIDETONE_MID, SIDETONE_HIGH] {
+        t.app.knob(1, t.t, &store());
+        assert_eq!(t.app.set.sidetone(), want);
+        assert!(t.cmds().contains(&RadioCmd::TxTones { phase: 0, cw: 1, sidetone: want }), "{want}");
+    }
     // 0 8 4: every slot's end tone follows (Beep = END_TONES[1]).
     t.app.set.end_tone = 1;
     t.app.send_slot_tones();

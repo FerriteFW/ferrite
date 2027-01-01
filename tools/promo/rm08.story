@@ -22,24 +22,6 @@ script:
   press SLOT
   wait 2500ms
 ---
-title: Drive view
-hold: 2.5
-layout: left
-left: MENU 0 7 3 6: home as one big card, for a glance from the driver's seat, the whole card green while it receives.
-right: On Auto it comes up by itself while the GPS says the car is moving, and goes when it stops. A passenger hides it with MENU and EXIT held together.
-setup: home
-script:
-  menu 0 7 3 6
-  wait 1500ms
-  knob 1
-  wait 1200ms
-  home
-  wait 3000ms
-  press SLOT
-  wait 2500ms
-  press SLOT
-  wait 2500ms
----
 title: Menus you can read
 hold: 2.5
 layout: right

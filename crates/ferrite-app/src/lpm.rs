@@ -95,6 +95,9 @@ impl App {
             _ => false,
         };
         if want && !on {
+            if self.tx_busy() {
+                return; // after the unkey: the Transmit screen stays while keyed (TX-22)
+            }
             self.lpm_enter();
         } else if !want && on {
             self.lpm_leave(false);

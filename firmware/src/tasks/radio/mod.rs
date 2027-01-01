@@ -56,7 +56,7 @@ use ferrite_core::chipown::{Act, Owners, Use};
 use ferrite_core::same_rx::{Assembler, Repeats, Step};
 #[cfg(feature = "bench")]
 use ferrite_core::path::Blocked;
-use ferrite_core::path::{Cause, Path, Rx, Sel, Steps};
+use ferrite_core::path::{Cause, Hold, Path, Rx, Sel, Steps};
 use ferrite_radio::chip::{self as radio_chip, RxSetup};
 use ferrite_radio::Pin;
 use ferrite_core::rxsleep::{Action, Level, RxSleep};
@@ -100,6 +100,7 @@ mod acars;
 mod sat;
 mod beep;
 mod counter;
+mod mate;
 mod scope;
 mod hw;
 #[cfg(feature = "tx")]
@@ -228,9 +229,8 @@ struct Radio {
     /// SQL-18.10 (decision 494): each chip (bit n) was still receiving its last set-up when its tune started.
     receiving: u8,
     /// BCR-23.1: the chips the watch let go of beside a broadcast, kept receiving (muted) instead of sleeping, so
-    /// the hop back is a light retune with no power step; and whether the broadcast holds both band selects on.
+    /// the hop back is a light retune with no power step.
     rx_kept: u8,
-    bcast_both: bool,
     /// SQL-18: each chip's software squelch, and the (slot, frequency) it is for (a retune starts it closed).
     soft_sq: [ferrite_core::softsq::SoftSq; 2],
     /// SQL-19: the APRS slot's squelch over the chip's, per chip.
@@ -246,8 +246,17 @@ struct Radio {
     sq_key: [Option<(u8, Freq10)>; 2],
     /// SQL-18.5: when each chip's squelch was last read (ms), so a reading counts for its own time.
     sq_at: [u32; 2],
+    /// SCAN-29: when each chip was last tuned, or the receive path last moved (ms).
+    tuned_at: [u32; 2],
     /// SQL-18.7: stock's debounce over each chip's own squelch bit (the default, 0 9 5 Chip).
     chip_sq: [ferrite_core::softsq::ChipSq; 2],
+    /// SQL-22: each chip's quick mute when a strong carrier drops, and whether it mutes now.
+    tail_mute: [(ferrite_core::softsq::TailMute, bool); 2],
+    /// SQL-22: the chip the last tick gave the audio path.
+    tail_chip: Option<u8>,
+    /// SQL-22's bench trace: when the mute began.
+    #[cfg(feature = "bench")]
+    tail_from: u32,
     /// Bench: when each chip was last retuned, and whether its bit has read open since (the squelch timing log).
     #[cfg(feature = "bench")]
     sq_tuned: [(u32, bool); 2],
@@ -306,6 +315,9 @@ struct Radio {
     /// SCAN-28: each slot's own mode, bandwidth and receive tone (narrow, AM, tone) while a channel scan tunes its
     /// stops with theirs; put back when the scan ends, unless it ended on a hit.
     scan_own: scan::ScanOwn,
+    /// SCAN-30: dual scan's other chip, and how its stop receives (narrow, AM, tone).
+    mate: mate::Mate,
+    mate_look: scan::Rx,
     /// What each chip is tuned to now: the slot and its receive frequency; None asleep, or to tune again.
     tuned: [Option<(u8, Freq10)>; 2],
     /// Chips that may be awake, a bit per chip: set when one is tuned or keyed, cleared when it sleeps. A reset of
@@ -495,8 +507,6 @@ const HOLD_CLOSED: u8 = 10;
 struct Counter {
     /// Both chips at once (TSRCH-10.3).
     both: bool,
-    /// The counter set the both-selects hold, so it clears it when it closes (not when the bench test had it on).
-    held: bool,
     chip: u8,
     since: u32,
     last: Option<Freq10>,
@@ -901,6 +911,15 @@ impl Radio {
         let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
             let period = if self.busy() { TICK_MS } else { POLL_MS };
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
+            // SCAN-29.1, WATCH-17.7: a scan's stop or a watch's slot just tuned is read the moment it has settled
+            let look = |s: u8| self.scans.get(s as usize).is_some_and(|sc| sc.listening()) || self.watch_set & !(1 << s) != 0 && self.aprs_slots & 1 << s == 0;
+            let both = self.kept_both(); // WATCH-2.2: either chip's
+            let period = (0..2u8).fold(period, |p, n| {
+                let stop = (both || self.hop.chip() == Some(n)) && self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS && look(s));
+                p.min(scan::step_period(p, started as u32, ticked as u32, stop.then_some(self.tuned_at[n as usize])))
+            });
+            // SCAN-30: whichever of a dual scan's chips settles first
+            let period = self.mate_settles().map_or(period, |t| period.min(scan::step_period(period, started as u32, ticked as u32, Some(t))));
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
         // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
@@ -952,7 +971,9 @@ impl Radio {
         crate::hal::uart::tx_hold(crate::report::UART_CPS, crate::hal::uart::HOLD_KEYED, snap.tx.keyed && !dry);
         // LINK-13.4, decision 290: what the receive audio carries, for the DSP task: the first slot heard, else the
         // broadcast while it plays (its audio reaches PA2 too), else HF mode's.
-        let open = core::array::from_fn(|i| snap.slots[i].squelch_open);
+        // (WATCH-2.2: with both chips heard, not the slot on the chip that isn't playing)
+        let quiet = self.hop.chip().filter(|_| self.kept_both()).and_then(|n| self.tuned[n as usize ^ 1]).map_or(SLOTS, |t| t.0 as usize);
+        let open = core::array::from_fn(|i| snap.slots[i].squelch_open && i != quiet);
         crate::chan::heard_now(open, self.bcast_slot.filter(|_| self.si_heard), self.hf.is_some());
         LIVE.sender().send_if_modified(|v| {
             let changed = v.as_ref() != Some(snap);
@@ -986,7 +1007,6 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             light: [None; 2],
             receiving: 0,
             rx_kept: 0,
-            bcast_both: false,
             soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
             aprs_sq: [ferrite_core::aprssq::AprsSq::NEW; 2],
             aprs_open_sent: false,
@@ -995,7 +1015,12 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             swap: 0,
             sq_key: [None; 2],
             sq_at: [0; 2],
+            tuned_at: [0; 2],
             chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
+            tail_mute: [(ferrite_core::softsq::TailMute::DEFAULT, false); 2],
+            tail_chip: None,
+            #[cfg(feature = "bench")]
+            tail_from: 0,
             #[cfg(feature = "bench")]
             sq_tuned: [(0, false); 2],
             #[cfg(feature = "bench")]
@@ -1024,6 +1049,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
             chans: scan::ChanScans::new(),
             scan_own: scan::ScanOwn::new(),
+            mate: mate::Mate::new(),
+            mate_look: (false, false, 0),
             tuned: [None; 2],
             maybe_awake: 0,
             settle: Settle::DEFAULT,
@@ -1177,6 +1204,9 @@ pub async fn task() {
         // MODE-3: a held exclusive mode is checked by its lease's end at the latest.
         r.lease_check().await;
         let wake = r.wake_at(at);
+        // SQL-22: a call on: the drop is looked for between ticks
+        let peek = r.tail_armed().then(|| Instant::now() + embassy_time::Duration::from_millis(ferrite_core::softsq::PEEK_MS)).filter(|&p| p < wake);
+        let wake = peek.unwrap_or(wake);
         // TERM-33 `afsk-bk`: TMR5's tone changes, waited on only while one plays (`afskbk`); TERM-34: the suite's
         // next step at its time (`suite`). Each handled at once, with nothing else after it (no snapshot: nothing
         // the UI sees changes).
@@ -1230,6 +1260,10 @@ pub async fn task() {
                     ticked = now_ms();
                     did_tick = true;
                 }
+            }
+            Either4::Second(()) if peek.is_some() => {
+                r.tail_peek();
+                continue;
             }
             Either4::Second(()) => {
                 started = now_ms();

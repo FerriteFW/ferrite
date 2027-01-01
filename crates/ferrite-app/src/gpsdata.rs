@@ -351,6 +351,13 @@ impl GpsData {
         (u != 0).then(|| u.wrapping_add(self.now.get().wrapping_sub(at) / 1000))
     }
 
+    /// SAT-5: satellite mode's time and whether it is GPS's: GPS time whenever there is any (to the second, for the
+    /// Doppler), "Time from GPS" (0 6 6) on or off, else the clock as it is set (`clock`).
+    pub fn sat_time(&self, clock: Option<u32>) -> (Option<u32>, bool) {
+        let g = self.utc_now();
+        (g.or(clock), g.is_some())
+    }
+
     /// The position users take (GPS-3): a recent fix, else the fixed position, else none.
     pub fn position(&self) -> Option<Pos> {
         if let Some(f) = self.recent() {
@@ -638,20 +645,24 @@ mod tests {
         assert_eq!(local_clock(60, 9).0, 20 * 60 + 1);
     }
 
-    /// GPS-7, SAT-5 (ferrite#955): a wake's first report has the position but no date yet (GGA before
-    /// RMC): GPS time runs on from the last one, so the pass page doesn't flash "time ±1 min" every minute.
-    /// GPS off drops it.
+    /// GPS-7, SAT-5 (ferrite#955, ferrite#959): a wake's first report has the position but no date yet (GGA before
+    /// RMC): GPS time runs on from the last one, so the pass page doesn't flash "time ±1 min" every minute. With "Time
+    /// from GPS" off (the clock not set from it) satellite mode still takes it. GPS off drops it.
     #[test]
     fn time_runs_on_through_an_undated_fix() {
         let g = GpsData::new();
+        assert_eq!(g.sat_time(None), (None, false));
+        assert_eq!(g.sat_time(Some(5)), (Some(5), false), "by hand");
         g.set_fix(fix_at(1_000));
         for at in (61_000..70_000).step_by(999) {
             g.tick(at);
             g.set_fix(GpsFix { unix: 0, ..fix_at(at) });
             assert_eq!(g.utc_now(), Some(1_791_383_530 + (at - 1_000) / 1000), "at {at}");
+            assert_eq!(g.sat_time(None), (g.utc_now(), true), "no clock set: GPS time");
+            assert_eq!(g.sat_time(Some(5)), (g.utc_now(), true), "before one set by hand");
         }
         g.set_enabled(false);
-        assert_eq!(g.utc_now(), None, "GPS off");
+        assert_eq!(g.sat_time(None), (None, false), "GPS off");
     }
 
     /// GPS-4: GPS during RX/TX powers the module off for the chosen cases (receiving, transmitting, both) and

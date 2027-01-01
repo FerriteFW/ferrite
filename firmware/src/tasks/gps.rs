@@ -190,7 +190,7 @@ pub async fn task() {
     let mut phase = GpsPhase::Off;
     let mut set = NmeaSet::new();
     let (mut fix_at, mut sky_at) = (0u32, 0u32);
-    let mut last_state = (false, 0u8);
+    let mut last_state = (false, false, 0u8);
     #[cfg(feature = "bench")]
     let mut query: Option<Query> = None;
     #[cfg(feature = "bench")]
@@ -220,7 +220,7 @@ pub async fn task() {
             manage(&mut mgr, &mut nmea, &mut phase, now, &GpsDemand { on: cfg.on, ..demand }, keyed)
         };
         if woke {
-            last_state = (false, 0);
+            last_state = (false, false, 0);
             (sentences, bytes, log_at) = (0, 0, now);
         }
         // GPS-22: PB10 low while keyed, back to the UART after. GPS-4: off around signals as asked, back on
@@ -271,7 +271,7 @@ pub async fn task() {
                 // GPS on but powered off for a while (GPS-4, the power cycle): the last fix stays, with its age.
                 tx.send(GpsFix { on: cfg.on, at_ms: now, ..GpsFix::default() });
                 sky.send(GpsSky::default());
-                last_state = (false, 0);
+                last_state = (false, false, 0);
             } else {
                 tx.send(GpsFix { on: true, at_ms: now, ..GpsFix::default() });
             }
@@ -367,7 +367,7 @@ pub async fn task() {
             let ignored = if held {
                 false
             } else if f.has_fix() {
-                mgr.fix(now, ((f.speed_kn10 as u32 * 1852 + 5000) / 10_000) as u16)
+                mgr.fix(now, ((f.speed_kn10 as u32 * 1852 + 5000) / 10_000) as u16, nmea.whole())
             } else {
                 mgr.sentence(now)
             };
@@ -375,7 +375,8 @@ pub async fn task() {
                 // Decision 143: NMEA still coming 2 s into a standby; the plan holds to its end all the same.
                 crate::bringup::line(b"gps: standby ignored: NMEA still coming");
             }
-            let state = (f.has_fix(), f.fix);
+            // whole: the RMC's time and speed go out before the module sleeps on them, not at the next report
+            let state = (f.has_fix(), nmea.whole(), f.fix);
             if state != last_state || now.wrapping_sub(fix_at) >= PUBLISH_MS {
                 tx.send(f);
                 (fix_at, last_state) = (now, state);
@@ -474,11 +475,11 @@ impl GpsUi {
         }
         self.clock = self.clock.map(|c| ferrite_app::gpsdata::clock_now(c, now));
         let utc = self.clock.map(|c| c.0);
-        // SAT-5: satellite mode's clock (GPS time, else by hand: "time ±1 min") and observer (the fix, else the
-        // fixed position).
-        let by_gps = set.clock_gps && g.utc_now().is_some();
+        // SAT-5: satellite mode's clock (GPS time, whatever 0 6 6 says, else by hand: "time ±1 min") and observer
+        // (the fix, else the fixed position).
+        let (sat_utc, by_gps) = g.sat_time(utc);
         let here = g.fix().map(|f| (f.pos.lat, f.pos.lon, f.alt_m));
-        app.sat_clock(utc, by_gps, here);
+        app.sat_clock(sat_utc, by_gps, here);
         let set = app.settings();
         match utc {
             Some(u) => {

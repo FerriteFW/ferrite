@@ -929,9 +929,11 @@ fn message(b: &[u8]) -> Result<Packet<'_>, Error> {
         Some(i) if (2..=8).contains(&(body.len() - i)) => {
             let tag = trim_end(&body[i + 1..]);
             match tag.iter().position(|&c| c == b'}') {
-                Some(j) => (&body[..i], Some(&tag[..j]), Some(&tag[j + 1..]).filter(|r| !r.is_empty())),
-                None if tag.len() <= 5 => (&body[..i], Some(tag), None),
-                None => (body, None, None),
+                Some(j) if (1..=5).contains(&j) => {
+                    (&body[..i], Some(&tag[..j]), Some(&tag[j + 1..]).filter(|r| !r.is_empty()))
+                }
+                None if (1..=5).contains(&tag.len()) => (&body[..i], Some(tag), None),
+                _ => (body, None, None),
             }
         }
         _ => (body, None, None),

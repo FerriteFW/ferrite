@@ -916,3 +916,23 @@ fn mic_e_speed_bound() {
         assert_eq!(parse(b"S32U6T", &info), Err(Error::MicE), "byte {i} = {bad}");
     }
 }
+
+/// ferrite#945: a message ID is 1 to 5 bytes, with or without a reply-ack; anything else is message text.
+#[test]
+fn message_id_invariants() {
+    for suffix in ["{ ", "{}", "{}AA", "{123456}", "{123456"] {
+        let info = format!(":N0CALL   :hi{suffix}");
+        let Packet::Message(m) = parse(b"APRS", info.as_bytes()).unwrap() else {
+            panic!("expected a message");
+        };
+        assert_eq!((m.id, m.reply_ack), (None, None), "{suffix:?}");
+        assert_eq!(m.text, &info.as_bytes()[11..]);
+    }
+    for (suffix, id, reply) in [("{1", "1", None), ("{12345}", "12345", None), ("{12}AB", "12", Some("AB"))] {
+        let info = format!(":N0CALL   :hi{suffix}");
+        let Packet::Message(m) = parse(b"APRS", info.as_bytes()).unwrap() else {
+            panic!("expected a message");
+        };
+        assert_eq!((m.text, m.id, m.reply_ack), (&b"hi"[..], Some(id.as_bytes()), reply.map(str::as_bytes)));
+    }
+}

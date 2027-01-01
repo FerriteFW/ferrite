@@ -847,3 +847,22 @@ fn builder_overlay_speed_rounding_and_plain_message() {
         assert_eq!(build::mic_e(&kenwood, build::MIC_E_EN_ROUTE, &mut dest, &mut buf[..short]), None);
     }
 }
+
+/// ferrite#937: a type byte equal to FEND (port 12) is escaped like the data.
+#[test]
+fn kiss_encode_escapes_port_12_type_byte() {
+    let mut wire = Vec::new();
+    kiss::encode(12, b"hi", |b| wire.push(b));
+    assert_eq!(wire, [0xC0, 0xDB, 0xDC, b'h', b'i', 0xC0]);
+    for port in 0..16 {
+        let mut dec = kiss::Decoder::<32>::new();
+        let mut frames = 0;
+        kiss::encode(port, b"hi", |b| {
+            if let Some(r) = dec.push(b) {
+                assert_eq!((r.port, r.command, r.data), (port, 0, &b"hi"[..]));
+                frames += 1;
+            }
+        });
+        assert_eq!(frames, 1, "port {port}");
+    }
+}

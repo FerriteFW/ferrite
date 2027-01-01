@@ -1008,7 +1008,7 @@ fn positionless_weather(b: &[u8]) -> Result<Packet<'_>, Error> {
 fn nmea<'a>(dest: &[u8], b: &'a [u8]) -> Result<Packet<'a>, Error> {
     // Checksum: XOR of everything between '$' and '*'.
     let (body, sum) = match b.iter().position(|&c| c == b'*') {
-        Some(i) => (&b[..i], b.get(i + 1..i + 3)),
+        Some(i) => (&b[..i], Some(b.get(i + 1..i + 3).ok_or(Error::Nmea)?)),
         None => (trim_end(b), None),
     };
     if let Some(s) = sum {

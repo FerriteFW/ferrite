@@ -936,3 +936,14 @@ fn message_id_invariants() {
         assert_eq!((m.text, m.id, m.reply_ack), (&b"hi"[..], Some(id.as_bytes()), reply.map(str::as_bytes)));
     }
 }
+
+/// ferrite#946: a checksum mark with fewer than two digits after it is a cut-off sentence.
+#[test]
+fn nmea_truncated_checksum() {
+    use uaprs::parse::Error;
+    for suffix in ["*", "*A"] {
+        let info = format!("$GPRMC,0,A,4807.0,N,01131.0,E,0,0{suffix}");
+        assert_eq!(parse(b"APRS", info.as_bytes()), Err(Error::Nmea));
+    }
+    assert!(parse(b"APRS", b"$GPRMC,0,A,4807.0,N,01131.0,E,0,0").is_ok());
+}

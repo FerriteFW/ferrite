@@ -92,6 +92,8 @@ pub(crate) enum Act {
     Grid,
     /// The arrival alarm's next radius (GPS-12, 0 6 7): off, 50 m ... 1 km.
     Arrival,
+    /// The waypoint list nearest first, or newest first (GPS-11.1).
+    WpSort,
     /// APRS-13.6: message retries, the next of 0 (off) to 4.
     Retries,
     /// On the station, contact or waypoint under the page; true asks first (MENU-23).
@@ -180,13 +182,15 @@ const PAGER: [Opt; 4] = [
     ("Pager settings", Act::Open(Dest::Sub(4, 2)), txt!("Decode, frequency, capcode")),
 ];
 const CHANNELS: [Opt; 1] = [("Show hidden channels", Act::ShowHidden, txt!("Hidden channels stay reachable by number"))];
-const WAYPOINTS: [Opt; 6] = [
+const WAYPOINTS: [Opt; 7] = [
     ("Mark here", Act::Do(Simple::MarkHere), txt!("A waypoint at this fix")),
     ("Add a grid square", Act::Grid, txt!("A waypoint at a square's centre: FN31pr")),
     ("Arrival alarm", Act::Arrival, txt!("Off, 50 m to 1 km from the one you go to")),
     ("Use as fixed position", Act::Sel(Sel::Fixed, false), txt!("This waypoint, used when there's no fix")),
     ("GPS position", Act::Open(Dest::GpsPosition), txt!("Fix, satellites, grid square")),
     ("Delete", Act::Sel(Sel::Delete, true), txt!("This one; the rest move up")), // GPS-10.2
+    // GPS-11.1: at the end, so the rows before keep their numbers (MENU-6.1)
+    ("Sort", Act::WpSort, txt!("Newest first or nearest first", rm08 = "Newest, nearest")),
 ];
 const STATION: [Opt; 3] = [
     ("Message", Act::Sel(Sel::Message, false), txt!("Write this station a message")),
@@ -354,6 +358,11 @@ impl View for Options {
                         }
                     }
                     app.show_toast(b"Arrival alarm", v.as_bytes(), false);
+                }
+                Act::WpSort => {
+                    app.back();
+                    app.wp_sort(store.data());
+                    app.show_toast(b"Waypoints", if app.set.wp_near { b"nearest first" } else { b"newest first" }, false);
                 }
                 Act::Retries => {
                     let c = app.aprs_cfg();

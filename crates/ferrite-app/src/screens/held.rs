@@ -150,6 +150,7 @@ fn preset_id(d: &dyn Data, i: u16) -> Option<u32> {
 /// was up for it has closed, so the key coming isn't for what shows now.
 #[inline(never)]
 pub(crate) fn follow(app: &mut App, store: &impl ChannelStore) -> bool {
+    let order = super::gps::take_order(app, store.data()); // GPS-11.1
     if matches!(app.held.list, NEW_PRESET | NEW_ZONE) {
         made(app, store);
         return false;
@@ -177,7 +178,18 @@ pub(crate) fn follow(app: &mut App, store: &impl ChannelStore) -> bool {
     let mut h = app.held;
     let now = match list {
         Screen::Contacts(c) => h.step(CONTACTS, c.cur.sel, d.contacts(), ver, &|i| d.contact(i).map(|c| call_id(c.call.as_bytes()))),
-        Screen::Gps(g) => h.step(WAYPOINTS, g.cur.sel, d.waypoints(), ver, &|i| waypoint_id(d, i)),
+        // (held by its stored place: its row can change with the order too)
+        Screen::Gps(g) => {
+            let i = order.at(g.cur.sel);
+            let now = h.step(WAYPOINTS, i, d.waypoints(), ver, &|i| waypoint_id(d, i));
+            match now {
+                Now::Gone => now,
+                Now::Same | Now::At(_) => match app.wp_order.row(if let Now::At(j) = now { j } else { i }) {
+                    r if r == g.cur.sel => Now::Same,
+                    r => Now::At(r),
+                },
+            }
+        }
         Screen::ScanLists(s) => {
             let n = if h.list == PRESETS && h.ver == ver { h.n } else { d.presets() as u16 };
             h.step(PRESETS, s.cur.sel, n, ver, &|i| preset_id(d, i))

@@ -6,9 +6,10 @@
 use super::lists::*;
 use super::opts::Of;
 use super::shared::*;
+use super::zones::{Nearest, NEAR_MAX};
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
-use crate::data::{Data, Fix, Op, Waypoint, WpSrc};
+use crate::data::{Data, Fix, Op, Pos, Waypoint, WpSrc};
 use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -34,7 +35,7 @@ crate::screens::shared::mix_enum!(Page);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Gps {
     pub page: Page,
-    /// The waypoint list's position.
+    /// The waypoint list's position: its row, whose waypoint is [`App::wp_at`].
     pub cur: Cursor,
 }
 
@@ -58,8 +59,27 @@ impl App {
     pub fn going_to(&mut self, store: &impl ChannelStore) -> Option<Option<Waypoint>> {
         super::held::follow(self, store);
         match self.screen {
-            Screen::Gps(Gps { page: Page::Go, cur }) => Some(store.data().waypoint(cur.sel)),
+            Screen::Gps(Gps { page: Page::Go, cur }) => Some(store.data().waypoint(self.wp_at(cur.sel))),
             _ => None,
+        }
+    }
+
+    /// GPS-11.1: the waypoint at row `row` of the list, as [`Data::waypoint`] counts them.
+    pub(crate) fn wp_at(&self, row: u16) -> u16 {
+        self.wp_order.at(row)
+    }
+
+    /// GPS-11.1: the other order from the options; the list goes to its top, the Go to page stays on its waypoint.
+    pub(crate) fn wp_sort(&mut self, d: &dyn Data) {
+        let i = match self.screen {
+            Screen::Gps(Gps { page: Page::Go, cur }) => Some(self.wp_at(cur.sel)),
+            _ => None,
+        };
+        self.set.wp_near = !self.set.wp_near;
+        self.wp_order = WpOrder::NONE;
+        take_order(self, d);
+        if let Screen::Gps(g) = &mut self.screen {
+            g.cur = i.map_or(Cursor::default(), |i| g.cur.follow_to(self.wp_order.row(i)));
         }
     }
 }
@@ -131,13 +151,15 @@ impl View for Gps {
         let data = cx.store.data();
         // DISP-31: "No such waypoint" and "No satellites in view" are pages of their own, not drawn between the rows
         let gone = match self.page {
-            Page::Go => data.waypoint(self.cur.sel).is_none(),
+            Page::Go => data.waypoint(app.wp_at(self.cur.sel)).is_none(),
             Page::Satellites => data.sats() == 0,
             _ => false,
         };
         app.page(lcd, (self.page, gone));
-        let fix = data.fix().filter(|_| cx.dev.gps == GpsState::Fix);
-        let set = (app.set.units, app.set.coord_fmt, app.set.tz, app.set.clock);
+        // GPS-11.1: nearest first, the list's distances are from what it is sorted by, the fixed position too
+        let sorted = self.page == Page::Waypoints && app.wp_order.from > 0;
+        let fix = data.fix().filter(|_| sorted || cx.dev.gps == GpsState::Fix);
+        let set = (app.set.units, app.set.coord_fmt, app.set.tz, app.set.clock, app.wp_order.from);
         if !app.gate((self, data.version(), cx.dev.gps as u8, cx.dev.clock_min, fix, set)) {
             return;
         }
@@ -145,7 +167,7 @@ impl View for Gps {
             Page::Position => position(app, lcd, data, fix, cx.dev),
             Page::Satellites => satellites(app, lcd, data, fix),
             Page::Waypoints => waypoints(app, lcd, data, fix, self.cur),
-            Page::Go => go(app, lcd, data, fix, self.cur.sel),
+            Page::Go => go(app, lcd, data, fix, app.wp_at(self.cur.sel)),
         }
     }
 
@@ -298,6 +320,95 @@ fn nearest(app: &App, data: &dyn Data, f: Fix) -> Option<((u32, u16), crate::dat
     Some((dist_bearing(f.pos, wp.pos), wp))
 }
 
+/// GPS-11.1: the waypoint list's order: the nearest [`NEAR_MAX`] first, then the others newest first as stored, so no row
+/// is out of reach. Found when the list opens, not again while it is up (the rows would move under the cursor on a drive):
+/// only when a position comes (none at first, or the fixed one stood in), or a waypoint was added or deleted, and then
+/// from where it was first. The stored order, and the link's (LINK-55), stay. 76 bytes.
+#[derive(Clone, Copy)]
+pub(crate) struct WpOrder {
+    /// Where it was found from: 0 nowhere (newest first), 1 a stand-in (the fixed position, the phone's), 2 the fix.
+    from: u8,
+    near: u8,
+    /// The waypoints there were ([`WpOrder::NONE`]: not found yet).
+    n: u16,
+    here: Pos,
+    nums: [u16; NEAR_MAX],
+}
+
+impl WpOrder {
+    pub(crate) const NONE: WpOrder = WpOrder { from: 0, near: 0, n: u16::MAX, here: Pos { lat: 0, lon: 0 }, nums: [0; NEAR_MAX] };
+
+    fn nums(&self) -> &[u16] {
+        &self.nums[..self.near as usize]
+    }
+
+    /// Row `row`'s waypoint, by its stored place.
+    pub(crate) fn at(&self, row: u16) -> u16 {
+        if let Some(&i) = self.nums().get(row as usize) {
+            return i;
+        }
+        // the (row - near)-th place not among the nearest: past each of those before it
+        let k = row - self.near as u16;
+        let mut i = k;
+        loop {
+            let j = k + self.nums().iter().filter(|&&x| x <= i).count() as u16;
+            if j == i {
+                return i;
+            }
+            i = j;
+        }
+    }
+
+    /// The row of the waypoint at stored place `i`.
+    pub(crate) fn row(&self, i: u16) -> u16 {
+        match self.nums().iter().position(|&x| x == i) {
+            Some(r) => r as u16,
+            None => i + self.nums().iter().filter(|&&x| x > i).count() as u16,
+        }
+    }
+
+    /// One pass over the waypoints, a flash read each (2,032: about 0.26 s).
+    #[inline(never)]
+    fn find(d: &dyn Data, from: u8, here: Pos, n: u16) -> WpOrder {
+        let mut o = WpOrder { from, here, n, ..WpOrder::NONE };
+        let mut buf = [None; NEAR_MAX];
+        let mut near = Nearest::new(here, &mut buf);
+        for i in (0..n).filter(|_| from > 0) {
+            if let Some(w) = d.waypoint(i) {
+                near.add(i, w.pos);
+            }
+        }
+        for (o, b) in o.nums.iter_mut().zip(buf.iter().flatten()) {
+            *o = b.num;
+        }
+        o.near = buf.iter().flatten().count() as u8;
+        o
+    }
+}
+
+/// Keeps the list's order ([`WpOrder`]) while the list or the Go to page is up (or under its options), and gives the one
+/// from before, which the rows still go by.
+pub(crate) fn take_order(app: &mut App, d: &dyn Data) -> WpOrder {
+    let was = app.wp_order;
+    let list = |s: &Screen| matches!(s, Screen::Gps(Gps { page: Page::Waypoints | Page::Go, .. }));
+    if !app.set.wp_near || !(list(&app.screen) || app.back.iter().flatten().any(list)) {
+        app.wp_order = WpOrder::NONE;
+        return app.wp_order;
+    }
+    let (from, here) = match d.fix() {
+        None => (0, was.here),
+        Some(f) => (if f.phone || f.age_s == crate::gpsdata::FIXED_AGE { 1 } else { 2 }, f.pos),
+    };
+    let n = d.waypoints();
+    if was.n == n && from <= was.from {
+        return was;
+    }
+    let (from, here) = if from > was.from { (from, here) } else { (was.from, was.here) };
+    app.wp_order = WpOrder::find(d, from, here, n);
+    // just opened: no rows went by another order
+    if was.n == WpOrder::NONE.n { app.wp_order } else { was }
+}
+
 /// "1.2 km NE".
 fn near_text(m: u32, deg: u16, units: u8) -> Buf<16> {
     let mut d = Buf::<16>::new();
@@ -364,11 +475,21 @@ fn src_name(s: WpSrc) -> &'static [u8] {
 fn waypoints(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<Fix>, cur: Cursor) {
     let n = data.waypoints();
     let mut l = Buf::<24>::new();
-    let _ = uwrite!(l, "{} {}", n, if n == 1 { "waypoint" } else { "waypoints" });
-    app.list_head(lcd, l.as_bytes(), if fix.is_some() { b"from here" } else { b"no GPS fix" });
+    // (nearest first, the count alone: the order has no room beside more on the RM-08 and Ferrite XL)
+    let _ = match app.wp_order.from {
+        0 => uwrite!(l, "{} {}", n, if n == 1 { "waypoint" } else { "waypoints" }),
+        _ => uwrite!(l, "{}", n),
+    };
+    let order: &[u8] = match (app.wp_order.from, fix) {
+        (0, None) => b"no GPS fix",
+        (0, _) => b"from here",
+        _ if n as usize > NEAR_MAX => b"nearest 32 first",
+        _ => b"nearest first",
+    };
+    app.list_head(lcd, l.as_bytes(), order);
     let units = app.set.units;
     let rows = cur.rows(n, ROWS2, &ALL, |row, i| {
-        if let Some(wp) = data.waypoint(i) {
+        if let Some(wp) = data.waypoint(app.wp_at(i)) {
             let (mut d, mut p) = (Buf::<16>::new(), Buf::<32>::new());
             // (Ferrite XL: the grid square, so the distance has room beside it; the coordinates are on its page)
             pos_text(wp.pos, if const { ferrite_ui::fonts::SBAR_SQUEEZE } { 3 } else { app.set.coord_fmt }, &mut p);
@@ -471,5 +592,52 @@ mod tests {
         assert_eq!(c(lat, 2), "45\u{b0}25'17.4\" N");
         assert_eq!(c(-lat, 1), "45\u{b0}25.290' S");
         assert_eq!(c(10_000_000 + 500_000, 1), "1\u{b0}03.000' N");
+    }
+}
+
+#[cfg(test)]
+mod order {
+    use super::*;
+    use core::cell::Cell;
+
+    /// Waypoints at `lat` steps north of the fix, and the records read.
+    struct Many(std::vec::Vec<i32>, Cell<u32>);
+    impl Data for Many {
+        fn fix(&self) -> Option<Fix> {
+            crate::sample::Sample::sample_fix().map(|f| Fix { pos: Pos { lat: 0, lon: 0 }, ..f })
+        }
+        fn waypoints(&self) -> u16 {
+            self.0.len() as u16
+        }
+        fn waypoint(&self, i: u16) -> Option<Waypoint> {
+            self.1.set(self.1.get() + 1);
+            Some(Waypoint { name: Buf::new(), pos: Pos { lat: *self.0.get(i as usize)? * 10_000, lon: 0 }, src: WpSrc::Marked })
+        }
+    }
+
+    /// GPS-10, GPS-11.1: a full list (2,032): the nearest 32 first, then the others newest first, each waypoint on one
+    /// row; one pass over the records for an opening, and none while it stays up.
+    #[test]
+    fn full_list_has_every_waypoint_once() {
+        for n in [0u16, 1, 31, 32, 33, 100, 2032] {
+            let d = Many((0..n as i32).map(|i| (i * 1237) % 2039 + 1).collect(), Cell::new(0));
+            let mut app = App::new(crate::tests::set(), crate::tests::alert());
+            app.set.wp_near = true;
+            app.screen = Screen::Gps(Gps::new(Page::Waypoints));
+            (0..50).for_each(|_| {
+                take_order(&mut app, &d);
+            });
+            assert_eq!(d.1.get(), n as u32, "{n}: one pass");
+            let rows: std::vec::Vec<u16> = (0..n).map(|r| app.wp_at(r)).collect();
+            let mut want: std::vec::Vec<u16> = (0..n).collect();
+            want.sort_by_key(|&i| (d.0[i as usize], i));
+            let k = want.len().min(NEAR_MAX);
+            want[k..].sort_unstable();
+            assert_eq!(rows, want, "{n}");
+            assert!((0..n).all(|r| app.wp_order.row(rows[r as usize]) == r), "{n}: and back");
+            app.screen = Screen::Home;
+            take_order(&mut app, &d);
+            assert_eq!(app.wp_order.n, WpOrder::NONE.n, "closed: found again next time");
+        }
     }
 }

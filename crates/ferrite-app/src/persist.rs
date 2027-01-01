@@ -199,8 +199,10 @@ macro_rules! settings_fields {
             msg_card,
             // 0.9.20's (BOOT-20.3's 0 7 3 4)
             picture_time,
-            // 0.9.20's (SCAN-30's 0 1 6): new bytes go after it
+            // 0.9.20's (SCAN-30's 0 1 6)
             dual_scan,
+            // 0.9.22's (GPS-11.1): new bytes go after it
+            wp_near,
         } }
     };
 }
@@ -427,7 +429,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + BYTES_0920;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917 + BYTES_0920 + BYTES_0922;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -442,10 +444,14 @@ pub(crate) const BYTES_0915: usize = 2;
 #[cfg(test)]
 pub(crate) const BYTES_0917: usize = 1;
 
-/// 0.9.20's bytes: 0 7 3 4's Picture time (BOOT-20.3), then 0 1 6's Dual scan (SCAN-30), the last (counted in
+/// 0.9.20's bytes: 0 7 3 4's Picture time (BOOT-20.3), then 0 1 6's Dual scan (SCAN-30) (counted in
 /// [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
 pub(crate) const BYTES_0920: usize = 2;
+
+/// 0.9.22's byte: the waypoint list's order (GPS-11.1), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
+#[cfg(test)]
+pub(crate) const BYTES_0922: usize = 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -880,10 +886,24 @@ mod tests {
             let mut v = Vec2(std::vec::Vec::new());
             Settings { boot_card: card, picture_time: 2, msg_card: false, ..Settings::DEFAULT }.save(&mut v);
             let mut old = Settings::DEFAULT;
-            old.load(&mut SliceSource(&v.0[..v.0.len() - BYTES_0920]));
+            old.load(&mut SliceSource(&v.0[..v.0.len() - BYTES_0920 - BYTES_0922]));
             assert_eq!((old.boot_card, old.picture_time), (card, 0), "Logo or Owner card as saved, 2.5 s");
             assert!(!old.msg_card, "the settings before it load as saved");
         }
+    }
+
+    /// GPS-11.1: the waypoint list's order is saved; a record from before 0.9.22 loads newest first, the rest as saved.
+    #[test]
+    fn gps_11_1_the_waypoint_order_round_trips_and_an_older_record_loads() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings { wp_near: true, dual_scan: true, ..Settings::DEFAULT }.save(&mut v);
+        let load = |b: &[u8]| {
+            let mut s = Settings::DEFAULT;
+            s.load(&mut SliceSource(b));
+            (s.wp_near, s.dual_scan)
+        };
+        assert_eq!(load(&v.0), (true, true));
+        assert_eq!(load(&v.0[..v.0.len() - BYTES_0922]), (false, true));
     }
 
     /// DISP-18.2: 0 7 1 2's colour is saved, a record from before it loads Phosphor, and a damaged one loads as

@@ -285,7 +285,7 @@ pub(crate) fn sel(app: &mut App, s: Sel, store: &impl ChannelStore) {
         _ => None,
     };
     match (s, app.screen) {
-        (Sel::Fixed, Screen::Gps(g)) => match d.waypoint(g.cur.sel) {
+        (Sel::Fixed, Screen::Gps(g)) => match d.waypoint(app.wp_at(g.cur.sel)) {
             Some(w) => {
                 (app.set.fixed, app.set.fixed_on, app.set.fixed_alt) = (w.pos, true, 0);
                 let note: &[u8] = if app.set.aprs_fixed { w.name.as_bytes() } else { b"used when there's no fix" };
@@ -296,7 +296,7 @@ pub(crate) fn sel(app: &mut App, s: Sel, store: &impl ChannelStore) {
         (Sel::Waypoint, Screen::Aprs(a)) => super::aprs::save_waypoint(app, d, a.cur.sel),
         // GPS-10.2: the selected waypoint deleted (the list or the one being gone to); back on the list.
         (Sel::Delete, Screen::Gps(g)) => {
-            let i = g.cur.sel;
+            let i = app.wp_at(g.cur.sel);
             let (name, done) = match d.waypoint(i) {
                 Some(w) => (w.name, d.request(Op::DeleteWaypoint(i))),
                 None => (Buf::from(&b"Waypoint"[..]), false),

@@ -866,3 +866,26 @@ fn kiss_encode_escapes_port_12_type_byte() {
         assert_eq!(frames, 1, "port {port}");
     }
 }
+
+/// ferrite#938: an SSID is four bits everywhere, as on the air.
+#[test]
+fn address_uses_wire_ssid() {
+    for raw in 0..=u8::MAX {
+        let mut addr = a("N0CALL");
+        addr.ssid = raw;
+        let (decoded, _) = Address::from_field(&addr.to_field(true)).unwrap();
+        let mut emitted = Vec::new();
+        addr.emit(&mut |byte| emitted.push(byte));
+        assert!(addr.same(&decoded));
+        assert_eq!(addr.to_string(), decoded.to_string());
+        assert_eq!(emitted, decoded.to_string().as_bytes());
+    }
+}
+
+/// ferrite#938: AX.25 callsigns are upper case on the air; typed ones may be lower case (`addresses`).
+#[test]
+fn lowercase_wire_callsign_is_rejected() {
+    let mut field = a("N0CALL").to_field(true);
+    field[0] = b'n' << 1;
+    assert!(Address::from_field(&field).is_none());
+}

@@ -113,7 +113,10 @@ pub(crate) fn hits_tick(app: &mut App, live: &LiveAll, fresh: u8) {
             crate::Screen::Scan(Scan { list: true, sel, .. }) => app.radio.hits.get(sel as usize).map(|h| (h.what, h.ch)),
             _ => None,
         };
-        app.radio.push_hit(Hit { ch: at.ch, ..Hit::new(at.f, app.now, lv.rssi) }, again);
+        // SCAN-23.1: the stop's strongest level; the last readings before the squelch closes are the noise after the call
+        let top = app.radio.hits[0];
+        let rssi = if !again && (top.what, top.ch) == (at.f, at.ch) { lv.rssi.max(top.rssi()) } else { lv.rssi };
+        app.radio.push_hit(Hit { ch: at.ch, ..Hit::new(at.f, app.now, rssi) }, again);
         if let (Some(on), crate::Screen::Scan(l)) = (on, &mut app.screen) {
             let last = super::activity::HIT_LIST - 1;
             l.sel = app.radio.hits.iter().position(|h| (h.what, h.ch) == on).unwrap_or(last) as u8;

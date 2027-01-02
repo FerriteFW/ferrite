@@ -22,6 +22,11 @@ impl Glyph4 {
         Glyph4 { off, whx: w as u16 | (h as u16) << 6 | (x as u16) << 12, ay: adv as u16 | ((y as u16) & 127) << 6 }
     }
 
+    /// A glyph as a language pack holds it (`crate::lang`): its two packed words, its pixels right after.
+    pub(crate) fn from_bytes(b: &[u8; 6]) -> Self {
+        Glyph4 { off: 0, whx: u16::from_le_bytes([b[2], b[3]]), ay: u16::from_le_bytes([b[4], b[5]]) }
+    }
+
     /// How many pixels it has.
     pub const fn pixels(&self) -> usize {
         ((self.whx & 63) * (self.whx >> 6 & 63)) as usize

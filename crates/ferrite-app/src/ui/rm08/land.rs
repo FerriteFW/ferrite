@@ -109,7 +109,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     pub(crate) fn land_row1(&mut self, lcd: &mut impl Panel, i: usize, y: i32, h: i32, name: &[u8], value: &[u8], dot: bool, selected: bool, grey: bool) {
-        let r = Row { num: None, name, value, dot, selected, grey };
+        let r = Row { num: None, name, value, ours: false, dot, selected, grey };
         self.land_row(lcd, i, y, h, &r, false);
     }
 
@@ -473,7 +473,7 @@ impl App {
             }
             let k = Mix::new().h(&(num, name, value)).h(&(dot, grey, i == sel)).get() | 2;
             if self.dirty(R_ROW + j, k) {
-                let r = Row { num, name: name.as_bytes(), value: value.as_bytes(), dot, selected: i == sel, grey };
+                let r = Row { num, name: name.as_bytes(), value: value.as_bytes(), ours: value.ours(), dot, selected: i == sel, grey };
                 menu_row(lcd, ry, M_ROW_H, &r);
             }
         }

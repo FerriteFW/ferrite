@@ -67,7 +67,7 @@ pub fn blend(bg: u16, fg: u16, a: u8) -> u16 {
 }
 
 /// UTF-8 to code points; a broken sequence gives '?'.
-struct Chars<'a>(&'a [u8]);
+pub(crate) struct Chars<'a>(pub &'a [u8]);
 
 impl Iterator for Chars<'_> {
     type Item = u32;
@@ -117,17 +117,34 @@ fn nib(bits: &[u8], k: usize) -> u8 {
 }
 
 pub fn text4_width(s: &[u8], f: &Font4) -> i32 {
+    if crate::lang::on() {
+        if let Some(w) = crate::lang::width(s, f) {
+            return w;
+        }
+    }
+    text4_width_raw(s, f)
+}
+
+/// [`text4_width`] of the text as it is, no translation looked up.
+pub(crate) fn text4_width_raw(s: &[u8], f: &Font4) -> i32 {
     Chars(s).map(|c| glyph4(f, c).adv()).sum()
 }
 
 /// Where the drawn pixels of s start and end, from the pen position: centring on these puts the ink in the
 /// middle, where centring on advances leaves a label a pixel or two off (DISP-19).
 pub fn text4_ink(s: &[u8], f: &Font4) -> Option<(i32, i32)> {
+    let lang = crate::lang::on();
+    if lang {
+        if let Some(i) = crate::lang::ink(s, f) {
+            return i;
+        }
+    }
     let (mut pen, mut ink) = (0, None::<(i32, i32)>);
     for c in Chars(s) {
         let g = glyph4(f, c);
         if g.w() != 0 {
             let (l, r) = (pen + g.x(), pen + g.x() + g.w()); // (glyphs are cut to their ink)
+            let (l, r) = if lang && c >= 0x80 && f.index(c).is_none() { crate::lang::letter_ink(c, f).map_or((l, r), |(a, b)| (pen + a, pen + b)) } else { (l, r) };
             ink = Some(ink.map_or((l, r), |(x, y)| (x.min(l), y.max(r))));
         }
         pen += g.adv();
@@ -149,14 +166,22 @@ pub struct RleAt {
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // a hot loop, kept out of the outliner (ferrite#765)
-pub(crate) fn text_row(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, x: i32, x0: i32, baseline: i32, row: i32, rle: &mut RleAt, mut win: Option<&mut Win>) {
+pub(crate) fn text_row(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, x: i32, x0: i32, baseline: i32, row: i32, rle: &mut RleAt, mut win: Option<&mut Win>, letters: Option<&crate::lang::Letters>) {
     let n = line.len();
     let x1 = x0 + n as i32;
     let mut cov = [0u8; W as usize];
     let mut grow = [0u8; RLE_W];
     let mut pen = x;
     for (k, c) in Chars(s).enumerate() {
-        let g = glyph4(f, c);
+        // (a translation's accented letter: from the pack, read for this band)
+        let ours = letters.filter(|_| c >= 0x80).and_then(|l| l.get(c));
+        let (g, bits) = match &ours {
+            Some((g, b)) => (g, *b),
+            None => {
+                let g = glyph4(f, c);
+                (g, f.bits.get(g.off as usize..).unwrap_or(&[]))
+            }
+        };
         let gy = row - (baseline + g.y());
         if gy >= 0 && gy < g.h() && f.rle {
             let (mut p, mut d) = if k < RLE_CHARS { (rle.at[k] as usize, rle.done[k] as i32) } else { (0, 0) };
@@ -190,7 +215,7 @@ pub(crate) fn text_row(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, x
             for i in 0..g.w() {
                 let px = pen + g.x() + i;
                 if px >= x0 && px < x1 {
-                    let v = nib(&f.bits[g.off as usize..], (gy * g.w() + i) as usize);
+                    let v = nib(bits, (gy * g.w() + i) as usize);
                     let slot = &mut cov[(px - x0) as usize];
                     *slot = (*slot).max(v); // overlapping glyphs: strongest ink
                 }
@@ -213,7 +238,19 @@ fn text_rows_part(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, (x, x0
     let win = Win::zeroed_in(&mut slot);
     for row in y0..y1 {
         win.rows = (y1 - row) as u16;
-        text_row(line, lut, s, f, x, x0, baseline, row, at, Some(&mut *win));
+        text_row(line, lut, s, f, x, x0, baseline, row, at, Some(&mut *win), None);
+        push(line);
+    }
+}
+
+/// Rows y0..y1 of a line with a translation's accented letters: read from the language pack once a band, on this
+/// frame alone.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn text_rows_lang(line: &mut [u16], lut: &[u16; 16], s: &[u8], f: &Font4, (x, x0, baseline): (i32, i32, i32), (y0, y1): (i32, i32), at: &mut RleAt, push: &mut dyn FnMut(&[u16])) {
+    let l = crate::lang::Letters::read(s, f);
+    for row in y0..y1 {
+        text_row(line, lut, s, f, x, x0, baseline, row, at, None, Some(&l));
         push(line);
     }
 }
@@ -404,8 +441,21 @@ pub trait Gfx: Panel {
     #[doc(hidden)]
     #[cfg_attr(feature = "clipcheck", track_caller)]
     fn text4_rows_at(&mut self, x: i32, baseline: i32, s: &[u8], f: &'static Font4, fg: u16, bg: u16, y0: i32, y1: i32, at: &mut RleAt) -> i32 {
+        if crate::lang::on() {
+            if let Some(w) = crate::lang::text(self, x, baseline, s, f, fg, bg, y0, y1, at) {
+                return w;
+            }
+        }
+        self.text4_rows_raw(x, baseline, s, f, fg, bg, y0, y1, at)
+    }
+
+    /// [`Gfx::text4_rows_at`] with the text as it is: a translation, or a recording's text (translated when recorded).
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    #[cfg_attr(feature = "clipcheck", track_caller)]
+    fn text4_rows_raw(&mut self, x: i32, baseline: i32, s: &[u8], f: &'static Font4, fg: u16, bg: u16, y0: i32, y1: i32, at: &mut RleAt) -> i32 {
         let f = crate::names::usable(f); // UPD-31: a name font without its SPI part draws in UI_15B
-        let w = text4_width(s, f);
+        let w = text4_width_raw(s, f);
         #[cfg(feature = "clipcheck")]
         if !s.is_empty() && (x < 0 || x + w > W) {
             crate::clipcheck::note("screen", s, W - x.max(0), w);
@@ -415,7 +465,7 @@ pub trait Gfx: Panel {
             r.text(x, baseline, s, f, fg, bg, y0, y1); // DISP-29
             return w;
         }
-        teed!(self, r => r.text(x, baseline, s, f, fg, bg, y0, y1), self.text4_rows_at(x, baseline, s, f, fg, bg, y0, y1, at));
+        teed!(self, r => r.text(x, baseline, s, f, fg, bg, y0, y1), self.text4_rows_raw(x, baseline, s, f, fg, bg, y0, y1, at));
         let top = baseline - f.ascent as i32;
         let (x0, x1) = (x.max(0), (x + w).min(W));
         let (r0, r1) = self.rows();
@@ -447,9 +497,11 @@ pub trait Gfx: Panel {
         let t0 = crate::prof::now();
         if crate::names::from_part(f) {
             text_rows_part(&mut line[..n], &lut, s, f, (x, x0, baseline), (y0, y1), at, &mut |l| self.push_buf(l));
+        } else if crate::lang::on() && s.iter().any(|&c| c >= 0xC2) {
+            text_rows_lang(&mut line[..n], &lut, s, f, (x, x0, baseline), (y0, y1), at, &mut |l| self.push_buf(l));
         } else {
             for row in y0..y1 {
-                text_row(&mut line[..n], &lut, s, f, x, x0, baseline, row, at, None);
+                text_row(&mut line[..n], &lut, s, f, x, x0, baseline, row, at, None, None);
                 self.push_buf(&line[..n]);
             }
         }

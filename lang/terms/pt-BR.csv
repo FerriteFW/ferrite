@@ -1,0 +1,159 @@
+term,translation,short_form,status,alternatives,source,source_url,note
+"ack, rejected","confirmação, rejeitada",Rejeitada,sourced,recebida (tick mark on phones),Motorola SRX 2200 guide pt-BR,https://www.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/srx2200-m3-user-guide-pt-mn000197a01.pdf,"Source shows ""confirmação""; ""rejeitada"" is a guess. Feminine: agrees with ""mensagem"". ""Mensagem rejeitada"" = 18 characters"
+active slot,slot ativo,Slot ativo,guess,"banda principal (Yaesu/Icom manuals call the active side ""principal"")",,,"Portugal wrote ""activo"" before the 2009 spelling reform, now ""ativo"" too. Never ""em transmissão"""
+AGC,AGC,AGC,english,CAG (textbooks only),Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,Masculine: o AGC
+airband,faixa de aviação,Aviação,sourced,"banda aérea (scanner and SDR users, Portugal); VHF aeronáutico","Yaesu FT-817ND manual (pt, ham translation)",https://www.qsl.net/pu1xtb/FT-817ND.pdf,"""Aviação 8,33"" fits the row. If ""band"" becomes ""banda"", ""banda aérea"" is the matching choice. Never ""ar"" alone"
+alias,"WIDE1-1, WIDE2-1",WIDE1-1,english,alias de digipeater,Yaesu VX-8R manual (European Portuguese),https://www.qsl.net/pu1xtb/VX8R.pdf,Never translate WIDE
+amateur bands,faixas de radioamador,Faixas de radioamador,sourced,"bandas amadoras (Icom/Yaesu manuals); bandas de amador (Portugal, guess)",Anatel Resolution 452,https://www.normasbrasil.com.br/norma/resolucao-452-2006_103397.html,"Anatel's word is ""faixa"". Never ""bandas amadoras"" on its own in a sentence: it can read as amateur music groups"
+APRS,APRS,APRS,english,,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Masculine: o APRS
+back,voltar,Sair,sourced,Voltar (6) where there is room,Garmin VHF 315 manual pt-BR,https://www8.garmin.com/manuals/webhelp/vhf315/PT-BR/VHF_315_OM_PT-BR.pdf,"Four characters only fit ""Sair"" (exit), used on Garmin's Portuguese VHF radio. The key name BACK stays"
+"backlight, dim","luz de fundo, brilho reduzido",Luz reduzida,sourced,"iluminação (Yaesu, Motorola); luminosidade (Kenwood)",Vertex VX-2100/2200 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vx-2100-2200/vx-2100_2200_om_pt.pdf,"Source covers ""luz de fundo""; ""brilho reduzido"" for the dim state is a guess. Not ""fraca"", which reads as a fault"
+band,banda,Banda,sourced,"faixa (Anatel, LABRE and most hams when talking: ""faixa de 2 metros"")",Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"Radio manuals say banda, the regulator says faixa. Using banda for the band leaves faixa free for ""range"""
+band scope,espectro,Espectro,sourced,"band scope (Icom), analisador de espectro, varredura visual (Kenwood)",SDR# guide in Portuguese,https://qsl.net/pu1xtb/Guia_do_usu%C3%A1rio_SDRSharp.pdf,"Never ""escopo"" (extent of a project)"
+"bandwidth, filter","largura de banda, filtro",Filtro,sourced,,Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"For the filter that chooses rows on a list ""Filtrar"" keeps the two apart"
+"bass, treble, high-pass","graves, agudos, passa-altas",TX passa-altas,sourced,corte de graves,LABRE exam booklet (Anatel questions),https://labre.org.br/wp-content/uploads/2024/05/Tecnica-e-Etica-Operacional.pdf,"Plural nouns. Source covers ""passa-altas""; graves/agudos appear in the FT-817 manual. Portugal: passa-alto"
+Battery Save,economia de bateria,Econ. bateria,sourced,economizador de bateria (Icom V8),Garmin GPSMAP 276Cx manual pt-BR,https://www8.garmin.com/manuals/webhelp/gpsmap276cx/PT-BR/GPSMAP_276CX_OM_PT-BR.pdf,"Never ""salvar bateria"". Portugal: poupança de bateria / economizador. ""Repouso {} s"" for Sleep"
+beacon,beacon,Beacon,english,"baliza (Portugal, and PY4ZBZ for satellite telemetry)",PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,"Masculine: o beacon. Brazilian APRS pages all say beacon; ""farol"" is a lighthouse"
+"bearing, course, azimuth, elevation","direção, curso, azimute, elevação",Curso,sourced,rumo; marcação (aviation/marine bearing); proa (heading),PQ2HX azimuth and elevation,https://www.qsl.net/p/pq2hx/arsatc/comooperar4.html,"Source covers azimute and elevação; ""curso"" is in Garmin's pt-BR manuals, ""direção"" is a guess. Do not use ""altitude"" for elevation"
+broadcast,radiodifusão,Rádio FM,sourced,"broadcast (hams, for AM/FM stations); emissoras",Yaesu VX-8R manual (European Portuguese),https://www.qsl.net/pu1xtb/VX8R.pdf,"""Transmissão"" is wrong here: it means TX. The station itself is ""emissora"""
+busy lockout,bloqueio de canal ocupado,Bloq. ocupado,sourced,BCLO (as printed in Yaesu and Baofeng menus),Vertex VZ-30 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vz-30/VZ-30_user_manual_pt.pdf,"""in use"" = ""em uso"" / ""ocupado""; masculine with canal"
+"cable port, link","porta do cabo, conexão",Conexão,guess,porta serial; link,,,"Portugal: ligação. ""Porta"" is also a door, so always add ""do cabo"" or ""serial"""
+calibration,calibração,Calibração,sourced,calibragem (colloquial),PU1XTB frequency page,https://www.qsl.net/pu1xtb/frequencias.html,Exactly 10 characters
+callsign,indicativo,Indicativo,sourced,"indicativo de chamada (full, official); prefixo (CB users)",Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,"""Falta indicativo"" (16) fits ""Needs a callsign"". Same in Portugal"
+capcode,capcode,Capcode,guess,RIC; código do pager,,,No Portuguese ham source found; English pages say capcode. Masculine: o capcode
+carrier,portadora,Portadora,sourced,"""queda da portadora"" for Carrier drop","Yaesu FT-817ND manual (pt, ham translation)",https://www.qsl.net/pu1xtb/FT-817ND.pdf,"Feminine. ""Operadora"" is the phone company: Motorola's Portuguese texts get this wrong"
+channel,canal,Canal,sourced,"canal de memória, memória",Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"Plural canais. ""Canal"" is exactly 5 characters"
+channel number,número do canal,Nº do canal,sourced,número de canal,Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,
+clarifier (CLR),clarificador,CLR,sourced,"RIT (Icom, Kenwood; commoner on HF)","Yaesu FT-817ND manual (pt, ham translation)",https://www.qsl.net/pu1xtb/FT-817ND.pdf,"Keep CLR or RIT as the chip; ""CLR"" is not ""limpar"""
+clear,limpar,Limpar,sourced,"apagar (delete a memory: Icom, Yaesu)",Yaesu VX-8R manual (European Portuguese),https://www.qsl.net/pu1xtb/VX8R.pdf,"""Limpar tudo"" = 11. ""Livre"" is a clear channel. Use apagar for one stored thing, limpar for a list or field"
+comment,comentário,Comentário,sourced,,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Exactly 10 characters
+crossband repeater,repetidora banda cruzada,Rep. cruzada,sourced,crossband (Baofeng users); repetidor em banda cruzada (Portugal),Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"24 characters without ""de"", just fits"
+"CTCSS, DCS","CTCSS, DCS","CTCSS, DCS",english,subtom (spoken word for CTCSS),Baofeng UV-5R manual by PU1MPU/PU1YJY,https://www.qsl.net/pu1xtb/Manual_Baofeng_UV5R_PT.pdf,
+"decoder, decode","decodificador, decodificar",Decodificação,sourced,descodificador (Portugal),Yaesu FT-1802M manual (pt),https://www.qsl.net/pu1xtb/FT1802M.pdf,Portugal keeps the s: descodificar
+"digipeater, digipeat","digipeater, retransmitir",Digi,english,digi (spoken); digirrepetidor,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Masculine: o digipeater. Keep apart from repetidora
+distress,socorro,Socorro,sourced,,Garmin VHF 315 manual pt-BR,https://www8.garmin.com/manuals/webhelp/vhf315/PT-BR/VHF_315_OM_PT-BR.pdf,"Masculine. Not ""perigo"" or ""angústia"""
+Doppler,Doppler,Doppler,english,efeito Doppler,PU6MXU satellite guide,https://www.qsl.net/pu6mxu/sats.html,Masculine
+Dry TX,TX simulada,DRY,guess,"teste de TX sem RF; carga fantasma (that is a dummy load, not this)",,,"""TX seca"" means nothing. ""TX simulada (sem RF)"" explains it. Three letters: keep DRY or use SIM (which also means ""yes"": avoid)"
+DTMF dialer,discador DTMF,DTMF,sourced,discagem DTMF,Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,Portugal: marcador DTMF
+Dual scan,varredura dupla,Varredura dupla,guess,varredura VHF+UHF; scan duplo,,,"Hard to tell from dual watch by name alone. ""Varredura VHF+UHF"" (17) says what it does and fits"
+"duplex, half / full duplex","duplex, half duplex, full duplex",HD / FD,english,"semiduplex, duplex completo",Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"HD also reads as high definition in Brazil; ""Half""/""Full"" fit the 12 characters. Source shows ""full duplex"" only"
+duty,ciclo de trabalho,Ciclo TX,sourced,ciclo de tarefa (Icom translations),Vertex VZ-30 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vz-30/VZ-30_user_manual_pt.pdf,"Mic-E ""Off duty"": VX-8 Portuguese manual leaves the status names in English"
+dwell,pausa,Pausa,sourced,tempo de pausa,Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"Feminine. Not ""morar"" or ""permanência"""
+elements,elementos orbitais (TLE),TLE,sourced,"elementos keplerianos, ""keplerianos""",PU4ELT TLE page,https://www.qsl.net/pu4elt/TLE/TLE's.html,"Never ""elementos"" alone"
+emergency frequency,frequência de emergência,Emergência,sourced,,SNA (airline crew union),https://aeronautas.org.br/sna-apoia-comunicado-internacional-sobre-o-uso-correto-da-frequencia-de-emergencia-1215-mhz/,"""Emergência"" = 10"
+end tone (roger beep),roger beep,Roger beep,english,bipe de câmbio (Intelbras); beep / sinal de cortesia (on repeaters),Intelbras Twin 9.6 manual,https://backend.intelbras.com/sites/default/files/legacy_files/manual_twin-9.6_01-11-site_0.pdf,"Masculine. ""Câmbio"" is the spoken ""over"""
+event log,registro de eventos,Log,sourced,histórico; log,Garmin VHF 315 manual pt-BR,https://www8.garmin.com/manuals/webhelp/vhf315/PT-BR/VHF_315_OM_PT-BR.pdf,"Portugal: registo. ""Log"" alone is the station logbook to a ham: use it only on the 5-character chip"
+Extend TX,TX estendida,TX ampla,guess,TX fora da faixa; TX aberta / rádio aberto (slang for an unlocked radio),,,"""Estender TX"" reads as a longer transmission. ""TX fora da faixa"" is clearest (16)"
+fix,posição GPS,Posição,guess,sinal GPS; fix,,,"""Conserto"" is a repair. ""Posição · {} sat."" fits. ""Fixa"" means not moving"
+fixed position,posição fixa,Posição fixa,sourced,,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Feminine
+fox hunt,caça à raposa,Caça,sourced,radiogoniometria esportiva (ARDF),Escoteiros do Brasil activity sheet,https://www.escoteiros.org.br/wp-content/uploads/2026/01/Caca-a-Raposa.pdf,"Crase on à. ""Raposa"" is 6, ""Caça"" fits 5"
+frequency counter,frequencímetro,Freq.,sourced,contador de frequência,LABRE exam booklet (Anatel questions),https://labre.org.br/wp-content/uploads/2024/05/Tecnica-e-Etica-Operacional.pdf,"14 characters: too long for a 10-character title; ""Contador"" (8) also works"
+gain,ganho,Ganho MIC,sourced,,Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,
+grid square,grid locator,Locator,sourced,localizador; QTH locator; GL,PP5VX locator page,https://www.qsl.net/pp5vx/localizador.html,"""Grade"" is only a printed or window grid. PP5VX says Brazilians use Localizador, Grid Locator or GL"
+hang time,rabicho,Rabicho,sourced,retardo da repetidora (Kenwood); tempo de retenção,PP5VX VHF repeater list,https://www.qsl.net/pp5vx/vhf-repetidoras.html,"Ham word for the repeater carrier left on after the voice; also a short jumper cable. ""After a hang"" = ""após travamento"""
+"heading (magnetic, true)","proa (magnética, verdadeira)",Proa,sourced,direção; norte magnético / norte verdadeiro,UFES GPS tutorial,https://lamflor.ufes.br/upload/equipamentos/tutoriais/gps_76csx.pdf,"Feminine. For the north setting: ""norte verdadeiro"", ""norte magnético"" (masculine)"
+"heard, heard list","ouvidas, estações ouvidas",Ouvidas,guess,escutadas; recebidas (for messages),,,"Feminine plural for estações; signals would be ""ouvidos"". English ""Heard"" needs more than one translation"
+heartbeat,pulso,Pulso,guess,LED piscando,,,"""Batimento"" is a heart or a zero beat (batimento zero): avoid"
+"HF mode, shortwave","modo HF, ondas curtas",HF,sourced,OC (short for ondas curtas),PU1XTB listening page,https://www.qsl.net/pu1xtb/radioescuta.html,Plural in Brazil; Portugal: onda curta
+"hold, tap","segurar, tocar",Toque,sourced,pressione e segure (all manuals); mantenha pressionada,Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,"""Segure 5"" / ""Toque 5"" in hints. On the frequency counter ""Hold"" = ""Congelar"" or ""Reter"""
+"home, home channel","tela inicial, canal favorito",Início,sourced,"canal Home (Portugal, VX-8); canal de chamada (Icom's call channel)",Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"""Casa"" is a house. Portugal: ecrã principal"
+key lock,bloqueio de teclado,Bloqueio,sourced,"trava de tecla / trava de teclado (Icom, Yaesu)",Intelbras Twin 9.6 manual,https://backend.intelbras.com/sites/default/files/legacy_files/manual_twin-9.6_01-11-site_0.pdf,"""TX bloqueada"" for a refused transmission; ""Destravar"" (9) or ""Desbloquear"" (11, too long for 10)"
+"key up, keyed","apertar o PTT, em transmissão",Em TX,sourced,"modular (hams, for talking); acionar o PTT",ZZ1NJA beginner glossary,https://www.qsl.net/zz1nja/pxpy/iniciantes.htm,"""Tecla"" is a keyboard key. ""Modular"" strictly means voice on the carrier"
+KISS,KISS,KISS,english,,Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,
+knob,dial,Dial ↑↓,sourced,"botão (VX-8, Motorola); seletor (Garmin); knob (old hands)",Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,"The Icom and Yaesu manuals say ""gire o DIAL"". ""Botão"" alone reads as a push button"
+"layout, theme","layout, tema",Tema,sourced,disposição,Garmin GPSMAP 276Cx manual pt-BR,https://www8.garmin.com/manuals/webhelp/gpsmap276cx/PT-BR/GPSMAP_276CX_OM_PT-BR.pdf,Source covers layout only. Both masculine
+LED,LED,LEDs,english,,Yaesu FT-60R manual (pt),https://www.qsl.net/pu1xtb/ft60r.pdf,"Masculine: o LED, os LEDs"
+Listen first,escutar,Escutar,guess,ouvir,,,"For a decoder state use ""Escutando"" or ""Em escuta"""
+"Loads, Decided by, Holds","Carrega, Definido por, Contém",Carrega,guess,,,,"""Decidido por"" also works; ""Segura"" would be wrong for Holds"
+Low Power Mode,modo de baixo consumo,ECONOMIA,guess,modo de economia de energia,,,"""BAIXA POTÊNCIA"" means low transmit power: must avoid. Hard to tell from Battery Save by name"
+marine,marítimo,Marítimo,sourced,VHF marítimo; náutico,Motorola APX 2000 guide pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/apx2000-m1-user-guide-pt-68012008088.pdf,"Feminine marítima after faixa or banda. Not ""marinha"" (navy)"
+Marked,Ponto,Ponto,sourced,Marcado,Embrapa GPS guide,https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/921241/1/Doc.229finalizado.pdf,"A noun avoids gender: ""Ponto 3"""
+"MCU, stack, statics","MCU, pilha, estáticas",Temp. MCU,guess,keep English,,,"""Pilha"" is also a battery cell: on a radio, keep ""stack"" in English"
+mode,modo,Modo,sourced,,Icom IC-706MKIIG manual (pt),https://www.qsl.net/pu1xtb/IC706MKIIG.pdf,Masculine
+monitor,monitoramento,Monitor,sourced,monitorar (verb); abrir o squelch (spoken),Icom IC-2720H manual (pt),https://www.qsl.net/pu1xtb/IC2720h.pdf,Portugal: monitorização. Intelbras and Vertex print MON or Monitor
+noise floor,patamar de ruído,Ruído,sourced,"piso de ruído (SDR users); ruído de fundo (manuals, about squelch)",PY4ZBZ SDR decimation,https://www.qsl.net/p/py4zbz/decim.htm,"Not ""chão"". ""Ruído de fundo"" is the plainest on a squelch page"
+noise gate,noise gate,Noise gate RX,english,portão de ruído; porta de ruído,LANDR audio blog pt-BR,https://blog.landr.com/pt-br/noise-gates,"Source is audio production, not ham radio. Masculine"
+normal / inverted (DCS),normal / invertido,N / I,sourced,inversão de código DCS; reverso,Yaesu FT-60R manual (pt),https://www.qsl.net/pu1xtb/ft60r.pdf,Masculine with código
+Now,agora,Agora,guess,Atual (for a value),,,"""Atual: 5 kHz"" reads better before a value"
+"offset, shift","offset, direção do offset",Offset,sourced,"desvio (Yaesu manuals, Portugal); decalagem; shift (Portugal)",Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"One word for both. ""Desvio"" is also FM deviation: avoid mixing. Masculine"
+owner card,cartão do dono,Dados do dono,guess,identificação do proprietário,,,"""Cartão"" alone can read as a payment card"
+packet,pacote,Pacote,sourced,"packet (the mode: rádio-pacote, Packet Radio)",PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Masculine
+"pager, page","pager, página",Slot pager,english,bip (old Brazilian word for the device); mensagem,Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"Three meanings in Portuguese: ""pager"" or ""mensagem de pager"", ""página"" only for screen pages"
+path,caminho,Caminho,sourced,"path (Yaesu VX-8 manual, and many hams when speaking)",PQ2HX APRS guide,https://www.qsl.net/p/pq2hx/arsatc/aprs.html,Masculine. From the APRSdroid menus in Portuguese. WIDE1-1 beside it makes the meaning clear
+peak,pico,Pico,sourced,máximo,Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,"For satellites ""elevação máxima"""
+position ambiguity,ambiguidade de posição,Ambiguidade,guess,precisão da posição,,,"""Precisão reduzida"" would be clearer to non-APRS users"
+power Low / Mid / High,potência baixa / média / alta,BX,sourced,LOW / MID / HI (as the radios show them),Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,"Feminine for potência. In 3 characters LOW is what Brazilian users already read on their radios; ""BX"" is common shorthand but unsourced"
+power-on,ao ligar,Ao ligar,sourced,na inicialização,Icom IC-718 manual (pt),https://www.qsl.net/pu1xtb/ic718.pdf,"Avoids ""potência"" and ""energia"""
+priority channel,canal prioritário,Prioridade,sourced,monitoramento prioritário (Icom),Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,Mic-E Priority can stay English
+PTT,PTT,PTT,english,tecla PTT,Icom IC-2720H manual (pt),https://www.qsl.net/pu1xtb/IC2720h.pdf,Masculine
+"queued, pending","na fila, pendente",Na fila,guess,aguardando envio,,,"""Mensagem na fila"" = 16"
+"quick message, quick menu","mensagem rápida, menu rápido",Rápidas,sourced,texto rápido (Motorola),Motorola SRX 2200 guide pt-BR,https://www.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/srx2200-m3-user-guide-pt-mn000197a01.pdf,"Gender: mensagem rápida (f), menu rápido (m)"
+radio monitor,escuta durante FM,Escuta com FM,guess,monitorar slots,,,"""Monitor de rádio"" would read as a device"
+range preset,faixa de varredura,Faixa,sourced,"limites de varredura (Icom, Yaesu); faixa programada",Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"Feminine. Only clear if ""band"" is always ""banda"". Beacon presets: ""Perfil"""
+receive,"recepção, receber",Recepção,sourced,RX,Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"Portugal: receção since the spelling reform. SSTV tab ""Recebidas"" (f. plural, imagens)"
+receive only,somente recepção,Só RX,sourced,só recepção; apenas RX,Vertex VZ-30 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vz-30/VZ-30_user_manual_pt.pdf,Portugal: só receção
+region,região,Região,sourced,,Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"Feminine. ""Padrão da região"" = 16"
+relay,relé; retransmitir,Relé,sourced,relê (common misspelling),Garmin VHF 315 manual pt-BR,https://www8.garmin.com/manuals/webhelp/vhf315/PT-BR/VHF_315_OM_PT-BR.pdf,"Garmin's source uses it for a DSC relay, not the switch; for the switch relé is the ordinary word. ""HF usa o relé"""
+repeater,repetidora,Repetidora,sourced,"repetidor (Portugal, and some Baofeng/Vertex manuals)",PP5VX VHF repeater list,https://www.qsl.net/pp5vx/vhf-repetidoras.html,"Clearest Brazil/Portugal split: feminine a repetidora in Brazil, masculine o repetidor in Portugal"
+repeater input / output,entrada / saída da repetidora,Entradas,sourced,,ZZ1NJA beginner glossary,https://www.qsl.net/zz1nja/pxpy/iniciantes.htm,"""Varrer entradas"" = 15. Hams say ""ouvir a entrada"""
+resume,continuação da varredura,Continuação,sourced,retomada; reinício,Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,"Same phrase in the Icom, Yaesu and Kenwood translations. Not ""resumo"" (a summary)"
+reverse,reverso,Reverso,sourced,função de reversão (Kenwood); ouvir a entrada (what hams say they are doing); inversão,Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"""Ré"" is the car gear"
+"rises, sets","surge, desaparece",Some em,sourced,"nasce, se põe (as for the sun)",PU6MXU satellite guide,https://www.qsl.net/pu6mxu/sats.html,"""Surge em 5 min"", ""Some em 5 min"". Check whether hams prefer AOS / LOS"
+"routine, safety, urgency","rotina, segurança, urgência",Rotina,sourced,,Garmin VHF 315 manual pt-BR,https://www8.garmin.com/manuals/webhelp/vhf315/PT-BR/VHF_315_OM_PT-BR.pdf,"Official maritime words; rotina is in the same manual (""chamadas individuais de rotina"")"
+"RX, TX","RX, TX",TX,english,"recepção, transmissão",Icom IC-706MKIIG manual (pt),https://www.qsl.net/pu1xtb/IC706MKIIG.pdf,"Hams say ""a TX"" or ""o TX"": check gender"
+"S-meter, S-units","S-meter, unidades S",S-meter,english,"medidor S; S-metro (Portugal, VX-8); medidor de sinal",Icom IC-718 manual (pt),https://www.qsl.net/pu1xtb/ic718.pdf,Masculine
+satellite pass,passagem,Passagens,sourced,,PQ2HX satellite guide,https://www.qsl.net/pq2hx/comooperar.html,"Feminine; plural passagens. Also means a ticket, but clear next to satélite. Crossband: ""última transmissão"""
+scan,varredura,SCAN,sourced,"scan, escanear (spoken); varrimento, scanning (Portugal)",Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"Feminine; verb varrer. Baofeng, Icom and Yaesu radios show SCAN, so the 5-character chip can stay"
+scan hit,sinal encontrado,Sinais,guess,parada; atividade,,,"""Acerto"" or ""hit"" are wrong"
+seek,buscar,Buscar,guess,busca automática; sintonia automática,,,Portugal: procurar
+self-test,autoteste,Autoteste,sourced,teste de inicialização,Motorola APX 2000 guide pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/apx2000-m1-user-guide-pt-68012008088.pdf,One word since the spelling reform
+shortcut,atalho,Atalho,sourced,,Yaesu VX-8R manual (European Portuguese),https://www.qsl.net/pu1xtb/VX8R.pdf,Masculine
+sidetone,tom lateral,Tom lateral,sourced,"sidetone (FT-817/897, CW operators); monitor",Icom IC-718 manual (pt),https://www.qsl.net/pu1xtb/ic718.pdf,"Icom and Kenwood say tom lateral. Here it means hearing DTMF, so ""Ouvir DTMF"" may be clearer"
+simplex,simplex,Simplex,english,direto (spoken),Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,
+skip,pular,Pular,sourced,omitir; ignorar (Garmin); saltar (Portugal),Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,"State: ""pulado"" (canal), ""pulada"" (frequência)"
+slot,slot,Slot APRS,guess,"banda A/B, VFO A/B, lado (other radios)",,,Known in Brazil from DMR as a time slot. Masculine: o slot
+smart beacon,smart beacon,Smart,english,beacon inteligente,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,
+"span, centre, marker","largura, centro, marcador",Marcador,sourced,extensão (Icom's word for span); span,Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,"""Marcador"" is also a felt pen but is the Icom word. Source covers marcador"
+Speed,velocidade,Velocidade,sourced,taxa (baud),Garmin GPSMAP 276Cx manual pt-BR,https://www8.garmin.com/manuals/webhelp/gpsmap276cx/PT-BR/GPSMAP_276CX_OM_PT-BR.pdf,Feminine; one word fits all four uses
+split,split,SPLIT,english,frequências separadas,Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,Masculine
+squelch,squelch,Squelch,english,"silenciador (Icom, Yaesu, Kenwood translations); SQL",PQ2HX satellite guide,https://www.qsl.net/pq2hx/comooperar.html,Hams write and say squelch; the printed manuals say silenciador. Masculine
+squelch open / closed,squelch aberto / fechado,abre,sourced,SQL aberto,PQ2HX satellite guide,https://www.qsl.net/pq2hx/comooperar.html,"""Aberto"" needs 6 characters and the space has 4: widen it, or use 0. ""Abre"" is a makeshift"
+squelch tail,chiado final,Chiado,guess,cauda do squelch; ruído de fim de transmissão,,,"No settled word found. ""Rabicho"" is the repeater's hang time, not the noise burst: avoid it here. Not the menu row ""Tail"" at MENU 0 8 2 3: that is VOX hang time, another word."
+SSB patch,patch SSB,SSB,guess,extensão SSB,,,Masculine
+SSID,SSID,SSID 9,english,,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Masculine
+step,passo,Passo,sourced,passo de sintonia; passo de frequência,Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"Exactly 5 characters. Verb: ""Avançar"""
+stock (firmware),firmware original,Original,guess,firmware de fábrica,,,"""Estoque"" is goods in a shop"
+subtone,subtom,Nível do subtom,sourced,tom subaudível (manuals); sub-tom,PU6MXU satellite guide,https://www.qsl.net/pu6mxu/sats.html,Masculine; plural subtons
+switches (clock),trocas de clock,trocas,guess,mudanças,,,"""Interruptores"" are light switches"
+symbol,símbolo,Símbolo,sourced,ícone (BravoTracker),PQ2HX APRS guide,https://www.qsl.net/p/pq2hx/arsatc/aprs.html,Masculine
+"sync, line (SSTV)","sincronismo, linha",Sincr.,sourced,sincronia,PY4ZBZ SSTV tutorial,https://qsl.net/py4zbz/tutsstv4.htm,"""Linha"" is also a phone line but clear here"
+"tail removal, phase shift","supressão do chiado, inversão de fase",55 Hz,guess,eliminação da cauda; STE,,,"No Portuguese source found. ""Fase"" keeps the right meaning beside ""inversão"""
+Takes,aceita,Aceita,guess,valores: (range),,,
+talk permit,permissão para falar,Permissão,sourced,bip de TX liberada,Motorola SRX 2200 guide pt-BR,https://www.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/srx2200-m3-user-guide-pt-mn000197a01.pdf,"Motorola's pt-BR term for the same tone. ""Licença"" would be the ham licence"
+Test card,cartão de teste,Teste,guess,"imagem de teste; mira técnica (Portugal, TV)",,,"""Imagem de teste"" is the safest wording"
+text pack,pacote de textos,Pacote,guess,"pacote de idioma (Motorola, for a language)",,,"Clash with ""pacote"" = APRS packet: write it in full"
+timeout (TOT),tempo limite de TX,TOT,sourced,"temporizador de chamadas (Yaesu, Icom, Kenwood); temporizador de transmissão (UV-5R)",Vertex VZ-30 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vz-30/VZ-30_user_manual_pt.pdf,TOT is what the radios show
+"toast, popup",mensagem na tela,Avisos,guess,notificação; pop-up,,,"Portugal: mensagem no ecrã. ""Aviso"" also serves for weather warnings"
+tone burst,tom de 1750 Hz,1750 Hz,sourced,tom burst (Icom); burst,Kenwood TS-2000 manual (pt),https://www.qsl.net/pu1xtb/ts2000.pdf,"Rarely needed in Brazil, where repeaters use CTCSS (own knowledge); matters more for Portugal"
+tone gate,só com subtom,Só c/ subtom,guess,exigir subtom,,,"Say what it does; ""portão"" is a garden gate"
+tone search,varredura de tom,Varredura tom,sourced,"busca de tom (Yaesu, spoken: ""descobrir o subtom"")",Icom IC-V8 manual (pt),https://www.qsl.net/pu1xtb/IC-V8.pdf,"""Busca de subtom"" (15) is clear and shorter to understand"
+"tone, tones","tom, tons",Tom,sourced,subtom (squelch tone); bipe (audible beep),Yaesu FT-60R manual (pt),https://www.qsl.net/pu1xtb/ft60r.pdf,"Three words by use: subtom, bipe, tom DTMF"
+Tracker,tracker,Tracker,english,rastreador,PY5BK BravoTracker APRS,https://www.qsl.net/py5bk/bravotracker/,Masculine; both words are on the same Brazilian page
+transmit,"transmitir, transmissão",Transmitir,sourced,"TX; modular (talking); emitir (Portugal, formal)",Icom IC-2820H manual (pt),https://www.qsl.net/pu1xtb/IC2820H.pdf,
+transponder,transponder,Transponder,english,transponder linear,PY4ZBZ satellites,https://qsl.net/py4zbz/satelite.htm,Masculine
+trigger,disparo,Disparo,guess,limiar; nível de parada,,,"""Gatilho"" is a gun's trigger, though oscilloscope users say it. ""Nível de parada"" says what it does"
+trim,ajuste fino,Ajustes,sourced,sintonia fina (frequency),"Yaesu FT-817ND manual (pt, ham translation)",https://www.qsl.net/pu1xtb/FT-817ND.pdf,Masculine
+"turn angle, slope","ângulo de curva, fator de curva",Curva,guess,inclinação,,,"""Curva"" is a turn of the road; ""inclinação"" would suggest a hill"
+unskip,não pular,Reincluir,guess,voltar a varrer,,,"""Reincluir"" = 9"
+"uplink, downlink","uplink, downlink",Uplink,english,"subida, descida (equally common in satellite tables)",PY4ZBZ satellites,https://qsl.net/py4zbz/satelite.htm,"Masculine as uplink; ""frequência de subida"" is feminine"
+VFO,VFO,VFO,english,,Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,Masculine
+view,lista,Listas,guess,visão; exibição,,,"""Vista"" is scenery"
+"volume, louder","volume, mais alto",Volume,sourced,,Motorola APX 2000 guide pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/apx2000-m1-user-guide-pt-68012008088.pdf,"""Volume dos bipes"" = 16"
+VOX,VOX,VOX,english,,Icom IC-7000 manual (pt),https://www.radioamador.com/manuais/radios/icom/ic7000.pdf,Masculine
+warning / watch (weather),alerta / aviso,Alerta,guess,"aviso / vigilância (literal, some private forecasters)",,,"No Brazilian pair matches the US one. INMET issues ""avisos"" (forecast) and Defesa Civil ""alertas"" (risk). Portugal's IPMA uses ""aviso"" (own knowledge). Keep English until decided"
+"watch, dual watch","escuta, supervisão dupla",Dupla,sourced,dual watch; recepção dupla (UV-5R); monitoramento duplo (Vertex),Yaesu FT-8900R manual (pt),https://www.qsl.net/pu1xtb/ft8900.pdf,"No single word has won: the manuals use four. ""Escuta A+B"" is short and clear. ""Relógio"" is a wristwatch"
+waterfall,cascata,Cascata,sourced,cachoeira; waterfall,PY4ZBZ SSTV tutorial,https://qsl.net/py4zbz/tutsstv4.htm,Feminine
+waypoint,ponto,Ponto,sourced,waypoint; ponto de parada (Garmin pt-BR); ponto de passagem (Garmin pt-PT),Embrapa GPS guide,https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/921241/1/Doc.229finalizado.pdf,"Masculine. ""Pontos"" is 6: ""Ptos"" for the 5-character chip"
+weather alert,alerta meteorológico,Alerta meteo,sourced,aviso meteorológico (INMET),Yaesu FT-1802M manual (pt),https://www.qsl.net/pu1xtb/FT1802M.pdf,"Masculine. ""Alertas meteorológicos"" = 22"
+"wide, narrow","larga, estreita",Larga,sourced,WIDE / NARROW; W / N,Vertex VZ-30 manual pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/vertex-standard/manuals/vz-30/VZ-30_user_manual_pt.pdf,"Feminine, for banda. With filtro: largo, estreito"
+zone,zona,Zona,sourced,"grupo, banco (Icom, Kenwood)",Motorola APX 2000 guide pt-BR,https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/support/manuals/lac/astro-25/apx2000-m1-user-guide-pt-68012008088.pdf,"Feminine. Time zone is ""fuso horário"", so there is no clash"

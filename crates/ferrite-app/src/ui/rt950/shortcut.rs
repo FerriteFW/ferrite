@@ -44,7 +44,7 @@ pub(super) fn render(this: Shortcut, app: &mut App, lcd: &mut impl Panel) {
         }
         let grey = d == 6 && app.greyed(Item::Step).is_some(); // VFO-8: step is VFO only
         let name = if d == 9 { "Copy" } else { name };
-        let r = Row { num: Some(d as u8), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: d == this.sel as usize, grey };
+        let r = Row { num: Some(d as u8), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: d == this.sel as usize, grey };
         app.menu_row(lcd, d, 44 + 22 * d as i32, 22, &r); // ten rows: 22 px, the menus' text
     }
     let mut path = Buf::<16>::new();

@@ -150,7 +150,7 @@ fn picker(app: &mut App, lcd: &mut impl Panel, store: &impl ChannelStore, cur: C
             Buf::from(VIEWS[k as usize - 1].as_bytes())
         };
         if const { W > H } {
-            let r = w::Row { num: None, name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: i == cur.sel, grey: false };
+            let r = w::Row { num: None, name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i == cur.sel, grey: false };
             // (the zones' column, so the counts are under one another)
             return app.land_row_at(lcd, row, 0, crate::screens::zones::ZW, LIST_Y + row as i32 * PICK_H, PICK_H, &r);
         }

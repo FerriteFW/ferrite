@@ -648,7 +648,11 @@ impl App {
         // Ferrite XL: a two-line toast went (or now fits one line): the screen under its upper line is drawn whole
         if ferrite_ui::fonts::TOAST_TALL
             && self.drawn.hash[shared::R_HINT] == shared::TALL_TOAST
-            && !self.toast.is_some_and(|t| !t.center && w::toast_tall(t.head.as_bytes(), t.body.as_bytes(), t.icon))
+            && !self.toast.is_some_and(|t| {
+                let mut tr = Default::default();
+                let (head, body) = t.words(&mut tr);
+                !t.center && w::toast_tall(head, body, t.icon)
+            })
         {
             self.drawn.screen = None;
         }
@@ -665,6 +669,9 @@ impl App {
             qmenu::unseen(self); // the quick menu's box went with the content: drawn again whole over the screen
         }
         self.note_device(dev);
+        if ferrite_ui::lang::on() {
+            ferrite_ui::lang::scene(self.screen.name());
+        }
         if matches!(self.screen, Screen::Msgs(_)) {
             msgs::read_shown(self, store.data()); // APRS-61.3: before the bar, whose envelope counts what is unread
         }
@@ -741,13 +748,18 @@ impl App {
             // on home: once, then only when its text changes (home waits under it); elsewhere every time, as the
             // screen may have drawn under it
             if !matches!(self.screen, Screen::Home) || self.drawn.popup != h || !popup_frozen {
-                w::popup(lcd, t.head.as_bytes(), t.body.as_bytes());
+                let mut tr = Default::default();
+                let (head, body) = t.words(&mut tr);
+                w::popup(lcd, head, body);
             }
             self.drawn.popup = if matches!(self.screen, Screen::Home) { h } else { 0 };
         } else {
             self.drawn.popup = 0;
         }
         ferrite_ui::prof::add(ferrite_ui::prof::HINT, t0);
+        if ferrite_ui::lang::on() && ferrite_ui::lang::again() {
+            self.redraw_all(); // the chip was in use, so a text stayed English: whole again with the next frame
+        }
     }
 }
 

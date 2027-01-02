@@ -62,7 +62,7 @@ pub(super) fn render(this: Save, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
             F::Zone => v.set(cx.store.zone_label(s.zone, b"None", b"?").as_bytes()),
             F::Save => v.set(b">"),
         }
-        let row = Row { num: None, name: r.label().as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == s.row, grey: false };
+        let row = Row { num: None, name: r.label().as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i as u8 == s.row, grey: false };
         if const { W > H } {
             // seven rows fill the column; fewer are taller
             let h = ((w::HINT_Y - 24) / s.rows().len() as i32).min(30);

@@ -20,10 +20,10 @@ pub(super) fn render(this: Hf, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl
     if this.menu {
         let vals = option_values(&h);
         for (i, ((name, _), v)) in OPTIONS.iter().zip(&vals).enumerate() {
-            let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == this.row, grey: false };
+            let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i as u8 == this.row, grey: false };
             app.menu_row(lcd, i, 23 + 25 * i as i32, 25, &r); // the menus' text (decision 372)
         }
-        let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
+        let r = Row { num: Some(0), name: b"Full menu", value: b">", ours: false, dot: false, selected: false, grey: false };
         // (half a row under the options, so the two-line help box ends over the hint bar: it covered the hints)
         app.menu_row(lcd, 6, 23 + 25 * 4 + 12, 25, &r);
         app.help_txt(lcd, 164, w::HINT_Y - 2 - 164, OPTIONS[this.row as usize % OPTIONS.len()].1, b"HF MENU");

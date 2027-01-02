@@ -1,0 +1,159 @@
+term,translation,short_form,status,alternatives,source,source_url,note
+"ack, rejected",accusé de réception ; refusé,Accusé ; Refusé,sourced,ACK (kept by many APRS users); rejeté,"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,"""accusé"" is seen, ""refusé"" is my guess. Agrees with ""message"" (m.)."
+active slot,slot actif,Slot actif,guess,bande principale (Yaesu style),,,"See ""slot""."
+AGC,AGC,AGC,english,CAG (Megahertz magazine); commande automatique de gain,Icom IC-705 basic manual (FR),https://www.rcqsl.com/manuals/175.pdf,Radio menus keep AGC; CAG is textbook French.
+airband,bande aviation,Aviation,sourced,bande AIR; bande aéro (Icom France),Yaesu FTM-6000E manual (FR),https://www.rcqsl.com/manuals/62.pdf,Feminine.
+alias,alias (WIDE1-1),WIDE1-1,english,,REF ARPA APRS course,https://arpa.r-e-f.org/wp-content/uploads/2024/07/APRS-1.pdf,The names are never translated.
+amateur bands,bandes amateurs,Amateur,sourced,bandes radioamateurs,"Megahertz magazine, May 2005",https://worldradiohistory.com/INTERNATIONAL/Megahertz/Megahertz-2005-05.pdf,"""Radioamateur"" is the word for the person everywhere, never ""amateur"" alone for him."
+APRS,APRS,APRS,english,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+back,retour,Ret.,guess,"sortie (Icom, for EXIT)",,,"""Retour"" is 6: the 4-character hint needs its neighbours shorter; ""Ret."" is only a last resort. Key name stays BACK."
+"backlight, dim",rétroéclairage ; atténué,Atténué,sourced,luminosité (level); éclairage,Icom IC-705 basic manual (FR),https://www.rcqsl.com/manuals/175.pdf,"""Atténué"" is a guess; a level setting is ""luminosité""."
+band,bande,Bande,sourced,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,Feminine.
+band scope,analyseur de spectre,Spectre,sourced,Bande-scope (Yaesu FT-817); spectroscope; scope,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,"Avoid ""oscilloscope"": another instrument."
+"bandwidth, filter",largeur de bande ; filtre,Filtre,sourced,bande passante,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,"Never ""bande passante"" as Internet speed. Filtre also works for a list."
+"bass, treble, high-pass",grave ; aigu ; passe-haut,Passe-haut TX,sourced,basses ; aigus,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,"Settings usually plural: ""Graves"", ""Aigus""."
+Battery Save,économie d'énergie,Économie,sourced,économiseur de batterie (Yaesu),Icom IC-M71 marine manual (FR),https://www.hisse-et-oh.com/store/medias/sailing/5dd/2a3/603/original/5dd2a36039819f3668e74468.pdf,"Never ""sauvegarde"": that is a backup."
+beacon,balise,Balise,sourced,beacon (some LoRa users),Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Feminine; also a fixed test transmitter, context decides. Verb: ""émettre une balise""."
+"bearing, course, azimuth, elevation",relèvement ; cap ; azimut ; élévation,Cap,sourced,route ; site,Garmin GPSMAP 64 manual (FR),https://www8.garmin.com/manuals/webhelp/gpsmap64/FR-FR/GPSMAP_64_OM_FR-FR.pdf,"""Cap"" for travel, ""azimut"" and ""élévation"" for satellites (F8CED). ""Élévation"" is not ""altitude""."
+broadcast,radiodiffusion,Radio FM,sourced,station de radio,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"Short form fits the FM row only; ""diffusion générale"" is the network sense."
+busy lockout,verrouillage de canal occupé,occupé,sourced,blocage de canal occupé; BCLO,Yaesu FTM-6000E manual (FR),https://www.rcqsl.com/manuals/62.pdf,"28 characters: row name needs ""Blocage si occupé"" (17, guess)."
+"cable port, link",port câble ; liaison,Liaison,guess,port COM,,,"Not ""lien"" (web link); in Quebec ""lien"" does mean a repeater link."
+calibration,étalonnage,Étalonnage,sourced,calibration (common anglicism),Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,Fits 10 exactly.
+callsign,indicatif,Indicatif,sourced,"indicatif d'appel (ISED, Canada)",ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"France says ""indicatif"", ISED the long form; the short one is understood in both."
+capcode,capcode,Capcode,guess,code RIC; RIC,,,"A French maker of fire-service pagers writes ""RIC""; I saw it only in a search result."
+carrier,porteuse,Porteuse,sourced,onde porteuse,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"Feminine; never ""porteur"" or ""opérateur""."
+channel,canal,Canal,sourced,"mémoire; voie (marine, some Quebec lists)",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,Plural irregular: canaux.
+channel number,numéro de canal,N° canal,sourced,,Yaesu FT-817ND manual (FR),https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Manuels/Yaesu/Yaesu-FT-817ND/FT-817ND_French.pdf,
+clarifier (CLR),RIT (clarifieur),RIT,sourced,clarifieur (Yaesu),Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,RIT is the commoner label (Icom); Yaesu FT-817 prints Clarifieur.
+clear,effacer,Tout effacer,sourced,vider,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"""Tout effacer"" fits 12 exactly. Not ""clair"" or ""libre""."
+comment,commentaire,Texte,sourced,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"""Commentaire"" is 11, one over the title space."
+crossband repeater,répéteur crossband,Crossband,sourced,"transpondeur (France, F6GNJ); bande croisée",VE2BFK Quebec band plan,https://www.qsl.net/ve2bfk/VE2BFKWEB50.htm,"French groups say ""relais transpondeur"": clashes with the satellite word."
+"CTCSS, DCS","CTCSS, DCS",CTCSS,english,tonalité CTCSS; code DCS,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+"decoder, decode",décodeur ; décodage,Décodage,sourced,,Yaesu FT-817ND manual (FR),https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Manuels/Yaesu/Yaesu-FT-817ND/FT-817ND_French.pdf,Menu row as a noun: Décodage. Verb décoder.
+"digipeater, digipeat",digipeater ; répéter,Digi,english,répéteur numérique pour paquets (ISED); digipéteur,REF ARPA APRS course,https://arpa.r-e-f.org/wp-content/uploads/2024/07/APRS-1.pdf,"Keep apart from répéteur. Yaesu writes ""répéteur numérique"": misleading beside D-STAR/C4FM."
+distress,détresse,Détresse,sourced,,"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,Marine word only; Urgence is a lower category.
+Doppler,effet Doppler,Doppler,sourced,,F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,
+Dry TX,TX à blanc,DRY,guess,essai sans émission; TX fictive,,,"""À blanc"" is the usual French for a dry run. Not ""sec"". Do not say ""charge fictive"": that is a dummy load. A 3-letter mark in French does not exist; keep DRY."
+DTMF dialer,numéroteur DTMF,DTMF,guess,clavier DTMF,,,DTMF itself is kept by every French manual.
+Dual scan,double balayage,2x scan,guess,double scan,,,"Keep apart from ""double veille"" (dual watch). Short form is not established."
+"duplex, half / full duplex",semi-duplex ; full duplex,HD ; FD,sourced,half-duplex; duplex intégral,F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,"Trap: Icom French manuals use ""Semi-duplex"" for the repeater offset. ""Semi-duplex"" is seen in Icom only in that sense."
+duty,cycle de travail,Cycle TX,sourced,rapport cyclique; taux d'émission,"Baofeng UV-5R manual, French by F1FRW",https://www.balisemeteo.com/radio/manuels_radios/Baofeng_UV-5R_fr.pdf,"Off duty (Mic-E) is another word: ""hors service"" is wrong for a person; ""Pas de service""."
+dwell,attente,Attente,guess,temps d'arrêt,,,Hold time after a signal ends.
+elements,éléments képlériens,TLE,sourced,éléments orbitaux; paramètres orbitaux,F4BUC satellite slides,https://www.qsl.net/f4buc/Articles/inisat2.PDF,
+emergency frequency,fréquence d'urgence,Urgence,sourced,fréquence de détresse,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"For the airband/marine guard channels French uses ""détresse"". Mic-E ""Emergency"" stays English on Yaesu."
+end tone (roger beep),roger beep,Roger beep,english,tonalité de fin de transmission (Baofeng); bip de fin,Midland XT70 guide (FR),https://www.k-po.com/files/uploads/product-downloads/8244/MANUAL_XT70_FRA.pdf,Quindar is a name: keep.
+event log,journal,Log,sourced,log; liste des événements,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"The operator logbook is ""carnet de trafic"" (France) or ""registre"": no clash. ""Log"" for 5 characters."
+Extend TX,TX étendu,TX étendu,guess,extension d'émission,,,"Yaesu says ""extension de plage"" for receive."
+fix,position GPS,Position,guess,fix,,,"No verb ""réparer"". ""3 satellites"" -> ""3 sat.""."
+fixed position,position fixe,Pos. fixe,guess,position manuelle,,,"APRS pages say ""station fixe"". Not ""réparé""."
+fox hunt,chasse aux renards,Fox,sourced,chasse au renard; radiogoniométrie; ARDF; chasse à l'émetteur (Quebec),UBA ARDF page,https://www.uba.be/fr/ardf/start2ardf,"""Renard"" is 6, one over the 5-character mark."
+frequency counter,fréquencemètre,Compteur,sourced,compteur de fréquence,ISED advanced question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_advanced_questions_fr.PDF,"14 characters, so the 10-character title needs the short form (guess)."
+gain,gain,Gain micro,sourced,,Icom IC-705 basic manual (FR),https://www.rcqsl.com/manuals/175.pdf,
+grid square,locator,Locator,sourced,"grille (ISED, Canada); QTH locator; carré locator","Megahertz magazine, May 2005",https://worldradiohistory.com/INTERNATIONAL/Megahertz/Megahertz-2005-05.pdf,"France: locator. Canada: ISED exam says ""grille (grid square)"". I would use Locator: ""grille"" alone means nothing in France."
+hang time,maintien,Maintien,guess,temporisation; tempo,,,"French relay pages use ""temporisation"" for all delays. ""After a hang"" (program stopped) = ""après un blocage""."
+"heading (magnetic, true)",nord magnétique ; nord vrai,magn. ; vrai,sourced,nord géographique,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"""Vrai"" is a guess; hiking pages say géographique."
+"heard, heard list",entendu ; stations entendues,Entendus,sourced,reçu; liste des stations (Yaesu),Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Seen for stations heard, not as an APRS tab. Station is feminine: ""entendues""; ""Reçus"" avoids confusion with speech."
+heartbeat,témoin de marche,Témoin,guess,battement; pulsation,,,No medical word.
+"HF mode, shortwave",mode HF ; ondes courtes,HF,english,bandes décamétriques,Yaesu FT-817ND manual (FR),https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Manuels/Yaesu/Yaesu-FT-817ND/FT-817ND_French.pdf,"In French textbooks ""signal HF"" also means any RF signal."
+"hold, tap",maintenir ; appuyer,Appui,sourced,appui long ; appui court,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"As labels use nouns: ""Appui long"", ""Appui court"". Frozen number: ""Maintien"" (Icom)."
+"home, home channel",accueil ; canal Home,Accueil,sourced,canal maison (Yaesu FT-2980E); canal favori,Yaesu FTM-6000E manual (FR),https://www.rcqsl.com/manuals/62.pdf,"Two words: screen ""écran d'accueil"" (Motorola), channel ""canal Home"" (Yaesu). Channel could also be plain ""canal d'accueil"" (guess)."
+key lock,verrouillage du clavier,Débloquer,sourced,verrouillage des touches,Motorola XPR 6500 guide (FR),https://www.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/xpr6500-xpr6550_fr.pdf,"""Déverrouiller"" is 13, too long for the title. Transmit blocked: ""TX bloqué""."
+"key up, keyed",passer en émission ; en émission,En émission,sourced,appuyer sur l'alternat,Yaesu FTM-6000E manual (FR),https://www.rcqsl.com/manuals/62.pdf,"Never ""clé"" or ""touche""."
+KISS,KISS,KISS,english,,F5KAV relay F5ZUK note,https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Realisations/Ham/Relais-f5zuk/2011_09_07_F5ZUK.pdf,
+knob,molette,Molette,sourced,bouton DIAL (Yaesu); vernier (Icom); commande,Icom IC-705 basic manual (FR),https://www.rcqsl.com/manuals/175.pdf,"Feminine. ""Bouton"" also means push button, so avoid it."
+"layout, theme",disposition ; thème,Thème,sourced,présentation ; couleurs,Garmin GPSMAP 64 manual (FR),https://www8.garmin.com/manuals/webhelp/gpsmap64/FR-FR/GPSMAP_64_OM_FR-FR.pdf,"""Disposition"" is a guess."
+LED,voyant,Voyants,sourced,"LED (France, f.); DEL (Canada)",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"""Voyant"" avoids the LED/DEL split."
+Listen first,écouter,Écouter,sourced,écoute d'abord,Motorola CM300 guide (FR),https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/cm300_fr.pdf,"State of a decoder: ""à l'écoute""."
+"Loads, Decided by, Holds",chargement ; décidé par ; contient,Chargement,guess,,,,"Holds in help = ""maintenir""."
+Low Power Mode,mode basse consommation,BASSE CONSO,guess,mode veille,,,"Avoid ""faible puissance"" (transmit power) and ""veille"" (watch)."
+marine,marine,Marine,sourced,maritime,"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,"""VHF marine"" on Icom covers; ""La Marine"" with capital is the navy."
+Marked,repère,Repère,guess,marque; point,,,"Use a noun to avoid gender: ""Repère 3""."
+"MCU, stack, statics",MCU ; pile ; statiques,Temp. MCU,guess,microcontrôleur; stack,,,"Technical page: ""pile"" also means battery, so English ""stack"" is safer."
+mode,mode,Mode,sourced,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Masculine; ""la mode"" is fashion."
+monitor,moniteur,Moniteur,sourced,écoute; monitoring; squelch ouvert,Midland XT70 guide (FR),https://www.k-po.com/files/uploads/product-downloads/8244/MANUAL_XT70_FRA.pdf,"Yaesu names the key ""SQL OFF""."
+noise floor,plancher de bruit,Bruit,sourced,bruit de fond; seuil du niveau de bruit (ISED),REF ARPA LoRa APRS note,https://arpa.r-e-f.org/wp-content/uploads/2024/06/LORA-APRS.pdf,
+noise gate,porte de bruit,Noise gate RX,guess,noise gate; réducteur de souffle,,,"Sound engineers in French mostly keep ""noise gate""."
+normal / inverted (DCS),normal ; inversé,N ; I,sourced,,Yaesu FT-817ND manual (FR),https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Manuels/Yaesu/Yaesu-FT-817ND/FT-817ND_French.pdf,"Agrees with ""code"" (m.)."
+Now,actuel,Actuel,guess,maintenant,,,"Noun is usually fréquence (f.): ""Actuelle""."
+"offset, shift",décalage,Décalage,sourced,"offset; écart (ISED, ""offset""); shift",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"One word for both; direction = ""sens du décalage""."
+owner card,carte du propriétaire,Propriétaire,guess,fiche,,,
+packet,trame,Trame,sourced,"paquet (ISED, Canada)","REF iGate tutorial, F4GOH",https://publications.r-e-f.org/raspberry/documents/RPI%20partie%2014-V1.0.pdf,"Feminine. ""Paquet"" is official in Canada and equally clear; ""packet radio"" stays English in France."
+"pager, page",bipeur ; message ; page,Bipeur,sourced,pager; téléavertisseur (Canada); radiomessagerie (service),Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Yaesu uses it for tone paging. Three words: message = ""message"", screen = ""page""."
+path,chemin,Chemin,sourced,path; parcours (Yaesu),REF ARPA APRS course,https://arpa.r-e-f.org/wp-content/uploads/2024/07/APRS-1.pdf,
+peak,crête,Crête,sourced,maximum; pic,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"Satellite: ""élévation max.""."
+position ambiguity,ambiguïté de position,1 chiffre,guess,imprécision,,,Yaesu French manual leaves AMBIGUITY in English.
+power Low / Mid / High,puissance basse ; moyenne ; haute,BAS,sourced,faible ; élevée; LOW/MID/HIGH (Yaesu screens),Midland XT70 guide (FR),https://www.k-po.com/files/uploads/product-downloads/8244/MANUAL_XT70_FRA.pdf,"Feminine with puissance; BAS clashes with a low battery, LOW may stay."
+power-on,mise sous tension,À l'allumage,sourced,démarrage; allumage,Yaesu FT-2980E manual (FR),https://www.rcqsl.com/manuals/80.pdf,"Never ""puissance""."
+priority channel,canal prioritaire,Prioritaire,sourced,,Yaesu FT-2980E manual (FR),https://www.rcqsl.com/manuals/80.pdf,"Mic-E ""Priority"" stays English on Yaesu."
+PTT,PTT,PTT,english,"alternat (France, textbook)",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+"queued, pending",en attente,En attente,sourced,,"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,No gender: safe for every noun.
+"quick message, quick menu",message rapide ; menu rapide,Rapide,sourced,message prédéfini,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,
+radio monitor,veille radio,Veille radio,guess,écoute des slots,,,
+range preset,plage de balayage,Plage,sourced,gamme; plage mémorisée,Yaesu FT-2980E manual (FR),https://www.rcqsl.com/manuals/80.pdf,"Feminine. Not ""portée"" (distance)."
+receive,réception ; recevoir,Réception,sourced,RX,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+receive only,réception seule,RX seul,sourced,écoute seule,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"15 characters, so the hint needs the short form."
+region,région,Région,sourced,,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,ITU region.
+relay,relais ; relayer,Relais,sourced,,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"Trap: in France ""relais"" is also the word for a repeater."
+repeater,répéteur,Répéteur,sourced,relais (France); répétitrice (older Quebec lists),ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,"Canada, Belgium and radio manuals: répéteur; French hams say relais. I would use répéteur: understood in France, and relais is needed for the part inside the radio."
+repeater input / output,entrée ; sortie du répéteur,Entrées,sourced,voie d'entrée (France),ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,Seen from the repeater.
+resume,reprise,Reprise,sourced,reprise du balayage,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Never ""résumé"" (summary)."
+reverse,inversion,Inversion,sourced,reverse,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+"rises, sets",se lève ; se couche,Coucher,sourced,lever ; coucher; AOS ; LOS,F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,"""Se couche"" is a guess by symmetry. Nouns fit all rows: ""Lever dans"", ""Coucher dans""."
+"routine, safety, urgency",routine ; sécurité ; urgence,,sourced,détresse (highest),"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,Official ITU French words.
+"RX, TX","RX, TX",TX,english,"réception, émission",F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,
+"S-meter, S-units",S-mètre ; points S,S-mètre,sourced,S-meter,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+satellite pass,passage,Passages,sourced,,F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,
+scan,balayage,SCAN,sourced,scan; recherche,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"SCAN is as common on screens; verb ""balayer"". No confusion with ""numérisation""."
+scan hit,signal trouvé,Trouvés,guess,signaux; activité,,,
+seek,recherche de stations,Recherche,guess,,,,
+self-test,autotest,Autotest,sourced,,"CRR marine manual (ANFR syllabus, FFVoile)",https://formation.ffvoile.fr/media/farpzsfs/manuel-crr-23.pdf,
+shortcut,raccourci,Raccourci,guess,,,,Normal computer French; not seen in a radio manual.
+sidetone,effet local,Effet local,sourced,écoute locale (Yaesu),Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,Icom term; Yaesu FT-817 says écoute locale.
+simplex,simplex,Simplex,english,direct (common on air),ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,French word is the same.
+skip,ignorer,Ignorer,sourced,saut; sauter; skip,Yaesu FT-2980E manual (FR),https://www.rcqsl.com/manuals/80.pdf,"""Saut de canaux mémoire"" at Yaesu; ""propagation"" sense not meant."
+slot,slot,Slot,guess,bande A/B (Yaesu); VFO A/B; récepteur,,,"No French ham word for this use. Masculine. DMR users will read a time slot; ""Récepteur A"" is the plain French fallback."
+smart beacon,balise intelligente,Smart,sourced,SmartBeaconing (Yaesu),REF ARPA APRS course,https://arpa.r-e-f.org/wp-content/uploads/2024/07/APRS-1.pdf,Yaesu keeps the trade name SmartBeaconing.
+"span, centre, marker",largeur ; centre ; marqueur,Marqueur,sourced,span; plage,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,
+Speed,vitesse,Vitesse,sourced,débit (baud),F4GDL/F5KAV APRS note,https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Documents/APRS/APRS_avec_AGWTracker-F4GDL.pdf,"""Débit"" for baud (Yaesu)."
+split,split,SPLIT,english,fréquences séparées,Icom IC-7300 basic manual (FR),https://www.icomfrance.com/uploads/files/produit/not-IC-7300-fr.pdf,
+squelch,squelch,Squelch,english,"silencieux (ISED second name, Kenwood, Baofeng); SQL",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,Hams in France and Quebec say squelch; ISED writes both.
+squelch open / closed,squelch ouvert ; fermé,ouv.,sourced,,"Icom IC-746 manual (FR, scanned)",https://www.rcqsl.com/manuals/306.pdf,"""Ouvert"" is 6 for a 4-character space: widen it, no usual short form. The key hint ""open"" is ""ouvrir""."
+squelch tail,queue de squelch,Queue,guess,tonalité de queue (Baofeng manual); souffle de fin,,,"Baofeng wording is a literal translation; ""coup de souffle"" is heard on air. Not the menu row ""Tail"" at MENU 0 8 2 3: that is VOX hang time, another word."
+SSB patch,patch SSB,SSB,guess,module BLU; correctif SSB,,,"BLU is the French word for SSB in ISED and speech, but radios print SSB, USB, LSB."
+SSID,SSID,SSID,english,,F4GDL/F5KAV APRS note,https://www.f5kav.fr/wp-content/uploads/simple-file-list/F5RCT/Documents/APRS/APRS_avec_AGWTracker-F4GDL.pdf,
+step,pas,Pas,sourced,incrément,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Also means ""not"" in French: write ""Pas 5 kHz"", never ""Pas"" next to a verb. Verb: passer à."
+stock (firmware),firmware d'origine,d'origine,guess,firmware Radtel; micrologiciel (Canada),,,"Never ""stock"". Quebec style prefers ""micrologiciel""."
+subtone,tonalité sous-audible,Niveau CTCSS,sourced,subaudible; ton CTCSS (Quebec); infravocale,ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,
+switches (clock),changements,change,guess,bascules,,,
+symbol,symbole,Symbole,sourced,icône,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+"sync, line (SSTV)",synchronisation ; ligne,Synchro,sourced,synchro,MMSSTV guide (FR),https://www.leradioscope.fr/logiciels/mmsstv/mode_emplois_MMSSTV.pdf,
+"tail removal, phase shift",élimination de queue ; déphasage,55 Hz,sourced,suppression de queue,"Baofeng UV-5 manual (FR), manualslib",https://www.manualslib.fr/guide/1084016/manuel-du-baofeng-uv-5.html,"Baofeng: ""élimination de tonalité de queue"". ""Déphasage"" is a guess."
+Takes,valeurs admises,Admis,guess,accepte,,,
+talk permit,autorisation de conversation,Permission,sourced,autorisation de parler; bip de départ,Motorola XPR 6500 guide (FR),https://www.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/xpr6500-xpr6550_fr.pdf,"Motorola wording, unknown to most hams. Not ""permis"" (licence)."
+Test card,mire,Mire,guess,carte de test,,,The TV word; not seen on an SSTV page. Feminine.
+text pack,fichier de textes,Textes,guess,pack de textes,,,
+timeout (TOT),anti-bavard,TOT,sourced,minuterie (ISED); temporisateur; limiteur de temps d'émission (Yaesu),F6GNJ relay page,https://www.qsl.net/f6gnj/reseau.htm,Anti-bavard is well known on repeaters in France; Quebec to confirm. TOT on every menu.
+"toast, popup",message,Messages,guess,écran contextuel (Yaesu); fenêtre,,,"May be confused with APRS messages: ""Alertes"" is the other choice."
+tone burst,tonalité 1750 Hz,1750 Hz,sourced,appel 1750; T-CALL,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"No word like Rufton; hams say ""le 1750""."
+tone gate,filtre par tonalité,Tonalité,guess,accès par tonalité,,,
+tone search,recherche de tonalité,Rech. tonalité,sourced,scan CTCSS,Yaesu FT-2980E manual (FR),https://www.rcqsl.com/manuals/80.pdf,"21 characters, fits the 24."
+"tone, tones",tonalité,Tonalité,sourced,"ton (Quebec, spoken); bip (audible beep)",Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"Use ""bip"" for beeps, ""tonalité"" for CTCSS and DTMF."
+Tracker,tracker,Tracker,english,traceur,REF ARPA APRS course,https://arpa.r-e-f.org/wp-content/uploads/2024/07/APRS-1.pdf,Masculine.
+transmit,émission ; émettre,Émettre,sourced,TX; transmettre (common in Quebec),Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,"""Émission"" is also a broadcast programme: context is clear on a radio."
+transponder,transpondeur,Transpondeur,sourced,,F4BUC satellite slides,https://www.qsl.net/f4buc/Articles/inisat2.PDF,In France also a crossband repeater.
+trigger,déclenchement,Déclenchement,guess,seuil; trigger,,,"Oscilloscope word; ""Seuil"" (5) if short."
+trim,réglage fin ; ajustement,Ajustement,guess,correction,,,Fits 10 exactly.
+"turn angle, slope",angle de virage ; pente,Virage,guess,,,,"Yaesu keeps TURN ANGLE, TURN SLOPE."
+unskip,rétablir,Rétablir,sourced,balayer de nouveau,Motorola CM300 guide (FR),https://aem-cloud-prod-cdn.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/cm300_fr.pdf,
+"uplink, downlink",montée ; descente,Montée,sourced,liaison montante ; liaison descendante; voie montante,F8CED satellite note,https://f6kbg.r-e-f.org/images/articles_membres/Cyrille_F8CED/pdf/le_trafic_par_satellite.pdf,
+VFO,VFO,Vers VFO,english,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+view,vue,Vues,guess,liste,,,Feminine.
+"volume, louder",volume ; plus fort,Volume,sourced,,Motorola XPR 6500 guide (FR),https://www.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/xpr6500-xpr6550_fr.pdf,"""Plus fort"" is a guess."
+VOX,VOX,VOX,english,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,
+warning / watch (weather),avertissement ; veille,Avert. ; Veille,sourced,"alerte (TOR only); vigilance (Météo-France, other system)","Environment Canada SAME codes (FR, archived)",https://web.archive.org/web/2023/https://www.canada.ca/fr/environnement-changement-climatique/services/radio-meteo/messages-secteur-specifique-code/evenement.html,"Official Canadian words. Type first: ""Avertissement de crue"". Tornado warning is ""Alerte de tornade"" in the SAME list."
+"watch, dual watch",veille ; double veille,Veille,sourced,double écoute; Dual Watch,Yaesu FTM-6000E manual (FR),https://www.rcqsl.com/manuals/62.pdf,"Same word as the weather watch: write ""double veille"" or ""Veille A+B"" here."
+waterfall,cascade,Cascade,sourced,"chute d'eau (Icom); waterfall (Icom France, spoken)",ISED basic question bank (FR),https://apc-cap.ic.gc.ca/datafiles/amateur_basic_questions_fr.PDF,ISED word; many hams in France simply say waterfall.
+waypoint,waypoint,Wpts,english,point de cheminement; point cible (Kenwood); repère,Garmin GPSMAP 64 manual (FR),https://www8.garmin.com/manuals/webhelp/gpsmap64/FR-FR/GPSMAP_64_OM_FR-FR.pdf,Masculine; Garmin French keeps it.
+weather alert,alerte météo,Alerte météo,sourced,,Yaesu FTM-300DE manual (FR),https://www.rcqsl.com/manuals/74.pdf,Plural: alertes météo.
+"wide, narrow",large ; étroit,Large ; Étroit,sourced,FM ; NFM (or FM-N),"Baofeng UV-5R manual, French by F1FRW",https://www.balisemeteo.com/radio/manuels_radios/Baofeng_UV-5R_fr.pdf,"With bande (f.): large, étroite."
+zone,zone,Zone,sourced,groupe; banque,Motorola XPR 6500 guide (FR),https://www.motorolasolutions.com/content/dam/msi/docs/business/_documents/user_guides/static_files/xpr6500-xpr6550_fr.pdf,"Feminine. Time zone is ""fuseau horaire"", so no clash."

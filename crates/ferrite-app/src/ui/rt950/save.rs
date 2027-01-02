@@ -46,7 +46,7 @@ pub(super) fn render(this: Save, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
             F::Zone => v.set(cx.store.zone_label(s.zone, b"None", b"?").as_bytes()),
             F::Save => v.set(b">"),
         }
-        let row = Row { num: None, name: r.label().as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == s.row, grey: false };
+        let row = Row { num: None, name: r.label().as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i as u8 == s.row, grey: false };
         app.list_row(lcd, i, 96 + 24 * i as i32, 24, &row);
     }
     let why = s.refuse(app);

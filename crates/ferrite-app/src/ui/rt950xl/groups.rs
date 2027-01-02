@@ -19,7 +19,7 @@ pub(super) fn draw(this: Group, app: &mut App, lcd: &mut impl Panel, cx: &Cx<imp
         if i as u8 == this.row && !grey && !fits(name.as_bytes(), v.as_bytes()) {
             gone.set(v.as_bytes());
         }
-        let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), dot, selected: i as u8 == this.row, grey };
+        let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot, selected: i as u8 == this.row, grey };
         app.menu_row(lcd, k, ROWS_Y + 22 * k as i32, 22, &r);
     }
     // DISP-24: the cue at the right when rows are out of sight

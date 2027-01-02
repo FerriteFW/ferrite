@@ -38,7 +38,7 @@ pub(super) fn render(this: SameCodes, app: &mut App, lcd: &mut impl Panel) {
                 }
             }
         }
-        let r = ferrite_ui::widgets::Row { num: None, name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: sel, grey: false };
+        let r = ferrite_ui::widgets::Row { num: None, name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: sel, grey: false };
         app.list_row(lcd, k, crate::screens::lists::LIST_Y + ROW * k as i32, ROW, &r);
     }
     let help = if used == 0 {

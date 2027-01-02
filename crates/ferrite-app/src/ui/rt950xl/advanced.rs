@@ -65,7 +65,7 @@ pub(super) fn render(this: Advanced, app: &mut App, lcd: &mut impl Panel, cx: &C
         }
         // (its last letters ended in the margin: the comma's three characters are its room)
         let name = if i == 3 { "Decoders, alerts" } else { name };
-        let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), dot: false, selected: i as u8 == row, grey: false };
+        let r = Row { num: Some(i as u8 + 1), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot: false, selected: i as u8 == row, grey: false };
         app.menu_row(lcd, k, ROWS_Y + ROW_H * k as i32, ROW_H, &r);
     }
     // DISP-24: the cue at the right while groups are out of sight

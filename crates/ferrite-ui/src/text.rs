@@ -11,29 +11,48 @@ use ufmt::{uDisplay, uWrite, Formatter};
 #[derive(Clone, Copy)]
 pub struct Buf<const N: usize> {
     b: [MaybeUninit<u8>; N],
-    n: usize,
+    n: Len,
+}
+
+/// A buffer's length, and whether letters from RAM went in (a name, a callsign): then the text isn't all the firmware's
+/// own words ([`crate::lang`]). One word, so an empty buffer is one store.
+#[derive(Clone, Copy)]
+#[repr(C, align(4))]
+struct Len {
+    n: u16,
+    theirs: u16,
 }
 
 impl<const N: usize> Buf<N> {
     pub const fn new() -> Self {
-        Buf { b: [MaybeUninit::uninit(); N], n: 0 }
+        Buf { b: [MaybeUninit::uninit(); N], n: Len { n: 0, theirs: 0 } }
     }
 
     pub fn clear(&mut self) {
-        self.n = 0;
+        self.n = Len { n: 0, theirs: 0 };
+    }
+
+    /// Whether every letter in it came from the firmware's own literals, so it may be translated.
+    pub fn ours(&self) -> bool {
+        self.n.theirs == 0
+    }
+
+    /// Marks what is in it as the firmware's own (its text pack's words, read into RAM).
+    pub fn own(&mut self) {
+        self.n.theirs = 0;
     }
 
     pub fn as_bytes(&self) -> &[u8] {
         // SAFETY: n <= N and b[..n] are written (push keeps both), so this is in bounds and initialised.
-        unsafe { core::slice::from_raw_parts(self.b.as_ptr().cast::<u8>(), self.n) }
+        unsafe { core::slice::from_raw_parts(self.b.as_ptr().cast::<u8>(), self.n.n as usize) }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.n == 0
+        self.n.n == 0
     }
 
     pub fn len(&self) -> usize {
-        self.n
+        self.n.n as usize
     }
 
     pub fn push(&mut self, s: &[u8]) {
@@ -41,15 +60,16 @@ impl<const N: usize> Buf<N> {
     }
 
     pub fn set(&mut self, s: &[u8]) {
-        self.n = 0;
+        self.clear();
         self.push(s);
     }
 }
 
 /// The one copy of `push` for every size: appends what of s fits after b[..n], keeping n <= b.len().
 #[inline(never)]
-fn push(b: &mut [MaybeUninit<u8>], n: &mut usize, s: &[u8]) {
-    let at = (*n).min(b.len());
+fn push(b: &mut [MaybeUninit<u8>], n: &mut Len, s: &[u8]) {
+    let at = (n.n as usize).min(b.len());
+    n.theirs |= (!crate::lang::ours(s) && s.iter().any(u8::is_ascii_alphabetic)) as u16;
     let take = s.len().min(b.len() - at);
     // SAFETY: at + take <= b.len() and take <= s.len(); u8 and MaybeUninit<u8> share a layout; s cannot overlap b
     // (s is shared, b is borrowed mutably).
@@ -61,7 +81,7 @@ fn push(b: &mut [MaybeUninit<u8>], n: &mut usize, s: &[u8]) {
         let had = unsafe { core::slice::from_raw_parts(b.as_ptr().cast::<u8>(), at) };
         crate::overlap::rules::cut(&[had, s].concat(), &[had, &s[..take]].concat(), false);
     }
-    *n = at + take;
+    n.n = (at + take) as u16;
 }
 
 impl<const N: usize> PartialEq for Buf<N> {
@@ -267,6 +287,24 @@ impl uDisplay for Ch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A buffer of literals and numbers is the firmware's own; one with a letter from RAM isn't, until cleared.
+    #[test]
+    fn a_name_makes_a_buffer_theirs() {
+        let mut b = Buf::<32>::new();
+        assert!(b.ours());
+        b.push(b"Channel ");
+        b.push(std::vec![b'1', b'2'].as_slice());
+        assert!(b.ours(), "digits from RAM");
+        b.push(std::vec![b'a'].as_slice());
+        assert!(!b.ours());
+        b.own();
+        assert!(b.ours());
+        b.push(std::vec![b'a'].as_slice());
+        b.set(b"Channels");
+        assert!(b.ours(), "set starts again");
+        assert_eq!((b.len(), b.as_bytes()), (8, &b"Channels"[..]));
+    }
 
     // The cases of fw/tests/host/test_fmt.c that the firmware uses, through ufmt.
     #[test]

@@ -1225,7 +1225,7 @@ impl Out<'_> {
     /// terminal's line saying it is missing.
     #[inline(never)]
     fn invalid(&mut self, why: crate::text::Txt) -> Status {
-        self.say(crate::text::load(why).or(crate::term::cmd::NO_PACK))
+        self.say(crate::text::load_en(why).or(crate::term::cmd::NO_PACK))
     }
 
     /// `Invalid` and its reason.
@@ -1620,6 +1620,9 @@ fn data_write<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, bool) 
             }
             if !allowed(addr, SECTOR) || !ferrite_core::layout::writable(addr, SECTOR) || stores_own(addr, SECTOR) {
                 return (Status::Refused, false);
+            }
+            if ferrite_core::layout::LANGUAGES.contains(&addr) {
+                ferrite_ui::lang::gone(); // another language goes in: nothing is read from it meanwhile
             }
             DataWrite::Erase(addr)
         }
@@ -2212,7 +2215,7 @@ fn apply<S: ChannelStore>(app: &mut App, st: &S, w: u8, idx: u16, rec: &[u8], o:
                 return o.invalid(txt!("zone: no such zone"));
             }
             if !st.zone_room(c.zone, idx) {
-                return o.say(crate::text::load(crate::term::cmd::ZONE_FULL).or(b"zone: full")); // CHAN-35
+                return o.say(crate::text::load_en(crate::term::cmd::ZONE_FULL).or(b"zone: full")); // CHAN-35
             }
             // LINK-41: the radio's editors' checks: an HF channel (below 64 MHz) takes the modes HF mode has there,
             // USB, LSB and CW included (CHAN-26; Console#50: a CHIRP CSV's SSB channels, even Console's own export,

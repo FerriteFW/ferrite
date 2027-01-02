@@ -383,7 +383,7 @@ impl App {
 
     /// One-line row `i` (name, value, dot) of a list page.
     pub(crate) fn row1(&mut self, lcd: &mut impl Panel, i: usize, name: &[u8], value: &[u8], dot: bool, selected: bool, grey: bool) {
-        let r = w::Row { num: None, name, value, dot, selected, grey };
+        let r = w::Row { num: None, name, value, ours: false, dot, selected, grey };
         self.list_row(lcd, i, LIST_Y + i as i32 * ROW1_H, ROW1_H, &r);
     }
 

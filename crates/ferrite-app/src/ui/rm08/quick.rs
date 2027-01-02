@@ -68,6 +68,7 @@ pub(super) fn render(this: Quick, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
             num: Some(((i + 1) % 10) as u8),
             name: item.name().as_bytes(),
             value: v.as_bytes(),
+            ours: v.ours(),
             dot: !app.is_default(item),
             selected: i as u8 == row,
             grey: app.greyed(item).is_some(),
@@ -143,7 +144,7 @@ fn render_fm(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>, ro
             (if i == FM_ROWS { "Saved stations" } else { "More" }, false)
         };
         let num = if i <= FM_ROWS { i + 1 } else { 0 };
-        let r = Row { num: Some(num), name: name.as_bytes(), value: v.as_bytes(), dot, selected: i == row, grey: false };
+        let r = Row { num: Some(num), name: name.as_bytes(), value: v.as_bytes(), ours: v.ours(), dot, selected: i == row, grey: false };
         if w::SHORT {
             // (drawn by menu_list above)
         } else {

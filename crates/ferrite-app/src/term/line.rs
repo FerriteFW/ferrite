@@ -505,9 +505,9 @@ impl Term {
                 }
                 out.put(b"\r\x1b[K");
                 if let (Body::Load { .. }, Some(_)) = (b, self.sat) {
-                    out.put(crate::text::load(txt!("Paste satellites: a TLE (name, line 1, line 2) or OMM CSV lines. One with a catalogue number\r\nheld gets the new elements; another is added. It ends at \"end\" or Ctrl-D; Ctrl-C stops.\r\n\r\n")).as_bytes());
+                    out.put(crate::text::load_en(txt!("Paste satellites: a TLE (name, line 1, line 2) or OMM CSV lines. One with a catalogue number\r\nheld gets the new elements; another is added. It ends at \"end\" or Ctrl-D; Ctrl-C stops.\r\n\r\n")).as_bytes());
                 } else if let Body::Load { .. } = b {
-                    out.put(crate::text::load(txt!("Load: send the dump now. A bad line is skipped and named. It ends at \"end\" or Ctrl-D;\r\nCtrl-C stops. Use XON/XOFF flow control, or a short delay per line.\r\n\r\n")).as_bytes());
+                    out.put(crate::text::load_en(txt!("Load: send the dump now. A bad line is skipped and named. It ends at \"end\" or Ctrl-D;\r\nCtrl-C stops. Use XON/XOFF flow control, or a short delay per line.\r\n\r\n")).as_bytes());
                 }
                 self.con = Con::Run(b);
                 self.console(app, store, dev, live, out);

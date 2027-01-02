@@ -1,0 +1,159 @@
+English,Meaning on the radio,Spanish,Portuguese (Brazil),French,German,Dutch,Polish
+"ack, rejected",The other station confirmed or refused the message,"Acuse de recibo, rechazado","confirmação, rejeitada",accusé de réception ; refusé,"bestätigt, abgelehnt","bevestigd (ack), geweigerd","potwierdzona, odrzucona (?)"
+active slot,The slot shown large; it takes the keys and PTT,Slot activo (?),slot ativo (?),slot actif (?),aktives Band,actieve ontvanger (?),aktywny slot (?)
+AGC,Automatic gain control,AGC,AGC,AGC,AGC,AGC,ARW
+airband,"Aircraft radio, 108 to 137 MHz, AM",Banda aérea,faixa de aviação,bande aviation,Flugfunk,luchtvaartband,pasmo lotnicze
+alias,"Digipeater names WIDE1-1, WIDE2-1",Alias,"WIDE1-1, WIDE2-1",alias (WIDE1-1),"WIDE1-1, WIDE2-1",alias,alias (?)
+amateur bands,Bands for licensed radio amateurs,Bandas de radioaficionados,faixas de radioamador,bandes amateurs,Amateurfunkbänder,amateurbanden,pasma amatorskie
+APRS,Position and message network on packet radio,APRS,APRS,APRS,APRS,APRS,APRS
+back,"The key, or go to the page before",Volver,voltar,retour (?),Zurück (?),terug,wstecz (?)
+"backlight, dim",Screen or key lighting and its darker state,"Iluminación, atenuar","luz de fundo, brilho reduzido",rétroéclairage ; atténué,"Beleuchtung, gedimmt","achtergrondverlichting, dimmen","podświetlenie, przyciemnienie"
+band,"A part of the radio spectrum (2 m, 70 cm, airband)",Banda,banda,bande,Band,band,pasmo
+band scope,Bars showing signals around a frequency,Analizador de espectro,espectro,analyseur de spectre,Bandskop,bandscope,analizator widma
+"bandwidth, filter",Width of what the receiver lets through,"Ancho de banda, filtro","largura de banda, filtro",largeur de bande ; filtre,"Bandbreite, Filter","bandbreedte, filter","szerokość pasma, filtr"
+"bass, treble, high-pass",Tone controls of the received or sent voice,"Graves, agudos, paso alto","graves, agudos, passa-altas",grave ; aigu ; passe-haut,"Tiefen, Höhen, Hochpass","lage tonen, hoge tonen, hoogdoorlaatfilter (?)","niskie tony, wysokie tony, filtr górnoprzepustowy"
+Battery Save,The receivers sleep in turns to save power,Ahorro de batería,economia de bateria,économie d'énergie,Batteriesparfunktion,batterijbesparing,oszczędzanie baterii
+beacon,"Your position sent by APRS, automatic or by hand",Baliza,beacon,balise,Bake,baken,beacon (?)
+"bearing, course, azimuth, elevation",Direction to a place / of travel / to a satellite / angle above the horizon,"Rumbo, rumbo, azimut, elevación","direção, curso, azimute, elevação",relèvement ; cap ; azimut ; élévation,"Richtung, Kurs, Azimut, Elevation","peiling, koers, azimut, elevatie","namiar, kurs, azymut, elewacja"
+broadcast,Public radio stations (88 to 108 MHz),Radio FM,radiodifusão,radiodiffusion,Rundfunk,omroep,radiofonia
+busy lockout,Refuse to transmit while somebody else is on the channel,Bloqueo de canal ocupado,bloqueio de canal ocupado,verrouillage de canal occupé,Sendesperre bei belegtem Kanal,zendblokkering bij bezet kanaal (?),blokada zajętego kanału
+"cable port, link",Connection to a computer,"Puerto de cable, enlace (?)","porta do cabo, conexão (?)",port câble ; liaison (?),"Kabelanschluss, Verbindung (?)","kabelaansluiting, verbinding (?)","złącze kablowe, połączenie (?)"
+calibration,"Factory measurements of this radio, read only",Calibración,calibração,étalonnage,Abgleich,kalibratie (?),kalibracja
+callsign,"Your official station name, such as VE3KPW",Indicativo,indicativo,indicatif,Rufzeichen,roepletters,znak wywoławczy
+capcode,A pager's address number,Capcode (?),capcode (?),capcode (?),RIC,capcode,RIC (?)
+carrier,The bare radio signal without voice,Portadora,portadora,porteuse,Träger,draaggolf,nośna
+channel,A stored frequency with its settings,Canal,canal,canal,Kanal,kanaal,kanał
+channel number,1 to 4000; a channel keeps its number,Número de canal,número do canal,numéro de canal,Kanalnummer,kanaalnummer,numer kanału
+clarifier (CLR),Small receive correction for an off-frequency station,Clarificador,clarificador,RIT (clarifieur),RIT (Clarifier),clarifier,"RIT, odstrajanie odbiornika"
+clear,Empty a list or field,Borrar,limpar,effacer,löschen,wissen,wyczyść (?)
+comment,Text sent with your position,Comentario,comentário,commentaire,Kommentar (?),commentaar,komentarz
+crossband repeater,"The radio itself relays between two bands, for example VHF to UHF",Repetidor de banda cruzada,repetidora banda cruzada,répéteur crossband,Crossband-Repeater,crossband-repeater,przemiennik skrośny
+"CTCSS, DCS",Squelch tone or digital code below the voice,"CTCSS, DCS","CTCSS, DCS","CTCSS, DCS","CTCSS, DCS","CTCSS, DCS","CTCSS, DCS"
+"decoder, decode",Reads a digital signal,"Decodificador, decodificar","decodificador, decodificar",décodeur ; décodage,"Decoder, dekodieren","decoder, decoderen","dekoder, dekodowanie"
+"digipeater, digipeat",A station that repeats packets,"Digipeater, digipetir","digipeater, retransmitir",digipeater ; répéter,"Digipeater, weiterleiten","digipeater, digipeaten",digipeater
+distress,Marine distress call (DSC),Socorro,socorro,détresse,Not,"noodoproep (DSC), nood",niebezpieczeństwo
+Doppler,Frequency shift by the satellite's movement,Doppler,Doppler,effet Doppler,Doppler,Doppler,Doppler
+Dry TX,"Test mode: everything works, but nothing goes out of the antenna",TX de prueba (sin potencia) (?),TX simulada (?),TX à blanc (?),Senden ohne HF (?),test-TX (zonder vermogen) (?),nadawanie próbne (?)
+DTMF dialer,Sends keypad tones,Marcador DTMF,discador DTMF,numéroteur DTMF (?),DTMF-Wahl (?),DTMF-kiezer (?),kody DTMF
+Dual scan,"New: scans the VHF and UHF channels of a zone at the same time, one on each chip",Escaneo doble (?),varredura dupla (?),double balayage (?),Dual-Suchlauf (?),dubbele scan (?),podwójne skanowanie (?)
+"duplex, half / full duplex",Satellite: hear the downlink while you talk (full) or not (half); chips HD and FD,"Dúplex, semidúplex, full dúplex","duplex, half duplex, full duplex",semi-duplex ; full duplex,"Halbduplex, Vollduplex (?)","half duplex, full duplex","dupleks, półdupleks / pełny dupleks"
+duty,"Share of time spent transmitting, against overheating",Ciclo de trabajo,ciclo de trabalho,cycle de travail,Einschaltdauer,inschakelduur (?),czas nadawania (?)
+dwell,Seconds the scan stays after a signal ends before it goes on,Espera (?),pausa,attente (?),Haltezeit (?),wachttijd (?),czas postoju (?)
+elements,Orbit data of a satellite (TLE),Elementos keplerianos,elementos orbitais (TLE),éléments képlériens,Keplerdaten,baangegevens (TLE),elementy orbity
+emergency frequency,"Distress frequency; the first PTT warns, the second transmits",Frecuencia de emergencia,frequência de emergência,fréquence d'urgence,Notfrequenz,noodfrequentie,kanał ratunkowy
+end tone (roger beep),A short sound sent when you let PTT go,Roger beep,roger beep,roger beep,Rogerpiep,rogerpiep,roger beep
+event log,Flash list of everything decoded,Registro (?),registro de eventos,journal,Protokoll,logboek,dziennik zdarzeń (?)
+Extend TX,Allow transmitting outside the amateur bands of your region,TX ampliada (?),TX estendida (?),TX étendu (?),Sendebereich erweitern (?),zendbereik uitbreiden (?),rozszerzone nadawanie (?)
+fix,A position found by GPS,Posición GPS (?),posição GPS (?),position GPS (?),GPS-Position (?),positie (?),pozycja GPS
+fixed position,A position typed by hand,Posición fija,posição fixa,position fixe (?),feste Position (?),vaste positie (?),stała pozycja
+fox hunt,Finding a hidden transmitter by its strength,Caza del zorro,caça à raposa,chasse aux renards,Fuchsjagd,vossenjacht,łowy na lisa
+frequency counter,Shows the frequency of a transmitter near the radio,Frecuencímetro,frequencímetro,fréquencemètre,Frequenzzähler,frequentieteller,częstościomierz
+gain,Amplification of the microphone or receiver,Ganancia,ganho,gain,Verstärkung,versterking,wzmocnienie
+grid square,"Maidenhead locator, such as FN25",Cuadrícula,grid locator,locator,Locator,locator,lokator
+hang time,"Seconds the crossband repeater, or VOX (menu 0 8 2 3, shown as ""Tail""), keeps transmitting after the signal or the speech ends",Tiempo de cola,rabicho,maintien (?),Nachlaufzeit (?),nalooptijd (?),czas podtrzymania (?)
+"heading (magnetic, true)",Compass or true north,"Norte magnético, norte verdadero","proa (magnética, verdadeira)",nord magnétique ; nord vrai,"Kurs (magnetisch, rechtweisend) (?)","magnetisch, waar","kurs magnetyczny, geograficzny (?)"
+"heard, heard list",Stations or signals received,"Recibidas, lista de recibidas (?)","ouvidas, estações ouvidas (?)",entendu ; stations entendues,gehört (?),gehoord (?),"odebrane, spis odebranych stacji"
+heartbeat,LED flash that shows the radio is alive while dark,Latido (?),pulso (?),témoin de marche (?),Lebenszeichen (?),hartslag (?),sygnał pracy (?)
+"HF mode, shortwave",Listening below 64 MHz,"HF, onda corta","modo HF, ondas curtas",mode HF ; ondes courtes,"KW-Modus, Kurzwelle","HF, kortegolf","KF, fale krótkie"
+"hold, tap",Long press and short press of a key,"Mantener presionado, presionar","segurar, tocar",maintenir ; appuyer,"lange drücken, kurz drücken","ingedrukt houden, kort drukken","przytrzymaj, naciśnij"
+"home, home channel",Home = the main screen; home channel = where holding 0 goes,"Inicio, canal de inicio","tela inicial, canal favorito",accueil ; canal Home,"Hauptanzeige, Home-Kanal","startscherm, voorkeuzekanaal","ekran główny, kanał domowy (?)"
+key lock,Keys don't work until unlocked; also: transmit blocked by a check,Bloqueo de teclas,bloqueio de teclado,verrouillage du clavier,Tastensperre,toetsvergrendeling,blokada klawiszy
+"key up, keyed",Press PTT: the transmitter starts; keyed = transmitting,"Transmitir, transmitiendo (?)","apertar o PTT, em transmissão",passer en émission ; en émission,"PTT drücken, hochtasten","zenden (PTT indrukken), op zenden","nadawanie, kluczowanie nadajnika"
+KISS,Link that lets an app send and receive packets through the radio,KISS,KISS,KISS,KISS,KISS,KISS
+knob,The large tuning and volume control on top,Perilla,dial,molette,Drehknopf,knop,gałka
+"layout, theme",Arrangement and colours of the home screen,"Diseño, tema (?)","layout, tema",disposition ; thème,"Layout, Farbschema (?)","indeling, thema (?)","układ ekranu, motyw"
+LED,The light on top,LED,LED,voyant,LED,led,dioda LED
+Listen first,Listen to the frequency,Escuchar,escutar (?),écouter,Erst hören (?),luister eerst,nasłuch
+"Loads, Decided by, Holds","Row names that are verbs: when it loads, who decides, what it contains","Carga, Decide, Contiene (?)","Carrega, Definido por, Contém (?)",chargement ; décidé par ; contient (?),"Lädt, Entschieden von, Enthält (?)","laadt, bepaald door, bevat (?)","ładuje się, decyduje, zawiera (?)"
+Low Power Mode,"Screen off and slow processor, still listening",Modo de bajo consumo (?),modo de baixo consumo (?),mode basse consommation (?),Stromsparmodus (?),spaarstand (?),tryb niskiego poboru mocy (?)
+marine,VHF radio for ships,Marítima,marítimo,marine,Seefunk,marifoon,morskie
+Marked,Start of the default name of a waypoint,Marca (?),Ponto,repère (?),Markiert (?),gemarkeerd (?),zaznaczony (?)
+"MCU, stack, statics",Processor and memory figures on the System page,"MCU, pila, estáticos (?)","MCU, pilha, estáticas (?)",MCU ; pile ; statiques (?),"MCU, Stack, statischer Speicher (?)","MCU, stack, statisch (?)","MCU, stos, zmienne statyczne (?)"
+mode,"FM, NFM, AM, USB... or a way of working (HF mode, KISS mode)",Modo,modo,mode,Betriebsart,mode,emisja; tryb
+monitor,Hold the squelch open to hear everything (SIDE1),Monitor,monitoramento,moniteur,Monitor,monitor,monitor
+noise floor,Background signal level when nobody transmits,Piso de ruido,patamar de ruído,plancher de bruit,Grundrauschen,ruisvloer,poziom szumów
+noise gate,Silences the microphone when you do not speak,Puerta de ruido,noise gate,porte de bruit (?),Noise Gate,noise gate (?),bramka szumów (?)
+normal / inverted (DCS),Polarity of a digital squelch code (N or I),"Normal, invertido",normal / invertido,normal ; inversé,normal / invertiert,"normaal, geïnverteerd (?)",normalny / odwrócony (DCS) (?)
+Now,The present value,Ahora (?),agora (?),actuel (?),Jetzt (?),nu (?),teraz (?)
+"offset, shift","Difference between the receive and transmit frequency at a repeater, and its direction (+ or -)",Desplazamiento,"offset, direção do offset",décalage,Ablage,shift,odstęp częstotliwości
+owner card,Your name and contact on the start screen,Tarjeta del dueño (?),cartão do dono (?),carte du propriétaire (?),Besitzerkarte (?),eigenaarskaart (?),dane właściciela (?)
+packet,One APRS transmission,Paquete,pacote,trame,Paket,packet,pakiet
+"pager, page",POCSAG pager message; also a screen page,"Buscapersonas, mensaje; página","pager, página",bipeur ; message ; page,"Pager, Funkruf; Seite",pager; pagina,"pager, wiadomość pagera; strona (?)"
+path,"Which digipeaters may repeat the packet (WIDE1-1,WIDE2-1)",Ruta,caminho,chemin,Pfad,pad,ścieżka
+peak,Highest signal seen,Pico,pico,crête,Spitzenwert,piek,maksimum
+position ambiguity,Leave out digits so the exact place isn't shown,Ambigüedad de posición,ambiguidade de posição (?),ambiguïté de position (?),Positionsungenauigkeit (?),onnauwkeurige positie (?),ukrywanie pozycji (?)
+power Low / Mid / High,Transmit power,"Potencia baja, media, alta",potência baixa / média / alta,puissance basse ; moyenne ; haute,Sendeleistung niedrig / mittel / hoch,"laag, midden, hoog (zendvermogen)",niska / średnia / duża moc
+power-on,The moment the radio is switched on,Encendido,ao ligar,mise sous tension,Einschalten,inschakelen,włączenie
+priority channel,A channel checked often while scanning,Canal prioritario,canal prioritário,canal prioritaire,Prioritätskanal,prioriteitskanaal,kanał priorytetowy
+PTT,"Push-to-talk, the transmit key",PTT,PTT,PTT,PTT,PTT,PTT
+"queued, pending",Waiting to be sent or confirmed,"Pendiente, en espera","na fila, pendente (?)",en attente,"in Warteschlange, ausstehend","in de wachtrij, wacht op bevestiging (?)","w kolejce, oczekuje (?)"
+"quick message, quick menu",Prepared text; short list of common settings,"Mensaje rápido, menú rápido","mensagem rápida, menu rápido",message rapide ; menu rapide,"Schnelltext, Schnellmenü (?)","snelbericht, snelmenu (?)","szybka wiadomość, szybkie menu (?)"
+radio monitor,The slots keep listening while FM radio plays,Monitor de radio (?),escuta durante FM (?),veille radio (?),Funk mithören (?),radio meeluisteren (?),nasłuch przy radiu FM (?)
+range preset,"A named stretch of frequencies to scan: start, end, step",Rango de escaneo,faixa de varredura,plage de balayage,Suchlaufbereich,scanbereik (?),zakres skanowania (?)
+receive,Get a radio signal,"Recibir, recepción","recepção, receber",réception ; recevoir,"empfangen, Empfang","ontvangen, ontvangst",odbiór
+receive only,Transmitting isn't possible or is refused here,Solo recepción,somente recepção,réception seule,nur Empfang,"RX only, alleen ontvangen",tylko odbiór
+region,Country group that sets the amateur bands,Región,região,région,Region,regio,region
+relay,A switch inside the radio between HF and VHF/UHF; also: to pass a packet on,Relé; retransmitir,relé; retransmitir,relais ; relayer,Relais; weiterleiten,relais; doorgeven,przekaźnik; przekazać
+repeater,"A station that receives on one frequency and sends on another, to extend range",Repetidora,repetidora,répéteur,Relais,repeater,przemiennik
+repeater input / output,The frequency the repeater listens on (input) and sends on (output),"Entrada, salida de la repetidora",entrada / saída da repetidora,entrée ; sortie du répéteur,Eingabe / Ausgabe,"ingang, uitgang (ingangsfrequentie, uitgangsfrequentie)",wejście / wyjście przemiennika
+resume,"What makes a stopped scan go on: time, end of signal, or never","Reanudar, reanudación",continuação da varredura,reprise,Suchlauffortsetzung,scannen hervatten,wznawianie
+reverse,Listen on the repeater's input to hear if a station is near enough for direct contact,Inversa,reverso,inversion,Reverse,reverse,rewers (?)
+"rises, sets",The satellite comes up / goes below the horizon,"Sale, se pone (?)","surge, desaparece",se lève ; se couche,"geht auf, geht unter","komt op, gaat onder (?)","wschód, zachód"
+"routine, safety, urgency",Marine DSC call categories,"Rutina, seguridad, urgencia","rotina, segurança, urgência",routine ; sécurité ; urgence,"Routine, Sicherheit, Dringlichkeit","routine, veiligheid, spoed","rutynowe, bezpieczeństwo, pilność (?)"
+"RX, TX","Receive and transmit, short","RX, TX","RX, TX","RX, TX","RX, TX","RX, TX","RX, TX"
+"S-meter, S-units",Signal strength scale S1 to S9,"S-meter, unidades S","S-meter, unidades S",S-mètre ; points S,"S-Meter, S-Stufen","S-meter, S-punten","S-metr, stopnie S"
+satellite pass,Time while a satellite is above the horizon,Pase,passagem,passage,Überflug,passage,przelot satelity
+scan,Steps through channels or a frequency range and stops on a signal,Escaneo,varredura,balayage,Suchlauf,"scannen (verb), scan",skanowanie
+scan hit,A frequency where the scan stopped because of a signal,Señales halladas (?),sinal encontrado (?),signal trouvé (?),Treffer (?),treffer (?),trafienie (?)
+seek,Look for the next broadcast station,Buscar emisora (?),buscar (?),recherche de stations (?),Sendersuchlauf (?),zoeken (?),szukaj stacji (?)
+self-test,Checks at power-on,Autocomprobación,autoteste,autotest,Selbsttest (?),zelftest,autotest (?)
+shortcut,What holding a digit does,Atajo,atalho,raccourci (?),Kurzwahl (?),sneltoets,skrót
+sidetone,Hearing your own tones while you send them,Tono lateral,tom lateral,effet local,Mithörton,sidetone,podsłuch telegrafii
+simplex,"Transmit and receive on the same frequency, no repeater",Símplex,simplex,simplex,Simplex,simplex,simpleks
+skip,"Leave a channel or frequency out of scanning, once or always",Omitir,pular,ignorer,überspringen,overslaan (?),pomiń
+slot,"One of three receivers, A, B and C, each on a VFO or a channel",Slot (?),slot (?),slot (?),Slot (?),"ontvanger (A, B, C) (?)",slot (?)
+smart beacon,Beacons sent by speed and turns,SmartBeaconing,smart beacon,balise intelligente,SmartBeaconing,SmartBeaconing,smart beacon
+"span, centre, marker",Width and middle of the scope and the frequency you point at,"Span, centro, marcador","largura, centro, marcador",largeur ; centre ; marqueur,"Span, Mitte, Marker","span, midden, marker (?)","zakres wyświetlany, środek, znacznik"
+Speed,"Travel speed; also DTMF tone length, scope speed and baud",Velocidad,velocidade,vitesse,Geschwindigkeit,snelheid,prędkość; szybkość
+split,"The transmit frequency is set on its own, not as a shift",Split,split,split,Split,split,split
+squelch,"Silences the receiver until a signal is strong enough or carries the right tone; level 0 to 9, 0 is always open",Squelch,squelch,squelch,Squelch,squelch,blokada szumów
+squelch open / closed,The receiver lets sound through / is silent,"Abierto, cerrado",squelch aberto / fechado,squelch ouvert ; fermé,Squelch offen / geschlossen,"open, dicht",blokada szumów otwarta / zamknięta
+squelch tail,The burst of noise heard at the end of a transmission; Ferrite hides it (tail removal),Tono de cola,chiado final (?),queue de squelch (?),Rauschfahne (?),ruisstaart (?),ogon szumów (?)
+SSB patch,"Extra program that lets the HF chip receive USB, LSB and CW",Parche SSB (?),patch SSB (?),patch SSB (?),SSB-Patch (?),SSB-patch (?),łatka SSB (?)
+SSID,"Number after the callsign, 0 to 15",SSID,SSID,SSID,SSID,SSID,SSID
+step,How far one click of the knob tunes,Paso,passo,pas,Schrittweite,stap (stapgrootte),krok
+stock (firmware),The original Radtel firmware,Original (?),firmware original (?),firmware d'origine (?),Original-Firmware (?),originele (firmware) (?),fabryczne (oprogramowanie)
+subtone,A tone below the voice used for squelch,Subtono,subtom,tonalité sous-audible,Subton,subtoon,ton CTCSS
+switches (clock),How often the processor changed speed,cambios (?),trocas de clock (?),changements (?),Umschaltungen (?),omschakelingen (?),przełączenia (zegara) (?)
+symbol,Picture shown for you on the APRS map,Símbolo,símbolo,symbole,Symbol,symbool,symbol
+"sync, line (SSTV)",Start signal and picture line,"Sincronismo, línea","sincronismo, linha",synchronisation ; ligne,"Synchronimpuls, Zeile (?)","sync, lijn (?)","synchronizacja, linia (SSTV)"
+"tail removal, phase shift",How the noise at the end is hidden: a 55 Hz tone or a turned phase,"Eliminación de tono de cola, cambio de fase","supressão do chiado, inversão de fase (?)",élimination de queue ; déphasage,"Rauschfahne unterdrücken, Phasendrehung (?)","ruisstaart onderdrukken, fasedraaiing (?)","eliminacja tonu końcowego, przesunięcie fazy"
+Takes,Values this field accepts,Acepta (?),aceita (?),valeurs admises (?),Erlaubt (?),Mogelijk: (?),przyjmuje (?)
+talk permit,A sound only you hear at key-up: now you may speak,Permiso para hablar,permissão para falar,autorisation de conversation,Sprechfreigabe (?),vrijgavetoon (?),sygnał zezwolenia (?)
+Test card,Built-in test picture,Carta de ajuste (?),cartão de teste (?),mire (?),Testbild (?),testbeeld,obraz kontrolny
+text pack,File that holds the screen texts,Archivo de textos (?),pacote de textos (?),fichier de textes (?),Textpaket (?),tekstpakket (?),pakiet tekstów (?)
+timeout (TOT),Longest single transmission allowed,Temporizador de transmisión,tempo limite de TX,anti-bavard,Sendezeitbegrenzung,time-out-timer (TOT),ograniczenie czasu nadawania
+"toast, popup",Short message over the screen,Ventana emergente,mensagem na tela (?),message (?),"Meldung, Pop-up",melding (?),komunikat
+tone burst,A short 1750 Hz tone that opens some European repeaters: PTT + SIDE2,Tono de 1750 Hz,tom de 1750 Hz,tonalité 1750 Hz,Rufton 1750 Hz,1750 Hz-toon,ton 1750 Hz
+tone gate,Crossband repeater relays only signals with the right squelch tone,Filtro por tono (?),só com subtom (?),filtre par tonalité (?),Tonsperre (?),alleen met toon (?),bramka tonowa (?)
+tone search,Find the squelch tone another radio sends,Búsqueda de tono,varredura de tom,recherche de tonalité,Tonsuche,toon zoeken,rozpoznawanie tonów CTCSS
+"tone, tones","Mostly the squelch tone; elsewhere an audible beep (end tone, talk permit) or DTMF",Tono,"tom, tons",tonalité,"Ton, Töne","toon, tonen","ton, tony; dźwięk"
+Tracker,APRS mode that only sends beacons,Tracker,tracker,tracker,Tracker,tracker,tracker
+transmit,Send a radio signal; verb and noun on this radio,"Transmitir, transmisión","transmitir, transmissão",émission ; émettre,"senden, Sendung",zenden,nadawanie
+transponder,A satellite's repeater,Transpondedor,transponder,transpondeur,Transponder,transponder,transponder
+trigger,Level at which the scope stops,Nivel de disparo (?),disparo (?),déclenchement (?),Trigger (?),triggerniveau (?),wyzwalanie
+trim,A small fine adjustment,Ajuste fino (?),ajuste fino,réglage fin ; ajustement (?),Feinabgleich (?),fijnafstemming,"korekta, dostrojenie"
+"turn angle, slope",Numbers that decide when a turn sends a beacon,"Ángulo de giro, pendiente de giro","ângulo de curva, fator de curva (?)",angle de virage ; pente (?),"Drehwinkel, Drehrate (?)","bochthoek, helling (?)","kąt skrętu, współczynnik skrętu (?)"
+unskip,Put a skipped frequency back into the scan,Incluir (?),não pular (?),rétablir,wieder scannen (?),weer scannen (?),przywróć do skanu (?)
+"uplink, downlink",Frequency to / from the satellite,"Subida, bajada","uplink, downlink",montée ; descente,"Uplink, Downlink","uplink, downlink","uplink, downlink"
+VFO,"Free tuning of a slot, not a stored channel",VFO,VFO,VFO,VFO,VFO,VFO
+view,A list of channels to browse,Vista (?),lista (?),vue (?),Ansicht (?),weergave (?),widok (?)
+"volume, louder",Loudness,"Volumen, más fuerte","volume, mais alto",volume ; plus fort,"Lautstärke, lauter","volume, harder",głośność
+VOX,Transmit starts by voice,VOX,VOX,VOX,VOX,VOX,VOX
+warning / watch (weather),Warning = it is happening; watch = it may happen,"Aviso, vigilancia",alerta / aviso (?),avertissement ; veille,Warnung / Vorabinformation,waarschuwing / kans op gevaarlijk weer (?),ostrzeżenie / możliwe zagrożenie
+"watch, dual watch",Listen on two or three slots in turn or at once: A+B or A+B+C,"Escucha, doble recepción","escuta, supervisão dupla",veille ; double veille,"Dual Watch, Zweikanalüberwachung",dual watch,podwójny nasłuch
+waterfall,"Scope picture that scrolls down, showing signals over time",Cascada,cascata,cascade,Wasserfall,waterval,wodospad
+waypoint,A stored place,Waypoint,ponto,waypoint,Wegpunkt,waypoint,punkt
+weather alert,"Official warning sent by radio (SAME), US and Canada",Alerta meteorológica,alerta meteorológico,alerte météo,Wetterwarnung,weerwaarschuwing,ostrzeżenia meteorologiczne
+"wide, narrow",25 or 12.5 kHz channels; receive filter widths,"Ancha, estrecha","larga, estreita",large ; étroit,"breit, schmal","breed, smal (?)","szerokie, wąskie"
+zone,"A folder of channels, also a set to scan",Zona,zona,zone,Zone,zone,strefa

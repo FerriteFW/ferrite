@@ -401,7 +401,7 @@ pub(crate) enum Note {
 pub(crate) fn note_text(p: Page, n: Note) -> crate::text::Text {
     match n {
         Note::None => crate::text::Text::EMPTY,
-        Note::Fixed(s) => crate::text::Text::from_bytes(s.as_bytes()),
+        Note::Fixed(s) => crate::text::Text::own(s),
         Note::Txt(_) if p == Page::Checks && !crate::text::present() => {
             crate::text::Text::from_bytes(if ferrite_ui::fonts::UI == "rt950xl" {
                 b"Text pack missing: install this version's .ffw with Ferrite Console."

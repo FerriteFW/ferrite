@@ -254,6 +254,20 @@ struct Toast {
     until: u32,
 }
 
+impl Toast {
+    /// Its head and body in the UI's language, where they fit its line; else both in English.
+    fn words<'a>(&'a self, tr: &'a mut [ferrite_ui::lang::Tr; 2]) -> (&'a [u8], &'a [u8]) {
+        let en = (self.head.as_bytes(), self.body.as_bytes());
+        if !ferrite_ui::lang::on() {
+            return en;
+        }
+        let [a, b] = tr;
+        let (h, t) = (a.held(&self.head), b.held(&self.body));
+        let fits = if self.center { ferrite_ui::widgets::popup_fits(h, t) } else { ferrite_ui::widgets::toast_fits(h, t, self.icon) };
+        if fits { (h, t) } else { en }
+    }
+}
+
 /// What a change replaced, for "* Undo".
 #[derive(Clone, Copy)]
 struct Undo {
@@ -2330,7 +2344,11 @@ impl App {
     /// the bodies of safety and state toasts (locks, transmit, power), stay in the MCU's flash.
     #[inline(never)]
     pub(crate) fn toast_t(&mut self, head: &[u8], body: crate::text::Txt) {
-        self.show_toast(head, crate::text::load(body).as_bytes(), false);
+        // (kept in English, for the readback; the drawing looks its translation up)
+        self.show_toast(head, crate::text::load_en(body).as_bytes(), false);
+        if let Some(t) = &mut self.toast {
+            t.body.own();
+        }
     }
 
     /// UPD-22 (ferrite#470): at power on, a missing text pack is said once, so blank toast bodies and notes have a

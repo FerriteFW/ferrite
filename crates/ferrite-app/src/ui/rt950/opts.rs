@@ -56,10 +56,10 @@ pub(crate) fn options_page<'a>(app: &mut App, lcd: &mut impl Panel, rows: &mut d
     let h = opts_row_h(rows.len());
     let mut n = 0;
     for (i, (name, value)) in rows.enumerate() {
-        let r = Row { num: Some(i as u8 + 1), name, value, dot: false, selected: i as u8 == sel, grey: false };
+        let r = Row { num: Some(i as u8 + 1), name, value, ours: false, dot: false, selected: i as u8 == sel, grey: false };
         app.menu_row(lcd, i, 23 + h * i as i32, h, &r);
         n = i + 1;
     }
-    let r = Row { num: Some(0), name: b"Full menu", value: b">", dot: false, selected: false, grey: false };
+    let r = Row { num: Some(0), name: b"Full menu", value: b">", ours: false, dot: false, selected: false, grey: false };
     app.menu_row(lcd, n, 23 + h * n as i32, h, &r);
 }

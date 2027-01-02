@@ -427,6 +427,7 @@ pub async fn task() {
     if flash.is_some() {
         ferrite_core::part::set_reader(store::part_read);
         let ok = ferrite_core::part::mount();
+        ferrite_ui::lang::mount();
         bringup::linef(|l| {
             let _ = ufmt::uwrite!(l, "spi parts: {} of {} for this build", ok.count_ones(), ferrite_core::part::KINDS.len());
         });

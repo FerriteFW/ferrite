@@ -653,15 +653,20 @@ impl App {
 
     pub(crate) fn render_hint(&mut self, lcd: &mut impl Panel) {
         if let Some(t) = self.toast.filter(|t| !t.center) {
-            if w::toast_tall(t.head.as_bytes(), t.body.as_bytes(), t.icon) {
+            let mut tr = Default::default();
+            // (looked up here only where a toast's height hangs on its words: Ferrite XL)
+            let (head, body) = if ferrite_ui::fonts::TOAST_TALL { t.words(&mut tr) } else { (&b""[..], &b""[..]) };
+            if w::toast_tall(head, body, t.icon) {
                 // Ferrite XL's two-line toast: drawn every frame (the screen may have drawn under its upper line),
                 // and marked, so the screen is drawn whole again when it goes (`render_all`)
                 self.drawn.hash[R_HINT] = TALL_TOAST;
-                w::toast(lcd, t.head.as_bytes(), t.body.as_bytes(), t.icon);
+                w::toast(lcd, head, body, t.icon);
                 return;
             }
             if self.dirty(R_HINT, Mix::new().h(&1u8).h(&t.head).h(&t.body).h(&t.icon).get()) {
-                w::toast(lcd, t.head.as_bytes(), t.body.as_bytes(), t.icon);
+                let mut tr = Default::default();
+                let (head, body) = t.words(&mut tr);
+                w::toast(lcd, head, body, t.icon);
             }
             return;
         }

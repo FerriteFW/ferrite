@@ -116,7 +116,7 @@ impl App {
     }
 
     /// The clock and the position, every tick (SAT-5): UTC seconds (None without a time source), whether that
-    /// came from GPS, and the GPS fix or the fixed position (latitude, longitude in 1e-7°, height in m).
+    /// came from GPS, and the observer ([`crate::gpsdata::GpsData::observer`]: latitude, longitude in 1e-7°, height in m).
     pub fn sat_clock(&mut self, utc: Option<u32>, by_gps: bool, here: Option<(i32, i32, i32)>) {
         self.sat.utc = utc.map(|u| (u, self.now));
         self.sat.by_gps = by_gps;

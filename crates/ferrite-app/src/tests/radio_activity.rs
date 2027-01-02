@@ -2691,6 +2691,26 @@ fn scan_hit_length() {
     assert_eq!(b.as_bytes(), b"<1 s");
 }
 
+/// SCAN-23.1: a hit shows how strong the call was, not the noise read as it ended (the squelch closes 100 ms after the
+/// carrier): the strongest of its last stop. A new stop starts it again.
+#[test]
+fn a_hit_keeps_the_calls_level_not_the_noise_after_it() {
+    let mut t = T::new();
+    t.tap(Key::Side(2));
+    let f = mhz(146) + 94_000;
+    let on = SlotLive { freq: f, last_hit: f, scanning: true, held: true, squelch_open: true, carrier: true, hits: 1, ..Default::default() };
+    for rssi in [-95, -71, -74, -118, -121] {
+        t.live.slots[0] = SlotLive { rssi, ..on };
+        t.wait(200);
+    }
+    t.live.slots[0].squelch_open = false;
+    t.wait(1000);
+    assert_eq!((t.app.radio.hits[0].n, t.app.radio.hits[0].rssi()), (1, -71), "the call's own level");
+    t.live.slots[0] = SlotLive { rssi: -101, hits: 2, ..on };
+    t.wait(200);
+    assert_eq!((t.app.radio.hits[0].n, t.app.radio.hits[0].rssi()), (2, -101), "a new, weaker call: its own");
+}
+
 /// SCAN-23.2: on a channel scan OK opens the hit list too, rows by channel name, and OK there puts the slot on
 /// that channel.
 #[test]

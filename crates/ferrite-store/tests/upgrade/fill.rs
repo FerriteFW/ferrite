@@ -211,6 +211,7 @@ fn settings() -> Settings {
     s.msg_card = false;
     s.picture_time = 1;
     s.dual_scan = true;
+    s.wp_near = true;
     s
 }
 

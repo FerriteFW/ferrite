@@ -203,32 +203,49 @@ fn listed(c: &Channel, hidden: bool) -> bool {
 /// The `k` nearest listed channels with a position, by (distance, number), into `out`; how many have one. One
 /// pass over the channels, a record read each (CHAN-15, CHAN-29).
 pub(crate) fn nearest(store: &impl ChannelStore, here: Pos, hidden: bool, out: &mut [Option<Near>]) -> u16 {
-    out.iter_mut().for_each(|o| *o = None);
     let mut n = 0u16;
-    let mut reach = Reach::ALL; // the farthest of `out`, once full
+    let mut near = Nearest::new(here, out);
     store.each_located(&mut |c, p| {
-        if !listed(&c, hidden) {
+        if listed(&c, hidden) {
+            n += 1;
+            near.add(c.num, p);
+        }
+    });
+    n
+}
+
+/// The nearest to `here` of the places given, in `out`, nearest first: the channels' ([`nearest`]) and the waypoints'.
+pub(crate) struct Nearest<'a> {
+    here: Pos,
+    out: &'a mut [Option<Near>],
+    /// The farthest of `out`, once full.
+    reach: Reach,
+}
+
+impl<'a> Nearest<'a> {
+    pub(crate) fn new(here: Pos, out: &'a mut [Option<Near>]) -> Self {
+        out.iter_mut().for_each(|o| *o = None);
+        Nearest { here, out, reach: Reach::ALL }
+    }
+
+    #[inline(never)]
+    pub(crate) fn add(&mut self, num: u16, p: Pos) {
+        if self.reach.past(self.here, p) {
             return;
         }
-        let num = c.num;
-        n += 1;
-        if reach.past(here, p) {
-            return;
-        }
-        let (m, deg) = dist_bearing(here, p);
-        let new = Near { num, m, deg };
+        let (m, deg) = dist_bearing(self.here, p);
         // insert in order; a tie goes to the lower number, which came first
+        let out = &mut *self.out;
         if let Some(i) = out.iter().position(|o| o.is_none_or(|o| (m, num) < (o.m, o.num))) {
             for j in (i + 1..out.len()).rev() {
                 out[j] = out[j - 1];
             }
-            out[i] = Some(new);
+            out[i] = Some(Near { num, m, deg });
             if let Some(Some(l)) = out.last() {
-                reach = Reach::metres(l.m);
+                self.reach = Reach::metres(l.m);
             }
         }
-    });
-    n
+    }
 }
 
 /// The Nearby row (CHAN-29): the nearest listed channel with a position, with a fix; None hides the row. Found

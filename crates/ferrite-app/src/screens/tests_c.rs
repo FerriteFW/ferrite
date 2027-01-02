@@ -1473,6 +1473,114 @@ fn waypoint_delete() {
     assert_eq!(t.s.waypoints(), n - 2);
 }
 
+/// GPS-11.1: the waypoint list nearest first: the options' last row, OK. The sample's from where it is: Home, Club shack,
+/// Trailhead, Pink Lake, VE3RSB-1.
+fn wp_nearest() -> T {
+    let mut t = T::new();
+    t.open(Dest::Waypoints);
+    t.tap(Key::Down);
+    t.hold(Key::Menu);
+    t.tap(Key::Digit(7));
+    t.tap(Key::Menu);
+    assert!(t.app.set.wp_near);
+    assert_eq!(t.name(), "Waypoints");
+    assert!(matches!(t.app.screen(), Screen::Gps(g) if g.cur.sel == 0), "a new order from its top");
+    t
+}
+
+/// The names as the list has them.
+fn wp_rows(t: &T) -> Vec<Vec<u8>> {
+    (0..t.s.waypoints()).map(|r| t.s.waypoint(t.app.wp_at(r)).unwrap().name.as_bytes().to_vec()).collect()
+}
+
+/// The Go to page's waypoint (the arrival alarm's, GPS-12).
+fn wp_going(t: &mut T) -> Vec<u8> {
+    t.app.going_to(&t.s).unwrap().unwrap().name.as_bytes().to_vec()
+}
+
+/// GPS-11.1: newest first until Sort says nearest first, and again after; the stored order (the link's, LINK-55) is the
+/// same under both. OK, ▲▼ on the Go to page, the arrival alarm (GPS-12), Use as fixed position (GPS-36) and Delete
+/// (GPS-10.2) take the row's own waypoint.
+#[test]
+fn waypoints_nearest_first() {
+    let stored = [&b"Home"[..], b"Club shack", b"Trailhead P2", b"VE3RSB-1", b"Pink Lake"];
+    let near = [&b"Home"[..], b"Club shack", b"Trailhead P2", b"Pink Lake", b"VE3RSB-1"];
+    let mut t = T::new();
+    assert!(!t.app.set.wp_near, "off by default");
+    t.open(Dest::Waypoints);
+    assert_eq!(wp_rows(&t), stored, "newest first");
+    let mut t = wp_nearest();
+    assert_eq!(wp_rows(&t), near);
+    assert_eq!((0..5).map(|i| t.s.waypoint(i).unwrap().name.as_bytes().to_vec()).collect::<Vec<_>>(), stored, "stored as before");
+    (0..3).for_each(|_| t.tap(Key::Down));
+    t.tap(Key::Menu); // Go to
+    assert_eq!(wp_going(&mut t), b"Pink Lake");
+    t.tap(Key::Down);
+    assert_eq!(wp_going(&mut t), b"VE3RSB-1", "the list's next");
+    t.tap(Key::Up);
+    t.hold(Key::Menu);
+    t.tap(Key::Digit(4));
+    t.tap(Key::Menu);
+    assert_eq!(t.app.set.fixed, t.s.waypoint(4).unwrap().pos, "Pink Lake the fixed position");
+    t.hold(Key::Menu);
+    t.tap(Key::Digit(6));
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "Waypoints");
+    assert_eq!(wp_rows(&t), [near[0], near[1], near[2], near[4]], "Pink Lake deleted");
+    // the other way on the Go to page: it stays on its waypoint
+    t.tap(Key::Menu);
+    let on = wp_going(&mut t);
+    t.hold(Key::Menu);
+    t.tap(Key::Digit(7));
+    t.tap(Key::Menu);
+    assert_eq!((t.name(), wp_going(&mut t)), ("Go to waypoint", on));
+    t.tap(Key::Exit);
+    assert_eq!(wp_rows(&t), stored[..4]);
+}
+
+/// GPS-11.1: the order is from where the list opened: a move doesn't change it, opening it again does. A waypoint marked
+/// (GPS-10) takes its place, and the Go to page stays on its own. With no position the list is newest first, until one comes.
+#[test]
+fn waypoints_keep_the_order_they_opened_in() {
+    let mut t = wp_nearest();
+    let near = wp_rows(&t);
+    let fix = t.s.fix.get().unwrap();
+    let pink = crate::data::Pos { lat: 455_015_396, lon: -758_947_145 };
+    t.s.fix.set(Some(crate::data::Fix { pos: pink, ..fix }));
+    t.wait(200);
+    t.draw();
+    assert_eq!(wp_rows(&t), near, "moved: the same rows");
+    (0..2).for_each(|_| t.tap(Key::Down));
+    t.tap(Key::Menu);
+    assert_eq!(wp_going(&mut t), b"Trailhead P2");
+    t.tap(Key::Hash); // marks one here, at Pink Lake
+    assert_eq!(t.s.waypoints(), 6);
+    assert_eq!(wp_going(&mut t), b"Trailhead P2", "still the one gone to");
+    let marked = t.s.waypoint(0).unwrap().name.as_bytes().to_vec();
+    assert_eq!(wp_rows(&t)[3..5], [marked.clone(), b"Pink Lake".to_vec()], "the new one by its distance");
+    t.tap(Key::Exit);
+    t.tap(Key::Exit);
+    t.open(Dest::Waypoints);
+    assert_eq!(wp_rows(&t)[..2], [marked, b"Pink Lake".to_vec()], "opened again: from here");
+
+    let mut t = T::new();
+    t.app.set.wp_near = true;
+    t.s.fix.set(None);
+    t.open(Dest::Waypoints);
+    assert_eq!(wp_rows(&t)[3], b"VE3RSB-1", "no position: newest first");
+    // the fixed position stands in, then the fix comes
+    t.s.fix.set(Some(crate::data::Fix { age_s: crate::gpsdata::FIXED_AGE, ..fix }));
+    t.wait(100);
+    assert_eq!(wp_rows(&t)[3], b"Pink Lake", "from the fixed position");
+    t.s.fix.set(Some(crate::data::Fix { pos: pink, ..fix }));
+    t.wait(100);
+    assert_eq!(wp_rows(&t)[0], b"Pink Lake", "from the fix");
+    t.s.fix.set(None);
+    t.wait(100);
+    assert_eq!(wp_rows(&t)[0], b"Pink Lake", "the fix lost: the order stays");
+}
+
 /// APRS-43: a saved contact's name is found for its rows in Heard and Messages; one not saved has none.
 #[test]
 fn contact_names_in_rows() {

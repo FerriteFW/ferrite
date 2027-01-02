@@ -622,6 +622,8 @@ pub struct App {
     pub(crate) pv: core::cell::Cell<screens::zones::PvCache>,
     /// The nearest waypoint (GPS-15.4), found once per fix.
     pub(crate) near_wp: core::cell::Cell<screens::gps::NearWp>,
+    /// The waypoint list's order (GPS-11.1).
+    pub(crate) wp_order: screens::gps::WpOrder,
     /// The active channel's place on home (HOME-19), found again only when the fix, the channel or a record changed.
     pub(crate) place: screens::home::PlaceCache,
     /// The S-meter's held peak ([`screens::home::MeterPeak`]).
@@ -787,6 +789,7 @@ impl App {
             near: core::cell::Cell::new(screens::zones::NearCache::NONE),
             pv: core::cell::Cell::new(screens::zones::PvCache::NONE),
             near_wp: core::cell::Cell::new(screens::gps::NearWp::NONE),
+            wp_order: screens::gps::WpOrder::NONE,
             place: screens::home::PlaceCache::NONE,
             meter_peak: screens::home::MeterPeak::NONE,
             near_list: screens::zones::NearList::NONE,

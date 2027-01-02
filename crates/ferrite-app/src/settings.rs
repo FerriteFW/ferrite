@@ -466,6 +466,9 @@ pub struct Settings {
     /// 0 1 6 Dual scan (SCAN-30): a channel scan spanning both bands walks them at once, on both chips. Off by default:
     /// it uses more battery. Stored at the record's end: an older record reads Off.
     pub dual_scan: bool,
+    // ---- 0.9.22: at the record's end; an older record reads the default ----
+    /// GPS-11.1: the waypoint list nearest first; off (the default) newest first. In the list's options.
+    pub wp_near: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -767,6 +770,7 @@ impl Settings {
         msg_card: true,
         picture_time: 0,
         dual_scan: false,
+        wp_near: false,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

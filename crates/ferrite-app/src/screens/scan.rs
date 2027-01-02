@@ -70,6 +70,9 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
     if app.slot(a).on_channel() && !crate::chanscan::any(app, a, store) {
         return app.show_toast(b"Nothing to scan", b"all skipped", false);
     }
+    if let Some(i) = range_here(app, a, store) {
+        return preset(app, i, store); // SCAN-27.1
+    }
     fresh(app, a);
     if app.slot(a).on_channel() {
         crate::chanscan::start_told(app, a);
@@ -82,6 +85,17 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
         }
     }
     app.screen = crate::Screen::Scan(Scan { slot: a, list: false, sel: 0 });
+}
+
+/// SCAN-27.1 (ferrite#962): the range preset slot `a`'s VFO is in, the narrowest of several, with 0 1 7 5 on "Range".
+#[inline(never)]
+fn range_here(app: &App, a: u8, store: &impl ChannelStore) -> Option<u8> {
+    if !app.set.side2_range || app.slot(a).on_channel() {
+        return None;
+    }
+    let (d, f) = (store.data(), app.slot(a).freq());
+    let wide = |i: u8| d.preset(i).filter(|p| (p.start..=p.end).contains(&f)).map(|p| (p.end - p.start, i));
+    (0..d.presets()).filter_map(wide).min().map(|(_, i)| i)
 }
 
 /// A new scan on slot `a`: no hits yet, no zones added.

@@ -212,6 +212,7 @@ fn settings() -> Settings {
     s.picture_time = 1;
     s.dual_scan = true;
     s.wp_near = true;
+    s.side2_range = true;
     s
 }
 

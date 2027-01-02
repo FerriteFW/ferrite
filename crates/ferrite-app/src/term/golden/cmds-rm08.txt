@@ -679,6 +679,7 @@
   | set 0 1 7 2 Up                    # Direction
   | set 0 1 7 3 Off                   # Scan inputs
   | set 0 1 7 4 Last hit              # Return to
+  | set 0 1 7 5 Band                  # SIDE2 scans
   | set 0 2 4 Name                    # Channel shows
   | set 0 2 5 50 km                   # Local zone
   | set 0 2 6 1 100 kHz               # Step
@@ -957,6 +958,7 @@
   | set 0 1 7 2 Up                    # Direction
   | set 0 1 7 3 Off                   # Scan inputs
   | set 0 1 7 4 Last hit              # Return to
+  | set 0 1 7 5 Band                  # SIDE2 scans
   | set 0 2 4 Name                    # Channel shows
   | set 0 2 5 50 km                   # Local zone
   | set 0 2 6 1 100 kHz               # Step

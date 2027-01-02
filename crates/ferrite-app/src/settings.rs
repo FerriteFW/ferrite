@@ -469,6 +469,8 @@ pub struct Settings {
     // ---- 0.9.22: at the record's end; an older record reads the default ----
     /// GPS-11.1: the waypoint list nearest first; off (the default) newest first. In the list's options.
     pub wp_near: bool,
+    /// 0 1 7 5 (SCAN-27.1, ferrite#962): SIDE2 on a VFO inside a range preset scans that range; off (the default) its band.
+    pub side2_range: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -771,6 +773,7 @@ impl Settings {
         picture_time: 0,
         dual_scan: false,
         wp_near: false,
+        side2_range: false,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

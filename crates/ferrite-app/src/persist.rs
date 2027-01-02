@@ -201,8 +201,8 @@ macro_rules! settings_fields {
             picture_time,
             // 0.9.20's (SCAN-30's 0 1 6)
             dual_scan,
-            // 0.9.22's (GPS-11.1): new bytes go after it
-            wp_near,
+            // 0.9.22's (GPS-11.1, SCAN-27.1's 0 1 7 5): new bytes go after them
+            wp_near, side2_range,
         } }
     };
 }
@@ -449,9 +449,9 @@ pub(crate) const BYTES_0917: usize = 1;
 #[cfg(test)]
 pub(crate) const BYTES_0920: usize = 2;
 
-/// 0.9.22's byte: the waypoint list's order (GPS-11.1), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
+/// 0.9.22's bytes: the waypoint list's order (GPS-11.1) and SIDE2's range (SCAN-27.1), the last (counted in [`KEYS_DIM_AF_BYTES`] too).
 #[cfg(test)]
-pub(crate) const BYTES_0922: usize = 1;
+pub(crate) const BYTES_0922: usize = 2;
 
 /// 0.9.22's, the slots' record's last: the channel each remembered zone was left on (CHAN-11.1).
 #[cfg(test)]
@@ -908,18 +908,19 @@ mod tests {
         }
     }
 
-    /// GPS-11.1: the waypoint list's order is saved; a record from before 0.9.22 loads newest first, the rest as saved.
+    /// GPS-11.1, SCAN-27.1: the waypoint list's order and SIDE2's range are saved; a record from before 0.9.22 loads newest
+    /// first and Band, the rest as saved.
     #[test]
     fn gps_11_1_the_waypoint_order_round_trips_and_an_older_record_loads() {
         let mut v = Vec2(std::vec::Vec::new());
-        Settings { wp_near: true, dual_scan: true, ..Settings::DEFAULT }.save(&mut v);
+        Settings { wp_near: true, side2_range: true, dual_scan: true, ..Settings::DEFAULT }.save(&mut v);
         let load = |b: &[u8]| {
             let mut s = Settings::DEFAULT;
             s.load(&mut SliceSource(b));
-            (s.wp_near, s.dual_scan)
+            (s.wp_near, s.side2_range, s.dual_scan)
         };
-        assert_eq!(load(&v.0), (true, true));
-        assert_eq!(load(&v.0[..v.0.len() - BYTES_0922]), (false, true));
+        assert_eq!(load(&v.0), (true, true, true));
+        assert_eq!(load(&v.0[..v.0.len() - BYTES_0922]), (false, false, true));
     }
 
     /// DISP-18.2: 0 7 1 2's colour is saved, a record from before it loads Phosphor, and a damaged one loads as

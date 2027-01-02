@@ -188,7 +188,7 @@ fn dual_scan_is_off_until_turned_on() {
         s
     };
     assert!(load(&v.0).dual_scan);
-    let old = load(&v.0[..v.0.len() - crate::persist::BYTES_0920]); // a record that ends before it
+    let old = load(&v.0[..v.0.len() - crate::persist::BYTES_0920 - crate::persist::BYTES_0922]); // a record that ends before it
     assert!(!old.dual_scan && !old.msg_card, "an older record: Off, its other settings kept");
 
     let mut t = T::new();

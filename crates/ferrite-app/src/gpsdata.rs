@@ -55,7 +55,8 @@ pub const AUTO_HOLD_S: u16 = 60;
 /// What needs a position now, for Auto (GPS-1.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
-    /// (a) APRS mode on with position beacons (any beacon mode, or a beacon after voice) and no fixed position (GPS-3).
+    /// (a) APRS mode on with position beacons (any beacon mode, or a beacon after voice), unless they send the
+    /// fixed position (0 5 5 4 on Fixed, APRS-31).
     pub aprs: bool,
     /// (b) A GPS screen open: position, satellites, waypoints, go to a waypoint.
     pub screen: bool,
@@ -78,8 +79,9 @@ pub fn needs(app: &crate::App, alarm: bool, phone_send: bool) -> Needs {
     let set = app.settings();
     let c = app.aprs_cfg();
     Needs {
-        // decision 442: the fixed position stands in; decision 549: so does a phone position beacons may send
-        aprs: app.aprs_positions() && (c.mode() != 0 || c.after_voice) && !set.fixed_on && !phone_send,
+        // APRS-31: the fixed position stands in only as the source Fixed: with the source GPS a beacon waits for the
+        // receiver, so Auto keeps it (ferrite#954); decision 549: so does a phone position beacons may send
+        aprs: app.aprs_positions() && (c.mode() != 0 || c.after_voice) && !(set.aprs_fixed && set.fixed_on) && !phone_send,
         screen: matches!(app.screen(), crate::Screen::Gps(_)),
         alarm,
         clock: set.clock_gps,
@@ -172,6 +174,9 @@ pub struct GpsData {
     fix: Cell<GpsFix>,
     /// The last report with a position (kept while the module sleeps or searches again; gone with GPS off).
     good: Cell<Option<GpsFix>>,
+    /// GPS-7: UTC seconds (0 none yet) as the module last gave them, and when. Kept apart from the fix: a wake's first
+    /// report has the position before the date.
+    time: Cell<(u32, u32)>,
     sky: Cell<GpsSky>,
     /// Milliseconds now, the same clock as [`GpsFix::at_ms`].
     now: Cell<u32>,
@@ -191,16 +196,12 @@ impl Default for GpsData {
     }
 }
 
-/// A time `at_ms` 24.8 days ago or more: where it moves to, `unix` (UTC then, 0 not known) moved with it.
-fn aged(unix: &mut u32, at_ms: u32, now_ms: u32) -> Option<u32> {
-    const BY_S: u32 = 2_000_000; // 23 days
-    if now_ms.wrapping_sub(at_ms) < 1 << 31 {
-        return None;
-    }
-    if *unix != 0 {
-        *unix = unix.wrapping_add(BY_S);
-    }
-    Some(at_ms.wrapping_add(BY_S * 1000))
+/// How far [`aged`] moves a time: 23 days.
+const AGED_S: u32 = 2_000_000;
+
+/// A time `at_ms` 24.8 days ago or more: where it moves to.
+fn aged(at_ms: u32, now_ms: u32) -> Option<u32> {
+    (now_ms.wrapping_sub(at_ms) >= 1 << 31).then(|| at_ms.wrapping_add(AGED_S * 1000))
 }
 
 /// The clock's owner's (GPS-23): UTC `clock.0` at `clock.1` (ms), read at `now`: the same clock with its start moved up to
@@ -215,6 +216,7 @@ impl GpsData {
         GpsData {
             fix: Cell::new(GpsFix { on: false, fix: 0, used: 0, view: 0, lat: 0, lon: 0, alt_dm: 0, speed_kn10: 0, course10: 0, hdop10: 0, unix: 0, at_ms: 0 }),
             good: Cell::new(None),
+            time: Cell::new((0, 0)),
             sky: Cell::new(GpsSky { n: 0, sat: [ferrite_core::msg::SkySat { prn: 0, snr: 0, elev: 0, azim_2: 0, flags: 0 }; 16] }),
             now: Cell::new(0),
             fixed: Cell::new(None),
@@ -230,6 +232,9 @@ impl GpsData {
     pub fn set_fix(&self, f: GpsFix) {
         if f != self.fix.get() {
             self.fix.set(f);
+            if f.unix != 0 {
+                self.time.set((f.unix, f.at_ms));
+            }
             if f.has_fix() {
                 self.good.set(Some(f));
             }
@@ -244,6 +249,7 @@ impl GpsData {
             self.enabled.set(on);
             if !on {
                 self.good.set(None);
+                self.time.set((0, 0));
             }
             self.bump();
         }
@@ -285,16 +291,20 @@ impl GpsData {
     pub fn tick(&self, now_ms: u32) {
         let was = self.current();
         self.now.set(now_ms);
-        // A report 24.8 days old moves on, its time with it: once the millisecond clock came round to it (49.7 days) it
-        // was a fresh fix again, and the clock went back to it. A phone's position is let go once it is stale.
-        let mut f = self.fix.get();
-        if let Some(at) = aged(&mut f.unix, f.at_ms, now_ms) {
+        // A report 24.8 days old moves on, and the clock's time: once the millisecond clock came round to it (49.7 days)
+        // it was a fresh fix again, and the clock went back to it. A phone's position is let go once it is stale.
+        let f = self.fix.get();
+        if let Some(at) = aged(f.at_ms, now_ms) {
             self.fix.set(GpsFix { at_ms: at, ..f });
         }
-        if let Some(mut f) = self.good.get() {
-            if let Some(at) = aged(&mut f.unix, f.at_ms, now_ms) {
+        if let Some(f) = self.good.get() {
+            if let Some(at) = aged(f.at_ms, now_ms) {
                 self.good.set(Some(GpsFix { at_ms: at, ..f }));
             }
+        }
+        let (u, at) = self.time.get();
+        if let Some(at) = aged(at, now_ms).filter(|_| u != 0) {
+            self.time.set((u.wrapping_add(AGED_S), at));
         }
         if self.phone.get().is_some_and(|(_, at)| (PHONE_FRESH_MS..1 << 31).contains(&now_ms.wrapping_sub(at))) {
             self.phone.set(None);
@@ -335,10 +345,17 @@ impl GpsData {
     }
 
     /// UTC seconds since 1970 now from GPS time (None until the module has sent a time and date): the report's
-    /// time plus how long ago it came (the last fix's while the module sleeps).
+    /// time plus how long ago it came (it runs on while the module sleeps or has no date yet).
     pub fn utc_now(&self) -> Option<u32> {
-        let f = Some(self.fix.get()).filter(|f| f.unix != 0).or(self.good.get().filter(|g| g.unix != 0))?;
-        Some(f.unix.wrapping_add(self.now.get().wrapping_sub(f.at_ms) / 1000))
+        let (u, at) = self.time.get();
+        (u != 0).then(|| u.wrapping_add(self.now.get().wrapping_sub(at) / 1000))
+    }
+
+    /// SAT-5: satellite mode's time and whether it is GPS's: GPS time whenever there is any (to the second, for the
+    /// Doppler), "Time from GPS" (0 6 6) on or off, else the clock as it is set (`clock`).
+    pub fn sat_time(&self, clock: Option<u32>) -> (Option<u32>, bool) {
+        let g = self.utc_now();
+        (g.or(clock), g.is_some())
     }
 
     /// The position users take (GPS-3): a recent fix, else the fixed position, else none.
@@ -628,6 +645,26 @@ mod tests {
         assert_eq!(local_clock(60, 9).0, 20 * 60 + 1);
     }
 
+    /// GPS-7, SAT-5 (ferrite#955, ferrite#959): a wake's first report has the position but no date yet (GGA before
+    /// RMC): GPS time runs on from the last one, so the pass page doesn't flash "time ±1 min" every minute. With "Time
+    /// from GPS" off (the clock not set from it) satellite mode still takes it. GPS off drops it.
+    #[test]
+    fn time_runs_on_through_an_undated_fix() {
+        let g = GpsData::new();
+        assert_eq!(g.sat_time(None), (None, false));
+        assert_eq!(g.sat_time(Some(5)), (Some(5), false), "by hand");
+        g.set_fix(fix_at(1_000));
+        for at in (61_000..70_000).step_by(999) {
+            g.tick(at);
+            g.set_fix(GpsFix { unix: 0, ..fix_at(at) });
+            assert_eq!(g.utc_now(), Some(1_791_383_530 + (at - 1_000) / 1000), "at {at}");
+            assert_eq!(g.sat_time(None), (g.utc_now(), true), "no clock set: GPS time");
+            assert_eq!(g.sat_time(Some(5)), (g.utc_now(), true), "before one set by hand");
+        }
+        g.set_enabled(false);
+        assert_eq!(g.sat_time(None), (None, false), "GPS off");
+    }
+
     /// GPS-4: GPS during RX/TX powers the module off for the chosen cases (receiving, transmitting, both) and
     /// on otherwise.
     #[test]
@@ -750,10 +787,29 @@ mod tests {
         }
     }
 
-    /// GPS-1.5 (a): APRS mode on with position beacons and no fixed position needs it; beacons off, a fixed
-    /// position, or APRS mode off don't. A beacon after voice is a position beacon too.
+    /// GPS-1.5 (a), APRS-31 (ferrite#954): with the position source GPS, a fixed position set doesn't stand in for the
+    /// receiver, as beacons wait for its fix: smart beaconing keeps Auto's module on long after the GPS page closed.
     #[test]
-    fn auto_needs_aprs_beacons_without_a_fixed_position() {
+    fn auto_stays_on_for_gps_beacons_with_a_fixed_position_set() {
+        let mut app = auto_app();
+        app.settings_mut().fixed_on = true;
+        for beacon in [1, 2, crate::aprs::SMART as u8] {
+            app.set_aprs(crate::aprs::AprsCfg { beacon, ..crate::aprs::AprsCfg::DEFAULT });
+            app.set_aprs_mode(true);
+            app.open(crate::screens::nav::Dest::GpsPosition);
+            auto_step(&mut app, &F(true), false, 0);
+            app.go_home();
+            for s in [1, 59, 61, 600] {
+                auto_step(&mut app, &F(true), false, s * 1000);
+                assert!(app.gps_cfg().on, "beacon mode {beacon}: off {s} s after the GPS page");
+            }
+        }
+    }
+
+    /// GPS-1.5 (a): APRS mode on with position beacons needs it; beacons off, the source Fixed with a fixed
+    /// position set, or APRS mode off don't. A beacon after voice is a position beacon too.
+    #[test]
+    fn auto_needs_aprs_beacons() {
         let mut app = auto_app();
         let timed = crate::aprs::AprsCfg { beacon: 2 + 3, ..crate::aprs::AprsCfg::DEFAULT };
         app.set_aprs(timed);
@@ -763,11 +819,12 @@ mod tests {
         auto_step(&mut app, &F(false), false, 0);
         assert!(app.gps_cfg().on, "Auto powers the module (GPS-1.5)");
         app.settings_mut().fixed_on = true;
-        assert!(!needs(&app, false, false).aprs, "the fixed position stands in (GPS-3)");
+        app.settings_mut().aprs_fixed = true;
+        assert!(!needs(&app, false, false).aprs, "the source Fixed: beacons send the fixed position (APRS-31)");
         app.settings_mut().fixed_on = false;
-        assert!(!needs(&app, false, true).aprs, "so does a phone position beacons may send (LINK-72.1)");
-        app.settings_mut().fixed_on = true;
-        app.settings_mut().fixed_on = false;
+        assert!(needs(&app, false, false).aprs, "the source Fixed with none set sends the fix");
+        app.settings_mut().aprs_fixed = false;
+        assert!(!needs(&app, false, true).aprs, "a phone position beacons may send stands in (LINK-72.1)");
         app.set_aprs(crate::aprs::AprsCfg { beacon: 0, ..timed });
         assert!(!needs(&app, false, false).aprs, "beacons off");
         app.set_aprs(crate::aprs::AprsCfg { beacon: 0, after_voice: true, ..timed });
@@ -817,15 +874,15 @@ mod tests {
     }
 
     /// GPS-1.5 (a), APRS-29.2: Tracker (beacons only, APRS mode itself off) needs a position like APRS mode does,
-    /// so Auto powers the module for its beacons; a fixed position stands in.
+    /// so Auto powers the module for its beacons, unless they send the fixed position.
     #[test]
     fn auto_needs_a_position_for_tracker() {
         let mut app = auto_app();
         app.set_aprs_select(1);
         assert!(!app.aprs_on() && app.aprs_positions(), "Tracker: APRS mode off, beacons on");
         assert!(needs(&app, false, false).aprs, "Tracker's beacons need a position");
-        app.settings_mut().fixed_on = true;
-        assert!(!needs(&app, false, false).aprs, "the fixed position stands in (GPS-3)");
+        (app.settings_mut().fixed_on, app.settings_mut().aprs_fixed) = (true, true);
+        assert!(!needs(&app, false, false).aprs, "the source Fixed sends the fixed position (APRS-31)");
         app.settings_mut().fixed_on = false;
         app.set_aprs_select(0);
         assert!(!needs(&app, false, false).aprs, "Off needs nothing");

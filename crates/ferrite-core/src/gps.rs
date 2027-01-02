@@ -203,6 +203,12 @@ impl Nmea {
         self.valid || self.quality > 0
     }
 
+    /// The fix is whole: an RMC of its own came (speed, course) with the date. A wake's first GGA has the position
+    /// before it ([`crate::gpspower::GpsManager::fix`]).
+    pub fn whole(&self) -> bool {
+        self.valid && self.date_dmy != 0
+    }
+
     /// True when a sentence with a good checksum was just parsed.
     pub fn feed(&mut self, c: u8) -> bool {
         if c == b'$' {

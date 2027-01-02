@@ -254,6 +254,7 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Direction|Up|", txtc!("Scan up or down."),
         "Scan inputs|Off|", txtc!("Also a channel's TX frequency."),
         "Return to|Last hit|", txtc!("Where a stopped scan returns."),
+        "SIDE2 scans|Band|", txtc!("On a VFO: its band, or the range preset it is in."),
     )),
     ((2, 6), items!(
         "Step|100 kHz|", txtc!("Tuning step."),
@@ -852,7 +853,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize] = [
+static SETTINGS: [Setting; 118 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -861,6 +862,7 @@ static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([1, 7, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
     field!([1, 7, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
     field!([1, 7, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
+    field!([1, 7, 5], side2_range: bool, Kind::Flip(&["Band", "Range"]), Nothing), // SCAN-27.1
     field!([2, 4, 0], ch_display: u8, pick!(crate::settings::CHANNEL_DISPLAY), Nothing),
     field!([2, 5, 0], local: u8, pick!(crate::local::RANGES), Nothing), // CHAN-34
     field!([2, 6, 1], fm_step: u8, Kind::Round(FM_STEPS.len() as u8, fm_step_text), SiOpts),

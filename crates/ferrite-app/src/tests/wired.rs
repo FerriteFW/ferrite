@@ -228,6 +228,32 @@ fn scan_direction_and_return() {
     assert_eq!(t.freq(), here, "start");
 }
 
+/// SCAN-27.1 (ferrite#962): with 0 1 7 5 on "Range", SIDE2 on a VFO inside a range preset scans that range (the narrowest
+/// it is in) from where the VFO is; outside every preset, or on "Band" (the default), its band.
+#[test]
+fn side2_scans_the_range_the_vfo_is_in() {
+    let st = crate::sample::Sample::new();
+    let d = st.data();
+    for (range, f) in [(false, 12_500_000), (true, 12_500_000), (true, 22_300_000)] {
+        let mut t = T::new();
+        if t.app.slot(0).on_channel() {
+            t.tap(Key::VfoMem);
+        }
+        assert!(!t.app.set.side2_range, "Band by default");
+        t.app.set.side2_range = range;
+        t.app.set_vfo(0, f);
+        let inside = (0..d.presets()).filter_map(|i| d.preset(i).map(|p| (i, p))).filter(|(_, p)| (p.start..=p.end).contains(&f));
+        let want = inside.min_by_key(|(_, p)| p.end - p.start).filter(|_| range).map(|(i, p)| (0, i, p.start, p.end));
+        assert_eq!(want.is_some(), range && f == 12_500_000, "the samples have an airband preset and none on 1.25 m");
+        t.wait(200);
+        t.cmds();
+        crate::screens::scan::side2(&mut t.app, &st);
+        assert_eq!(t.app.range_scan, want, "range {range} at {f}");
+        assert_eq!(t.freq(), f, "it starts where the VFO is");
+        assert!(t.cmds().contains(&RadioCmd::Scan { slot: 0, on: true }));
+    }
+}
+
 /// SCAN-6 (ferrite#213): stopping a scan with nothing to move to (Return to "Start", or "Last hit" with no hit)
 /// retunes the slot where it shows, on a VFO and on a channel: the Radio task's receiver was left on the scan's
 /// last step, so the display said the start and the audio was the step's (or none, a channel's tone unmatched).

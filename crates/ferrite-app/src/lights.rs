@@ -49,6 +49,8 @@ const XFER: u8 = 32;
 /// DISP-22.2 (decision 507): keyed (any key-up): the keypad light is off, whatever 0 7 4 5 says. Its 2 kHz PWM got
 /// into the transmitted audio (about 70 Hz deviation at full brightness, measured on black, Nov 29, 2026).
 const TX_KEYS: u8 = 64;
+/// DISP-22.3 (ferrite#970): 0 7 4 5's "Screen and TX": with the screen, and while keyed too.
+const KEYS_TX: u8 = 4;
 /// DISP-15.8: dimmed (0 7 4 6): the backlight time ran out with Dim on; never with [`DARK`].
 const DIM: u8 = 128;
 
@@ -117,16 +119,16 @@ impl App {
     }
 
     /// The keypad light (0 7 4 5, DISP-22): with the screen, or for [`KEY_LIGHT_MS`] after any key or knob step
-    /// (the one that woke the screen too); never while keyed (DISP-22.2). A dimmed screen counts as dark here
+    /// (the one that woke the screen too); while keyed only with [`KEYS_TX`] (DISP-22.2, DISP-22.3). A dimmed screen counts as dark here
     /// (DISP-15.8: the keys go out with the full brightness).
     pub fn keypad_lit(&self) -> bool {
-        if self.lit & TX_KEYS != 0 {
-            return false; // DISP-22.2: never while keyed
+        if self.lit & TX_KEYS != 0 && self.set.keypad_light != KEYS_TX {
+            return false; // DISP-22.2: not while keyed, unless asked for
         }
         let lit = !self.dark() && !self.dimmed() && self.lit & TX_DARK == 0;
         match self.set.keypad_light {
             0 => false,
-            1 => lit,
+            1 | KEYS_TX => lit,
             2 => lit && self.now.wrapping_sub(self.pressed) < KEY_LIGHT_MS,
             _ => true,
         }

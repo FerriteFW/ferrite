@@ -453,6 +453,10 @@ pub(crate) const BYTES_0920: usize = 2;
 #[cfg(test)]
 pub(crate) const BYTES_0922: usize = 1;
 
+/// 0.9.22's, the slots' record's last: the channel each remembered zone was left on (CHAN-11.1).
+#[cfg(test)]
+pub(crate) const ZONE_LAST_BYTES: usize = 2 * crate::screens::home::ZONE_LAST;
+
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
 /// from layout 2 by Console's update keeps its slots.
@@ -481,6 +485,11 @@ impl App {
         // which stops at the slots) still works: bands with no byte come up in their region default
         for sl in &self.slots {
             sl.modes.save(s);
+        }
+        // CHAN-11.1 (ferrite#972): the channel each zone was left on, by number ([`ZONE_LAST_BYTES`]; the store knows its
+        // zone and place). It changes only as a slot changes zone, so it costs no write of its own.
+        for (_, _, num) in self.zone_last {
+            num.save(s);
         }
     }
 
@@ -535,6 +544,13 @@ impl App {
         }
         for sl in &mut self.slots {
             sl.modes.load(r); // VFO-1.1: a record from before 0.9.17 has none (MODE_UNSET stays)
+        }
+        for e in &mut self.zone_last {
+            let mut num = u16::MAX; // CHAN-11.1: none before 0.9.22
+            num.load(r);
+            if let Some((c, pos)) = Some(num).filter(|&n| n != u16::MAX).and_then(|n| store.by_num(n)) {
+                *e = (c.zone, pos, num);
+            }
         }
         for s in 0..SLOTS as u8 {
             self.send_slot(s);
@@ -1042,6 +1058,20 @@ mod tests {
         assert_eq!(b.slots[0].vfo, 14_652_000);
         assert_eq!(b.slots[1].ch.map(|c| c.num), a.slots[1].ch.map(|c| c.num));
         assert!(!b.slots[1].vfo_mode);
+        // CHAN-11.1 (ferrite#972): the channel a zone was left on too; a record from before 0.9.22 ends ahead of them
+        let (x, y) = (store.zone_at(0, 1).unwrap(), store.zone_at(1, 1).unwrap());
+        a.remember_zone(0, 1, x.num);
+        a.remember_zone(1, 1, y.num);
+        let mut w = Vec2(std::vec::Vec::new());
+        a.save_state(&mut w);
+        let mut z = App::new(leak(), alert());
+        z.restore_state(&mut SliceSource(&w.0), &store);
+        assert_eq!(z.zone_last, a.zone_last);
+        assert_eq!(z.zone_last[..2], [(1, 1, y.num), (0, 1, x.num)]);
+        let mut old = App::new(leak(), alert());
+        let none = old.zone_last;
+        old.restore_state(&mut SliceSource(&w.0[..w.0.len() - ZONE_LAST_BYTES]), &store);
+        assert_eq!((old.active, old.zone_last), (2, none));
         // A record of another format leaves everything as it was.
         let mut c = App::new(leak(), alert());
         v.0[0] = 99;

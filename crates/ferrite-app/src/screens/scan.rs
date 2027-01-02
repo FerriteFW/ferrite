@@ -59,6 +59,11 @@ pub fn side2(app: &mut App, store: &impl ChannelStore) {
     if app.off_refuse(a) {
         return; // HOME-15.4: an off slot doesn't scan
     }
+    if !app.slot(a).on_channel() && app.in_bcast_band(a) {
+        // BCR-25.2 (ferrite#973): no BK4829 hears the broadcast band, so a band scan there never moved. The slot that
+        // plays seeks, as ◀▶ do; another in the band has no receiver.
+        return if app.bcast_slot() == Some(a) { app.fm_seek(!app.set.scan_down) } else { app.show_toast(b"Nothing to scan", b"broadcast FM", false) };
+    }
     if app.slot(a).on_channel() && app.slot(a).zone == crate::local::LOCAL && app.local.is_empty() {
         return crate::local::refuse(app); // CHAN-34: nothing to scan, and why
     }

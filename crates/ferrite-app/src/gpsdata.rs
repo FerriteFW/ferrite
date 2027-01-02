@@ -232,10 +232,12 @@ impl GpsData {
     pub fn set_fix(&self, f: GpsFix) {
         if f != self.fix.get() {
             self.fix.set(f);
-            if f.unix != 0 {
+            // GPS-25 (ferrite#969): a report still on its way as the GPS went off brings nothing back
+            let on = self.enabled.get();
+            if on && f.unix != 0 {
                 self.time.set((f.unix, f.at_ms));
             }
-            if f.has_fix() {
+            if on && f.has_fix() {
                 self.good.set(Some(f));
             }
             self.bump();
@@ -972,6 +974,21 @@ mod tests {
         assert!(!app.gps_cfg().on, "beacons off: no need");
         auto_step(&mut app, &W, false, 1_000);
         assert!(app.gps_cfg().on, "a beacon waiting for a fix");
+    }
+
+    /// GPS-25 (ferrite#969): a fix that comes after the GPS went off (or Low Power Mode began) leaves no position and no
+    /// GPS time behind, nor does the module's power-off report after it. Reported with this test.
+    #[test]
+    fn a_late_fix_after_off_is_not_kept() {
+        let g = GpsData::new();
+        g.set_enabled(false);
+        let (lat, lon, unix) = (454_215_833, -756_976_667, 1_791_383_530);
+        g.set_fix(GpsFix { on: true, fix: 3, used: 9, lat, lon, unix, at_ms: 1_000, ..GpsFix::default() });
+        g.tick(1_000);
+        g.set_enabled(false);
+        g.set_fix(GpsFix { on: false, at_ms: 1_100, ..GpsFix::default() });
+        g.tick(1_100);
+        assert_eq!((g.observer(), g.sat_time(None)), (None, (None, false)));
     }
 
     /// GPS-1.5: when the last need ends the module powers off a minute later, and a screen closed and opened

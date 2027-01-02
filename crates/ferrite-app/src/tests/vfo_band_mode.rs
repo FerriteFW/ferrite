@@ -70,7 +70,7 @@ impl Sink for V {
     }
 }
 
-/// VFO-1.1: the modes per band survive a power cycle; a record from before 0.9.17 (no modes after the slots) still
+/// VFO-1.1: the modes per band survive a power cycle; a record from before 0.9.17 (no modes, and no zones' channels, after the slots) still
 /// loads its slots, and every band comes up in its region default.
 #[test]
 fn vfo_band_modes_saved_and_old_record_loads() {
@@ -85,7 +85,7 @@ fn vfo_band_modes_saved_and_old_record_loads() {
     assert_eq!(u.app.slots[0].modes, t.app.slots[0].modes);
     assert_eq!(u.app.slots[2].kept_mode(MARINE), NFM);
     // Before 0.9.17: the record ended after the slots
-    let old = &v.0[..v.0.len() - SLOTS * 4];
+    let old = &v.0[..v.0.len() - SLOTS * 4 - crate::persist::ZONE_LAST_BYTES];
     let mut w = T::new();
     w.app.restore_state(&mut SliceSource(old), &store());
     assert_eq!(w.app.slots[1].vfo, 44_600_000, "the slots still load");

@@ -358,6 +358,14 @@ impl GpsData {
         (g.or(clock), g.is_some())
     }
 
+    /// SAT-5: where satellite mode predicts from (latitude, longitude in 1e-7°, height in m): the position users take
+    /// ([`Data::fix`]), else the last fix of this power-on whatever its age: a pass hardly changes over the distance
+    /// gone since. Only satellite mode's: everyone else lets the fix go after [`RECENT_MS`] (GPS-25).
+    pub fn observer(&self) -> Option<(i32, i32, i32)> {
+        let last = || self.good.get().map(|f| (f.lat, f.lon, f.alt_dm / 10));
+        self.fix().map(|f| (f.pos.lat, f.pos.lon, f.alt_m)).or_else(last)
+    }
+
     /// The position users take (GPS-3): a recent fix, else the fixed position, else none.
     pub fn position(&self) -> Option<Pos> {
         if let Some(f) = self.recent() {
@@ -484,7 +492,7 @@ impl Data for GpsData {
             return None;
         }
         let s = sky.sat[i as usize];
-        Some(Sat { prn: s.prn, snr: s.snr, used: s.flags & 1 != 0, beidou: s.flags & 2 != 0, elev: s.elev, azim: s.azim_2 as u16 * 2 })
+        Some(Sat { prn: s.prn, snr: s.snr, used: s.flags & 1 != 0, beidou: s.flags & 2 != 0, elev: s.elev, azim: s.azim_2 as u16 * 2, placed: s.flags & 4 == 0 })
     }
 }
 
@@ -873,6 +881,63 @@ mod tests {
         assert!(!needs(&app, false, false).any(), "the tracker closed");
     }
 
+    /// SAT-5: indoors, 10 minutes after the last fix, the tracker still predicts from it, after a fresh fix, the
+    /// phone's position and the fixed one; GPS off drops it. Auto goes on powering the module for a new one.
+    #[test]
+    fn the_satellite_tracker_keeps_the_last_fix() {
+        use crate::screens::nav::Dest;
+        use ferrite_core::sat::data::{Live, State};
+        let (last, fixed, phone) = ((454_215_833, -756_976_667, 71), Pos { lat: 1, lon: 2 }, Pos { lat: 3, lon: 4 });
+        let g = GpsData::new();
+        assert_eq!(g.observer(), None, "never a fix");
+        g.set_fix(GpsFix { alt_dm: 712, ..fix_at(1_000) });
+        g.tick(1_000);
+        assert_eq!(g.observer(), Some(last), "the current fix");
+        g.set_fix(GpsFix { on: true, at_ms: 601_000, ..GpsFix::default() }); // searching
+        g.tick(601_000);
+        assert_eq!(g.observer(), Some(last), "the old one");
+
+        let mut app = auto_app();
+        app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(Live::new(crate::sat::SimSats::new(crate::sat::sample())))));
+        app.open(Dest::Satellites);
+        auto_step(&mut app, &g, false, 601_000);
+        assert!(app.gps_cfg().on, "GPS-1.5 (e): still looking for a new fix");
+        app.sat_clock(Some(crate::sat::SIM_T0), true, g.observer());
+        app.sat_tick();
+        assert_ne!(app.sat_data().state(), State::NoPosition);
+
+        g.set_fixed(Some(fixed));
+        assert_eq!(g.observer(), Some((1, 2, 0)), "the fixed position before it");
+        g.set_phone(crate::data::PhonePos { pos: phone, alt_m: Some(40), acc_m: 8, age_s: 0, send: false });
+        assert_eq!(g.observer(), Some((3, 4, 40)), "the phone's before the fixed");
+        g.set_fixed(None);
+        g.tick(1_000_000);
+        assert_eq!(g.observer(), Some(last), "the phone's stale, no fixed one");
+        g.set_enabled(false);
+        assert_eq!(g.observer(), None, "GPS off (GPS-25)");
+    }
+
+    /// GPS-25, GPS-3, GPS-33: the old fix satellite mode goes on with (SAT-5) is nobody else's: from 3 minutes on a
+    /// beacon, Nearby and the status icon have no fix, and a beacon due waits, then is skipped.
+    #[test]
+    fn a_beacon_never_gets_the_trackers_old_fix() {
+        use crate::aprs_live::{AprsLive, Sending, FRAME_MAX};
+        let g = GpsData::new();
+        g.set_fix(fix_at(1_000));
+        g.set_fix(GpsFix { on: true, at_ms: 2_000, ..GpsFix::default() }); // searching
+        let app = auto_app();
+        let (a, cfg, mut out) = (AprsLive::new(), crate::aprs::AprsCfg { beacon: 2, ..crate::aprs::AprsCfg::DEFAULT }, [0u8; FRAME_MAX]);
+        for s in 181..900 {
+            g.tick(s * 1000);
+            assert!(g.observer().is_some(), "satellite mode has it");
+            assert!(g.fix().is_none() && g.position().is_none(), "at {s} s");
+            assert_eq!(g.state().0, GpsState::Searching);
+            let f = app.beacon_fix(g.fix()); // as the APRS task asks
+            assert!(f.is_none());
+            assert_ne!(a.tick(s, Sending::All, true, b"VE3XYZ", f, &cfg, &mut out).what, "Beacon", "at {s} s");
+        }
+    }
+
     /// GPS-1.5 (a), APRS-29.2: Tracker (beacons only, APRS mode itself off) needs a position like APRS mode does,
     /// so Auto powers the module for its beacons, unless they send the fixed position.
     #[test]
@@ -1050,9 +1115,10 @@ mod tests {
     fn satellites() {
         use ferrite_core::msg::{GpsSky, SkySat};
         let g = GpsData::default();
-        let mut sky = GpsSky { n: 2, sat: [SkySat::default(); 16] };
+        let mut sky = GpsSky { n: 3, sat: [SkySat::default(); 16] };
         sky.sat[0] = SkySat { prn: 5, snr: 40, elev: 60, azim_2: 90, flags: 1 };
         sky.sat[1] = SkySat { prn: 21, snr: 0, elev: 10, azim_2: 170, flags: 2 };
+        sky.sat[2] = SkySat { prn: 9, snr: 23, elev: 0, azim_2: 0, flags: 4 };
         let v = g.version();
         g.set_sky(sky);
         assert_eq!(g.version(), v + 1);
@@ -1061,12 +1127,13 @@ mod tests {
         assert_eq!(g.sats(), 0, "the module off: none");
         assert!(g.sat(0).is_none());
         g.set_fix(GpsFix { on: true, ..GpsFix::default() });
-        assert_eq!(g.sats(), 2);
+        assert_eq!(g.sats(), 3);
         let s = g.sat(0).unwrap();
         assert_eq!((s.prn, s.snr, s.used, s.beidou, s.elev, s.azim), (5, 40, true, false, 60, 180));
         let s = g.sat(1).unwrap();
         assert_eq!((s.used, s.beidou, s.azim), (false, true, 340));
-        assert!(g.sat(2).is_none());
+        assert!(g.sat(0).unwrap().placed && g.sat(1).unwrap().placed && !g.sat(2).unwrap().placed, "GPS-18.2");
+        assert!(g.sat(3).is_none());
         assert!(g.raw().on);
     }
 

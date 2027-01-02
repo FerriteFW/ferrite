@@ -453,3 +453,21 @@ fn keypad_light_off_while_keyed() {
         assert!(t.app.keypad_lit() && t.app.keypad_duty() > 0, "back after the unkey ({kl})");
     }
 }
+
+/// DISP-22.3 (ferrite#970): 0 7 4 5 "Screen and TX" keeps the keypad light on while keyed, as long as the screen is lit;
+/// with the backlight off on transmit (0 7 4 3) it goes out with the screen.
+#[test]
+fn keypad_light_kept_while_keyed_when_asked() {
+    let mut t = T::new();
+    t.app.set.keypad_light = 4;
+    t.app.set.tx_light = true;
+    t.tap(Key::Up);
+    t.wait(100);
+    assert!(t.app.keypad_lit());
+    t.live.tx.keyed = true;
+    t.wait(100);
+    assert!(t.app.keypad_lit() && t.app.keypad_duty() > 0, "kept while keyed");
+    t.app.set.tx_light = false;
+    t.wait(100);
+    assert!(!t.app.keypad_lit(), "dark with the screen");
+}

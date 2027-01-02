@@ -183,6 +183,31 @@ fn knob_steps_and_seek() {
     assert!(!t.cmds().contains(&RadioCmd::Broadcast(BroadcastCmd::Fm(10_650))), "not tuned again");
 }
 
+/// BCR-25.2 (ferrite#973): SIDE2 on a broadcast VFO seeks, by Direction (0 1 7 2), and starts no scan (it scanned "6 m"
+/// on a receiver that can't hear the band); a slot in the band that isn't the one playing says there is nothing to scan.
+#[test]
+fn side2_seeks_on_a_broadcast_vfo() {
+    let mut t = ready();
+    tune(&mut t, 0, FM1005);
+    for down in [false, true] {
+        t.app.set.scan_down = down;
+        t.cmds();
+        t.tap(Key::Side(2));
+        let c = t.cmds();
+        assert!(c.contains(&RadioCmd::Broadcast(BroadcastCmd::Seek { up: !down })), "{c:?}");
+        assert!(!c.iter().any(|c| matches!(c, RadioCmd::Scan { .. } | RadioCmd::ScanRangeSet { .. })), "no scan: {c:?}");
+        assert!(matches!(t.app.screen(), Screen::Home));
+    }
+    tune(&mut t, 1, FM1005);
+    t.app.active = 0;
+    assert_eq!(t.app.bcast_slot(), Some(1), "B came into the band last");
+    t.cmds();
+    t.tap(Key::Side(2));
+    let c = t.cmds();
+    assert!(!c.iter().any(|c| matches!(c, RadioCmd::Scan { .. } | RadioCmd::Broadcast(BroadcastCmd::Seek { .. }))), "{c:?}");
+    assert!(t.app.toast_up());
+}
+
 /// BCR-1, BCR-25 (decision 352): MENU 0 2 6 is the broadcast's settings, not a screen; 0 2 6 1 the step, which
 /// the broadcast slot tunes by.
 #[test]

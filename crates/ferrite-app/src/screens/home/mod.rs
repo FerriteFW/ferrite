@@ -799,7 +799,7 @@ pub(crate) fn head_right_w(big: bool, state: &str, clr: &Buf<16>) -> i32 {
     }
 }
 
-/// CHAN-11.1: how many zones remember the channel last used in them (RAM: 6 bytes each).
+/// CHAN-11.1: how many zones remember the channel last used in them (6 bytes of RAM each; kept with the slots).
 pub(crate) const ZONE_LAST: usize = 8;
 
 impl App {

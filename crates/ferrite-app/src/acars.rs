@@ -386,11 +386,11 @@ mod tests {
     }
 
     /// ACARS-2.4: joining eight blocks costs no RAM: the joined text is in the pool, and the log is no bigger than
-    /// when two blocks were joined in buffers of their own (3232 bytes; 3216 now, Dec 4, 2026). The host's
+    /// when two blocks were joined in buffers of their own (3232 bytes then, 3204 now). The host's
     /// layout is the radio's: no field is wider than 4 bytes.
     #[test]
     fn log_ram() {
         std::println!("AcarsLog: {} bytes", core::mem::size_of::<AcarsLog>());
-        assert!(core::mem::size_of::<AcarsLog>() <= 3232, "{}", core::mem::size_of::<AcarsLog>());
+        assert!(core::mem::size_of::<AcarsLog>() <= 3204, "{}", core::mem::size_of::<AcarsLog>());
     }
 }

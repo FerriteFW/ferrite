@@ -22,6 +22,8 @@ pub(super) fn render(this: Scan, app: &mut App, lcd: &mut impl Panel, cx: &Cx<im
     let (y, h) = (25, 92);
     let (state, sc) = if !lv.scanning {
         ("stopped", AMBER)
+    } else if app.scan_waits_for_c(s, cx.live) {
+        ("APRS on C", AMBER) // APRS-21.1
     } else if lv.squelch_open {
         ("RX", GREEN)
     } else {

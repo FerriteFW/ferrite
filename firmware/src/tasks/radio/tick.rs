@@ -589,7 +589,7 @@ impl Radio {
                 let n = s.chip as usize;
                 (sq[n], heard[n], toned[n]) = (true, true, s.toned);
             }
-            let chan = if self.chans.is_on(i) { self.chans.shown(i, &self.scans[i]) + 1 } else { 0 }; // before its end
+            let chan = self.chans.reported(i, &self.scans[i], self.live.slots[i].chan); // before its end
             if o.ended {
                 self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
             } else if o.tune.is_some() {

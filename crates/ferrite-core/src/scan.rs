@@ -1228,6 +1228,17 @@ impl ChanScans {
         scan.look.and_then(|(k, _)| self.spans[slot % 3].prio(k)).unwrap_or_else(|| self.chan(scan))
     }
 
+    /// What the screens name the slot's stop by ([`crate::msg::SlotLive::chan`], a position plus 1; 0 no channel scan):
+    /// the position tuned. While the next one's answer is awaited, still `was`: that one may be no stop, and a list with
+    /// Skip-flagged channels was shown going through them all (ferrite#941, ferrite#947).
+    pub fn reported(&self, slot: usize, scan: &Scan, was: u16) -> u16 {
+        match (self.on[slot % 3], self.pending[slot % 3]) {
+            (false, _) => 0,
+            (true, true) => was,
+            (true, false) => self.shown(slot, scan) + 1,
+        }
+    }
+
     /// A command for the channel scans: the list's length, priorities, resume rule, start, and the frequencies the
     /// UI sends. A frequency the stopped scan waited for comes back as `(slot, frequency)` to tune.
     pub fn cmd(&mut self, c: &crate::msg::RadioCmd, scans: &mut [Scan; 3], now: u32) -> Option<(usize, Freq10)> {

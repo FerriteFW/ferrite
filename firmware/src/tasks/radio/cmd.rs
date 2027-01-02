@@ -169,14 +169,15 @@ impl Radio {
         // a stopped scan waited for is tuned now.
         if let Some((i, f)) = self.chans.cmd(&c, &mut self.scans, now) {
             self.slots[i].freq = f;
-            self.live.slots[i].freq = f;
+            let sl = &mut self.live.slots[i];
+            (sl.freq, sl.chan) = (f, self.chans.reported(i, &self.scans[i], sl.chan));
             self.scan_look(i); // SCAN-28
         }
         match c {
-            RadioCmd::ScanChans { slot, .. } => {
+            RadioCmd::ScanChans { slot, from, .. } => {
                 self.chans_start(slot as usize % SLOTS); // SCAN-28
                 let sl = &mut self.live.slots[slot as usize % SLOTS];
-                (sl.scanning, sl.held, sl.hits, sl.skips) = (true, false, 0, 0);
+                (sl.scanning, sl.held, sl.hits, sl.skips, sl.chan) = (true, false, 0, 0, from + 1);
                 log(b"scan start (channels) slot ", slot as u32);
             }
             RadioCmd::DualScan(_)

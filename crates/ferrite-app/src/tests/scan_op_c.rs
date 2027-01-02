@@ -114,7 +114,7 @@ impl<'a, S: ChannelStore> Rig<'a, S> {
             self.stops.insert(f);
         }
         s.held = self.scans[i].on_hit();
-        s.chan = if self.cs.is_on(i) { self.cs.shown(i, &self.scans[i]) + 1 } else { 0 };
+        s.chan = self.cs.reported(i, &self.scans[i], s.chan);
         if o.hit.is_some() {
             (s.hits, s.last_hit, s.hit_chan) = (s.hits + 1, s.freq, s.chan);
         }
